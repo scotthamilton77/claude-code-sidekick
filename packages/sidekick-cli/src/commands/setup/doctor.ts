@@ -20,6 +20,7 @@ import {
   removeLegacyGitignoreSection,
   findZombieDaemons,
   killZombieDaemons,
+  tryReadYaml,
   USER_STATUS_FILENAME,
   type ApiKeySource,
   type PluginInstallationStatus,
@@ -54,8 +55,90 @@ const DOCTOR_CHECK_NAMES = [
   'zombies',
   'auto-config',
   'shell-alias',
+  'llm-config',
 ] as const
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
+
+// ============================================================================
+// LLM Config Migration Check
+// ============================================================================
+
+/**
+ * Models that have been deprecated upstream and should be flagged in user
+ * llm.yaml overrides. Sidekick's bundled defaults must NEVER reference these
+ * (the check only fires for user/project overrides, not the bundled YAML).
+ */
+const DEPRECATED_LLM_MODELS: readonly { model: string; message: string }[] = [
+  {
+    model: 'google/gemini-2.0-flash-lite-001',
+    message:
+      "Your llm.yaml references google/gemini-2.0-flash-lite-001, which Google deprecates in June 2026. Sidekick's default has moved to google/gemini-2.5-flash-lite. Update your override or accept the new default.",
+  },
+] as const
+
+/**
+ * Walk an llm.yaml document and collect every `model` string referenced from
+ * any profile under `profiles` or `fallbackProfiles`.
+ */
+function collectLlmYamlModels(parsed: Record<string, unknown> | null): string[] {
+  if (!parsed) return []
+  const models: string[] = []
+  for (const key of ['profiles', 'fallbackProfiles'] as const) {
+    const section = parsed[key]
+    if (!section || typeof section !== 'object') continue
+    for (const profile of Object.values(section as Record<string, unknown>)) {
+      if (profile && typeof profile === 'object') {
+        const model = (profile as Record<string, unknown>).model
+        if (typeof model === 'string') {
+          models.push(model)
+        }
+      }
+    }
+  }
+  return models
+}
+
+/**
+ * Check user/project llm.yaml overrides for deprecated model references and
+ * emit a WARN line per match. Bundled defaults are intentionally skipped —
+ * this check is the migration nudge for users who pinned a deprecated model.
+ *
+ * Severity: WARN. Non-blocking; never affects exitCode.
+ */
+function runLlmConfigCheck(projectDir: string, homeDir: string, stdout: NodeJS.WritableStream, logger: Logger): void {
+  const candidatePaths = [path.join(homeDir, '.sidekick', 'llm.yaml'), path.join(projectDir, '.sidekick', 'llm.yaml')]
+
+  const matched = new Set<string>()
+  for (const yamlPath of candidatePaths) {
+    let parsed: Record<string, unknown> | null
+    try {
+      parsed = tryReadYaml(yamlPath)
+    } catch (err) {
+      logger.warn('Failed to parse llm.yaml during migration check', {
+        path: yamlPath,
+        error: toErrorMessage(err),
+      })
+      continue
+    }
+    if (!parsed) continue
+
+    const models = collectLlmYamlModels(parsed)
+    for (const { model, message } of DEPRECATED_LLM_MODELS) {
+      if (models.includes(model) && !matched.has(model)) {
+        matched.add(model)
+        logger.warn('Deprecated LLM model referenced in user override', {
+          path: yamlPath,
+          model,
+        })
+        stdout.write(`⚠ ${message}\n`)
+      }
+    }
+  }
+
+  if (matched.size === 0) {
+    stdout.write('✓ LLM Config: no deprecated models referenced\n')
+  }
+}
 
 function parseDoctorOnly(only: string | undefined): Set<DoctorCheckName> | null {
   if (!only) return null
@@ -415,6 +498,11 @@ export async function runDoctor(
   }
 
   await Promise.all(promises)
+
+  // --- LLM config migration check (non-blocking WARN) ---
+  if (shouldRun('llm-config')) {
+    runLlmConfigCheck(projectDir, homeDir, stdout, logger)
+  }
 
   // --- Auto-configure consistency check ---
   if (shouldRun('auto-config')) {

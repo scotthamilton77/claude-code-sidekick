@@ -16,7 +16,6 @@
 # │ OpenRouter  │ deepseek/deepseek-v3.2              │    $0.25 │     $0.38 │    164k │                       │
 # │ OpenRouter  │ google/gemma-3-4b-it                │    $0.02 │     $0.07 │     32k │                       │
 # │ OpenRouter  │ google/gemma-3-27b-it               │    $0.09 │     $0.16 │    128k │                       │
-# │ OpenRouter  │ google/gemini-2.0-flash-lite-001    │    $0.08 │     $0.30 │   1000k │ max out: 8k           │
 # │ OpenRouter  │ google/gemini-2.5-flash-lite        │    $0.10 │     $0.40 │   1000k │                       │
 # │ OpenRouter  │ google/gemini-3-flash-preview       │    $0.50 │     $0.00 │   1000k │                       │
 # │ OpenRouter  │ mistralai/mistral-small-creative    │    $0.10 │     $0.30 │    131k │                       │
@@ -66,7 +65,7 @@ profiles:
   # Fast, cheap profile for simple tasks
   fast-lite:
     provider: openrouter
-    model: google/gemini-2.0-flash-lite-001
+    model: google/gemini-2.5-flash-lite
     temperature: 0
     maxTokens: 1000
     timeout: 15
@@ -94,7 +93,12 @@ profiles:
 fallbackProfiles:
   cheap-fallback:
     provider: openrouter
-    model: google/gemini-2.5-flash-lite
+    # Different vendor from `fast-lite` for genuine provider diversity (the
+    # Gemini family shares a self-stop pathology — see sidekick-eo4z, eva0).
+    # `reasoning: false` is required because grok-4.1-fast defaults reasoning
+    # ON (~9s avg latency); fast-fallback semantics need it OFF.
+    model: x-ai/grok-4.1-fast
+    reasoning: false
     temperature: 0
     maxTokens: 1000
     timeout: 30

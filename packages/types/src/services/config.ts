@@ -35,6 +35,8 @@ export interface MinimalLlmProfile {
   /** OpenRouter-specific provider routing */
   readonly providerAllowlist?: readonly string[]
   readonly providerBlocklist?: readonly string[]
+  /** OpenRouter-specific: toggle the model's reasoning mode (maps to reasoning.enabled). */
+  readonly reasoning?: boolean
 }
 
 export interface MinimalConfigService {

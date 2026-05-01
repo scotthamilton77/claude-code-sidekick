@@ -35,6 +35,8 @@ export interface ProviderConfig {
   // OpenRouter-specific provider routing
   providerAllowlist?: string[]
   providerBlocklist?: string[]
+  // OpenRouter-specific: toggle the model's reasoning mode (maps to reasoning.enabled).
+  reasoning?: boolean
 }
 
 /**
@@ -131,6 +133,7 @@ export class ProviderFactory {
       maxTokens: this.config.maxTokens,
       providerAllowlist: this.config.providerAllowlist,
       providerBlocklist: this.config.providerBlocklist,
+      reasoning: this.config.reasoning,
     }
 
     return new OpenAINativeProvider(openrouterConfig, this.logger)

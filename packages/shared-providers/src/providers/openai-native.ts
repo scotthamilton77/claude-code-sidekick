@@ -23,6 +23,8 @@ export interface OpenAINativeConfig {
   // OpenRouter-specific provider routing
   providerAllowlist?: string[]
   providerBlocklist?: string[]
+  // OpenRouter-specific: toggle the model's reasoning mode (maps to reasoning.enabled).
+  reasoning?: boolean
 }
 
 export class OpenAINativeProvider extends AbstractProvider {
@@ -33,6 +35,7 @@ export class OpenAINativeProvider extends AbstractProvider {
   private readonly maxTokens?: number
   private readonly providerAllowlist?: string[]
   private readonly providerBlocklist?: string[]
+  private readonly reasoning?: boolean
 
   constructor(config: OpenAINativeConfig, logger: Logger) {
     super(logger)
@@ -42,6 +45,7 @@ export class OpenAINativeProvider extends AbstractProvider {
     this.maxTokens = config.maxTokens
     this.providerAllowlist = config.providerAllowlist
     this.providerBlocklist = config.providerBlocklist
+    this.reasoning = config.reasoning
 
     this.client = new OpenAI({
       apiKey: config.apiKey,
@@ -59,6 +63,7 @@ export class OpenAINativeProvider extends AbstractProvider {
       maxTokens: this.maxTokens,
       providerAllowlist: this.providerAllowlist,
       providerBlocklist: this.providerBlocklist,
+      reasoning: this.reasoning,
       apiKey: this.redactApiKey(config.apiKey),
     })
   }
@@ -87,6 +92,9 @@ export class OpenAINativeProvider extends AbstractProvider {
       // Build OpenRouter provider routing if configured (only applies to OpenRouter)
       const providerRouting = this.buildProviderRouting()
 
+      // Build OpenRouter reasoning toggle if configured (only applies to OpenRouter)
+      const reasoningParam = this.buildReasoningParam()
+
       const completion = await this.client.chat.completions.create({
         model: request.model ?? this.defaultModel,
         messages,
@@ -94,6 +102,7 @@ export class OpenAINativeProvider extends AbstractProvider {
         max_tokens: this.maxTokens,
         response_format: responseFormat,
         ...providerRouting,
+        ...reasoningParam,
         ...request.additionalParams,
       })
 
@@ -156,6 +165,25 @@ export class OpenAINativeProvider extends AbstractProvider {
     }
 
     return { provider: providerObj }
+  }
+
+  /**
+   * Build OpenRouter reasoning param object.
+   * Returns empty object if reasoning is unset or provider is not OpenRouter.
+   * Maps `reasoning?: boolean` to OpenRouter's `reasoning: { enabled: <bool> }`.
+   * @see https://openrouter.ai/docs/use-cases/reasoning-tokens
+   */
+  private buildReasoningParam(): Record<string, unknown> {
+    // Only apply to OpenRouter
+    if (this.id !== 'openrouter') {
+      return {}
+    }
+
+    if (this.reasoning === undefined) {
+      return {}
+    }
+
+    return { reasoning: { enabled: this.reasoning } }
   }
 
   private mapError(error: unknown): ProviderError {

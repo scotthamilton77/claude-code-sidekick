@@ -181,6 +181,9 @@ const LlmProfileSchema = z.object({
   // OpenRouter-specific provider routing (ignored for other providers)
   providerAllowlist: z.array(z.string()).optional(),
   providerBlocklist: z.array(z.string()).optional(),
+  // OpenRouter-specific: toggle the model's reasoning mode (maps to reasoning.enabled).
+  // Ignored for non-openrouter providers.
+  reasoning: z.boolean().optional(),
 })
 
 export type LlmProfile = z.infer<typeof LlmProfileSchema>
