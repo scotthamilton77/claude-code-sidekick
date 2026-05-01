@@ -109,6 +109,7 @@ function runLlmConfigCheck(projectDir: string, homeDir: string, stdout: NodeJS.W
   const candidatePaths = [path.join(homeDir, '.sidekick', 'llm.yaml'), path.join(projectDir, '.sidekick', 'llm.yaml')]
 
   const matched = new Set<string>()
+  const parseFailures: string[] = []
   for (const yamlPath of candidatePaths) {
     let parsed: Record<string, unknown> | null
     try {
@@ -118,6 +119,7 @@ function runLlmConfigCheck(projectDir: string, homeDir: string, stdout: NodeJS.W
         path: yamlPath,
         error: toErrorMessage(err),
       })
+      parseFailures.push(yamlPath)
       continue
     }
     if (!parsed) continue
@@ -133,6 +135,15 @@ function runLlmConfigCheck(projectDir: string, homeDir: string, stdout: NodeJS.W
         stdout.write(`⚠ ${message}\n`)
       }
     }
+  }
+
+  // If any candidate llm.yaml failed to parse, we cannot honestly report
+  // "no deprecated models referenced" — the file's contents are unknown.
+  // Emit a WARN line so operators see the parse failure surfaced; suppress
+  // the success line in that case.
+  if (parseFailures.length > 0) {
+    stdout.write(`⚠ LLM Config: could not be parsed (${parseFailures.join(', ')}) — deprecation check skipped\n`)
+    return
   }
 
   if (matched.size === 0) {

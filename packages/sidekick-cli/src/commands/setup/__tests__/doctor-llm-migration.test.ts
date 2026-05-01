@@ -251,4 +251,22 @@ describe('runDoctor — deprecated gemini-2.0-flash-lite-001 migration check', (
     const output = getOutput()
     expect(output).toContain(EXPECTED_WARNING)
   })
+
+  it('does NOT print the success line when an llm.yaml fails to parse (avoids misleading ✓)', async () => {
+    // Write a syntactically invalid YAML that tryReadYaml will throw on.
+    await fs.writeFile(
+      path.join(homeDir, '.sidekick', 'llm.yaml'),
+      'profiles:\n  fast-lite:\n    model: [unterminated\n'
+    )
+
+    const { stdout, getOutput } = createStdout()
+    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+
+    const output = getOutput()
+    // The misleading success line must not appear when we couldn't actually
+    // verify the file's contents.
+    expect(output).not.toContain('✓ LLM Config: no deprecated models referenced')
+    // Operator should see an unknown / parse-failure WARN line instead.
+    expect(output).toMatch(/LLM Config.*could not be parsed|⚠ LLM Config/i)
+  })
 })
