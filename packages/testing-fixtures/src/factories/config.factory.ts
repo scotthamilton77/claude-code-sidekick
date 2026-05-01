@@ -57,7 +57,7 @@ const DEFAULT_CONFIG: SidekickConfig = {
     profiles: {
       'fast-lite': {
         provider: 'openrouter',
-        model: 'google/gemini-2.0-flash-lite-001',
+        model: 'google/gemini-2.5-flash-lite',
         temperature: 0,
         maxTokens: 1000,
         timeout: 15,
@@ -83,7 +83,8 @@ const DEFAULT_CONFIG: SidekickConfig = {
     fallbackProfiles: {
       'cheap-fallback': {
         provider: 'openrouter',
-        model: 'google/gemini-2.5-flash-lite',
+        model: 'x-ai/grok-4.1-fast',
+        reasoning: false,
         temperature: 0,
         maxTokens: 1000,
         timeout: 30,

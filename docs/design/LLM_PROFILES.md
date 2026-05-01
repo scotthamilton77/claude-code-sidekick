@@ -1,5 +1,7 @@
 # LLM Profile Configuration System
 
+> **Note on model references**: This document records the design and history of the LLM profile system. References to `google/gemini-2.0-flash-lite-001` in "Before" examples and migration tables reflect the pre-profile-system codebase circa 2025; the current default for the same role is `google/gemini-2.5-flash-lite`.
+
 ## Overview
 
 Replace hardcoded LLM values throughout the codebase with a named profile system where:
@@ -87,7 +89,7 @@ defaultProfile: fast-lite
 profiles:
   fast-lite:
     provider: openrouter
-    model: google/gemini-2.0-flash-lite-001
+    model: google/gemini-2.5-flash-lite
     temperature: 0
     maxTokens: 1000
     timeout: 15

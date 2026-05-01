@@ -47,8 +47,8 @@ global:
 | Model | Input $/M | Output $/M | Context | Notes |
 |-------|-----------|------------|---------|-------|
 | `google/gemma-3-4b-it` | $0.02 | $0.07 | 32k | Cheapest |
-| `google/gemini-2.0-flash-lite-001` | $0.08 | $0.30 | 1000k | Fast, large context |
-| `google/gemini-2.5-flash-lite` | $0.10 | $0.40 | 1000k | |
+| `google/gemini-2.5-flash-lite` | $0.10 | $0.40 | 1000k | Fast, large context |
+| `x-ai/grok-4.1-fast` | $0.20 | $0.50 | 2M | Reasoning switch API |
 | `mistralai/mistral-small-creative` | $0.10 | $0.30 | 131k | High creativity |
 | `deepseek/deepseek-v3.2` | $0.25 | $0.38 | 164k | |
 | `qwen/qwen3-235b-a22b-2507` | $0.08 | $0.55 | 250k | Long-form content |
@@ -57,10 +57,10 @@ global:
 
 | Profile | Purpose | Model |
 |---------|---------|-------|
-| `fast-lite` | Quick classification, summaries | gemini-2.0-flash-lite |
+| `fast-lite` | Quick classification, summaries | gemini-2.5-flash-lite |
 | `creative` | Snarky messages (short) | mistral-small-creative |
 | `creative-long` | Resume messages (longer) | qwen3-235b |
-| `cheap-fallback` | Fallback when primary fails | gemini-2.5-flash-lite |
+| `cheap-fallback` | Fallback when primary fails | grok-4.1-fast (reasoning off) |
 
 ## Settings
 

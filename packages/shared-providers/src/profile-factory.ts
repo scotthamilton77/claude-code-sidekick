@@ -69,6 +69,8 @@ export class ProfileProviderFactory {
         // OpenRouter-specific provider routing
         providerAllowlist: profile.providerAllowlist ? [...profile.providerAllowlist] : undefined,
         providerBlocklist: profile.providerBlocklist ? [...profile.providerBlocklist] : undefined,
+        // OpenRouter-specific reasoning toggle
+        reasoning: profile.reasoning,
       },
       this.logger
     )

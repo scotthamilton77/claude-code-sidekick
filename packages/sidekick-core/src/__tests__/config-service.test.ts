@@ -39,7 +39,7 @@ const TEST_DEFAULTS = {
     profiles: {
       'fast-lite': {
         provider: 'openrouter',
-        model: 'google/gemini-2.0-flash-lite-001',
+        model: 'google/gemini-2.5-flash-lite',
         temperature: 0,
         maxTokens: 1000,
         timeout: 15,
