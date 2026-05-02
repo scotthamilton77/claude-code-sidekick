@@ -111,7 +111,7 @@ Controls session title, intent tracking, and persona-driven messages.
 | `personas.defaultLlmProfile` | string | "" | Default LLM profile for persona outputs (empty = use feature's own profile) |
 | `personas.llmProfiles` | Record | {} | Per-persona LLM profile overrides (overrides `defaultLlmProfile` and persona YAML `llmProfile`) |
 
-> **Persona selection mechanics** (pin → allowList → blockList → weights, plus `/clear` and injection lifecycle): see the **Selection Behavior** section in [PERSONAS.md](PERSONAS.md) of the `sidekick-personas` skill, which is the canonical reference for how these keys interact.
+> **Persona selection mechanics** (pin → `/clear` handoff cache → allowList → blockList → weights, plus injection lifecycle): see the **Selection Behavior** section in the `sidekick-personas` skill's [PERSONAS.md](../../sidekick-personas/resources/PERSONAS.md), which is the canonical reference for how these keys interact. Note: the `sidekick-setup` skill also ships a [PERSONAS.md](PERSONAS.md) with the persona catalog and structure — use that for "what personas exist", not "how is one chosen".
 
 ---
 

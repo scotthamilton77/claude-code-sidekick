@@ -60,12 +60,15 @@ This is the canonical reference for **how a persona is chosen for a session**, i
 
 ### Selection order
 
-When a session starts (or `/clear` re-runs selection), the engine evaluates in this order:
+When a session starts, the engine evaluates in this order:
 
 1. **`pinnedPersona`** — if set, the pinned persona is used unconditionally. Skips everything below.
-2. **`allowList`** — if non-empty, the candidate pool is restricted to these IDs. Empty (default) = all available personas.
-3. **`blockList`** — listed personas are removed from the pool. Default `"disabled"` removes the no-persona mode from random selection.
-4. **`weights`** — among remaining candidates, weighted random selection. Default weight is `1`. The probability of selecting a persona is its weight ÷ sum of all candidate weights. Non-positive (`0` or negative), non-finite (`NaN`, `Infinity`), or non-numeric weights **exclude** the persona (same effect as blockList).
+2. **`/clear` handoff cache** — only when `startType === 'clear'` AND `persistThroughClear: true` (default). On `SessionEnd(endReason: 'clear')`, the daemon reads the ending session's persona from disk and stashes it with a timestamp. The next `SessionStart(startType: 'clear')` consumes that cache (single-use) within a **5-second TTL**. If hit, the cached persona is returned directly — **bypassing `allowList`, `blockList`, and `weights`**. If the cache is empty, stale (>5s old), or the cached persona ID is no longer registered, the flow falls through to step 3.
+3. **`allowList`** — if non-empty, the candidate pool is restricted to these IDs. Empty (default) = all available personas.
+4. **`blockList`** — listed personas are removed from the pool. Default `"disabled"` removes the no-persona mode from random selection.
+5. **`weights`** — among remaining candidates, weighted random selection. Default weight is `1`. The probability of selecting a persona is its weight ÷ sum of all candidate weights. Non-positive (`0` or negative), non-finite (`NaN`, `Infinity`), or non-numeric weights **exclude** the persona (same effect as blockList).
+
+> **Implication:** A persona that was active before `/clear` will be re-selected after `/clear` even if you've since added it to `blockList` or set its weight to 0 — the handoff cache short-circuits filtering. To force re-selection on every `/clear`, set `persistThroughClear: false`.
 
 ### Setting reference
 
@@ -92,7 +95,13 @@ When generating snarky / resume / persona-driven output, the LLM profile is reso
 
 ### `/clear` lifecycle
 
-`persistThroughClear` controls **persona retention**, not the reminder injection. Even when `persistThroughClear: true` keeps the same persona ID, the persona-injection reminder is re-staged on every `UserPromptSubmit` that follows a `/clear` (assuming `injectPersonaIntoClaude: true`). So the persona voice survives `/clear` automatically as long as the persona itself does.
+The full `/clear` flow involves three pieces:
+
+1. **`SessionEnd(endReason: 'clear')`** — daemon reads the ending session's persona from `session-persona.json` on disk and stashes `{ personaId, timestamp }` in an in-memory handoff cache (single-slot, overwrites any prior).
+2. **`SessionStart(startType: 'clear')`** — `selectPersonaForSession` consumes the cache (single-use). With `persistThroughClear: true` (default) and a fresh cache (< 5s old), the cached persona is used directly. Otherwise normal filtering applies (step 3+ of the selection order above).
+3. **Reminder re-staging** — `persistThroughClear` only controls **persona retention**, not the persona-injection reminder. With `injectPersonaIntoClaude: true` (default), the reminder describing the persona's voice is re-staged on every `SessionStart` and `UserPromptSubmit` regardless. So the persona voice survives `/clear` automatically as long as the persona itself does.
+
+The 5-second TTL exists so `/clear` followed by a brand-new (non-handoff) session start doesn't accidentally inherit a stale persona. In practice the gap between SessionEnd and SessionStart is well under 5s, so the cache hits reliably for normal `/clear` usage.
 
 ### Searchable keywords
 

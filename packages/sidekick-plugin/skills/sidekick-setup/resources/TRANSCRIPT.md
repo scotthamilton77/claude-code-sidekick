@@ -27,4 +27,6 @@ metricsPersistIntervalMs: 10000
 
 ## Where Sidekick Reads From
 
-Transcripts live under `~/.claude/projects/<encoded-project-path>/<sessionId>.jsonl`. Sidekick does NOT modify these files — it only tails them. See `docs/design/` for transcript pipeline architecture (UI path via `transcript-api.ts` vs. LLM/daemon path via `transcript-normalizer.ts`).
+Sidekick tails Claude Code's session transcript files (JSONL); it does **not** modify them. The transcript path is provided to the daemon by Claude Code's hook events. The UI server resolves more than one on-disk layout (a per-session directory containing `<sessionId>.jsonl`, plus a bare-file fallback) — so don't hard-code a path; let the resolver figure it out.
+
+See `docs/design/` for transcript pipeline architecture (UI path via `transcript-api.ts` vs. LLM/daemon path via `transcript-normalizer.ts`).
