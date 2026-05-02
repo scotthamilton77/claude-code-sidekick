@@ -108,7 +108,7 @@ Controls session title, intent tracking, and persona-driven messages.
 | `personas.resumeFreshnessHours` | number | 4 | Max age for resume messages |
 | `personas.persistThroughClear` | boolean | true | Preserve persona across `/clear` |
 | `personas.injectPersonaIntoClaude` | boolean | true | Inject persona voice into system prompt |
-| `personas.defaultLlmProfile` | string | "" | Default LLM profile for persona outputs (empty = use feature's own profile) |
+| `personas.defaultLlmProfile` | string | "" | Default LLM profile for persona outputs. Used **only** when `llmProfiles[personaId]` is unset AND the persona YAML doesn't declare its own `llmProfile`. When all three are unset, falls back to the feature's own profile. See [Selection Behavior](../../sidekick-personas/resources/PERSONAS.md#llm-profile-precedence) for the full 4-step cascade |
 | `personas.llmProfiles` | Record | {} | Per-persona LLM profile overrides (overrides `defaultLlmProfile` and persona YAML `llmProfile`) |
 
 > **Persona selection mechanics** (pin → `/clear` handoff cache → allowList → blockList → weights, plus injection lifecycle): see the **Selection Behavior** section in the `sidekick-personas` skill's [PERSONAS.md](../../sidekick-personas/resources/PERSONAS.md), which is the canonical reference for how these keys interact. Note: the `sidekick-setup` skill also ships a [PERSONAS.md](PERSONAS.md) with the persona catalog and structure — use that for "what personas exist", not "how is one chosen".

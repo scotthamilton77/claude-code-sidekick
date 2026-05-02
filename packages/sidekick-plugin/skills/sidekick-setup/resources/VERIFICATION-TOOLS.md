@@ -74,33 +74,44 @@ verification_tools:
 
 ## Disabling, Overriding, and Adding Patterns
 
+> ⚠️ **Array merge note (footgun):** `patterns` arrays are **replaced**, not merged. The cascade uses `deepMerge` (`packages/sidekick-core/src/config.ts:313`) which only deep-merges objects; arrays at any level are wholly replaced by the higher-priority layer. **A one-line `patterns: [...]` override in your `features.yaml` drops the entire bundled default list** for that category. Same applies to `clearing_patterns`, `command_runners`, and `source_code_patterns` — all arrays. The recipes below assume you want this replacement semantic explicitly.
+
 ### Disable a single tool by ID
+
+There is no surgical "delete one entry" idiom. You have two practical paths:
+
+1. **Disable the whole category** (preferred when the category isn't relevant to your project — see below).
+2. **Copy + edit:** copy the full default `patterns` array from `assets/sidekick/defaults/features/reminders.defaults.yaml` into your `features.yaml` and either omit the entry or set its `tool: null`. Verbose but explicit.
+
+```yaml
+# .sidekick/features.yaml — example: disable docker-build, keep everything else
+reminders:
+  settings:
+    verification_tools:
+      build:
+        patterns:
+          - { tool_id: tsc, tool: tsc, scope: project }
+          - { tool_id: esbuild, tool: esbuild, scope: file }
+          # ... copy ALL other built-in entries here ...
+          - { tool_id: docker-build, tool: null, scope: project }   # disabled
+```
+
+### Add project-specific tools (replacing the default set)
+
+Same caveat: this replaces the whole `patterns` array. Include the defaults you want plus your additions.
 
 ```yaml
 # .sidekick/features.yaml
 reminders:
   settings:
     verification_tools:
-      build:
-        patterns:
-          - tool_id: docker-build
-            tool: null         # null disables this entry
-            scope: project
-```
-
-> **Array merge note:** `patterns` arrays are merged by `tool_id`. To override, list the tool_id with new fields. To remove entirely, set `tool: null`. To add new patterns, list them with new tool_ids.
-
-### Add a project-specific tool
-
-```yaml
-reminders:
-  settings:
-    verification_tools:
       test:
         patterns:
-          - tool_id: my-custom-test
-            tool: "scripts/run-integration-tests.sh"
-            scope: project
+          # ... copy bundled defaults you want to keep ...
+          - { tool_id: vitest, tool: vitest, scope: project }
+          - { tool_id: pnpm-test, tool: "pnpm test", scope: project }
+          # ... plus your project-specific tool:
+          - { tool_id: my-custom-test, tool: "scripts/run-integration-tests.sh", scope: project }
 ```
 
 ### Disable a whole category

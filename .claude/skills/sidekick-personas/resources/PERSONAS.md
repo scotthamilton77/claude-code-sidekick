@@ -66,7 +66,7 @@ When a session starts, the engine evaluates in this order:
 | `resumeFreshnessHours` | number | 4 | Max age (hours) for resume messages. Sessions older than this fall back to persona empty-messages |
 | `persistThroughClear` | boolean | `true` | When `true`, `/clear` keeps the same persona; when `false`, re-rolls selection |
 | `injectPersonaIntoClaude` | boolean | `true` | When `true`, a persistent reminder describing the persona's voice is staged on `SessionStart` and `UserPromptSubmit` so Claude adopts the voice. When `false`, the persona only affects statusline + snarky messages |
-| `defaultLlmProfile` | string | `""` | Default LLM profile for **all** persona-driven outputs (snarky, resume). Empty = use the feature's own profile (e.g. `snarkyComment.profile`). Must match an ID in `llm.profiles` |
+| `defaultLlmProfile` | string | `""` | Default LLM profile for persona-driven outputs (snarky, resume). Consulted **after** `llmProfiles[personaId]` and the persona YAML's own `llmProfile` field. Empty falls back to the feature's own profile (e.g. `snarkyComment.profile`) — but only when the per-persona override AND the persona YAML's `llmProfile` are also unset. Must match an ID in `llm.profiles`. See [LLM profile precedence](#llm-profile-precedence) below for the full cascade |
 | `llmProfiles` | `Record<string, string>` | `{}` | Per-persona LLM profile overrides: `personaId → profileId`. **Overrides both `defaultLlmProfile` and the persona YAML's own `llmProfile`** |
 
 ### LLM profile precedence
