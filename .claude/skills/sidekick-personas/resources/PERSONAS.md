@@ -39,6 +39,61 @@ Personas define character voices for snarky messages, resume messages, and empty
 | `tars` | Interstellar | Deadpan robot (humor at 75%) |
 | `yoda` | Star Wars | Wise Jedi master |
 
+## Selection Behavior
+
+This is the canonical reference for **how a persona is chosen for a session**, including how `/clear` interacts with persona selection. All settings live under `features.session-summary.settings.personas.*`.
+
+### Selection order
+
+When a session starts, the engine evaluates in this order:
+
+1. **`pinnedPersona`** — if set AND the ID is registered, the pinned persona is used and the rest of the chain is skipped. **Caveat:** if the pinned ID is misspelled or the persona has been removed, `selectPersonaForSession` logs a warning ("Pinned persona not found, falling back to random selection") and the flow falls through to step 2+ — the pin doesn't fail the session, it degrades gracefully.
+2. **`/clear` handoff cache** — only when `startType === 'clear'` AND `persistThroughClear: true` (default). On `SessionEnd(endReason: 'clear')`, the daemon reads the ending session's persona from disk and stashes it with a timestamp. The next `SessionStart(startType: 'clear')` consumes that cache (single-use) within a **5-second TTL**. If hit, the cached persona is returned directly — **bypassing `allowList`, `blockList`, and `weights`**. If the cache is empty, stale (>5s old), or the cached persona ID is no longer registered, the flow falls through to step 3.
+3. **`allowList`** — if non-empty, the candidate pool is restricted to these IDs. Empty (default) = all available personas.
+4. **`blockList`** — listed personas are removed from the pool. Default `"disabled"` removes the no-persona mode from random selection.
+5. **`weights`** — among remaining candidates, weighted random selection. Default weight is `1`. The probability of selecting a persona is its weight ÷ sum of all candidate weights. Non-positive (`0` or negative), non-finite (`NaN`, `Infinity`), or non-numeric weights **exclude** the persona (same effect as blockList).
+
+> **Implication:** A persona that was active before `/clear` will be re-selected after `/clear` even if you've since added it to `blockList` or set its weight to 0 — the handoff cache short-circuits filtering. To force re-selection on every `/clear`, set `persistThroughClear: false`.
+
+### Setting reference
+
+| Key | Type | Default | Effect |
+|-----|------|---------|--------|
+| `pinnedPersona` | string | `""` | Pin a single persona. Empty = random selection. Project scope takes priority over user scope |
+| `allowList` | string (CSV) | `""` | Comma-separated allow-list of persona IDs. `""` = all personas eligible |
+| `blockList` | string (CSV) | `"disabled"` | Comma-separated block-list. Listed personas are never picked randomly, but can still be set manually |
+| `weights` | `Record<string, number>` | `{}` | Per-persona selection weights. Default `1`; non-positive/non-finite/non-numeric = excluded. Applied **after** allowList/blockList filtering |
+| `resumeFreshnessHours` | number | 4 | Max age (hours) for resume messages. Sessions older than this fall back to persona empty-messages |
+| `persistThroughClear` | boolean | `true` | When `true`, `/clear` keeps the same persona; when `false`, re-rolls selection |
+| `injectPersonaIntoClaude` | boolean | `true` | When `true`, a persistent reminder describing the persona's voice is staged on `SessionStart` and `UserPromptSubmit` so Claude adopts the voice. When `false`, the persona only affects statusline + snarky messages |
+| `defaultLlmProfile` | string | `""` | Default LLM profile for persona-driven outputs (snarky, resume). Consulted **after** `llmProfiles[personaId]` and the persona YAML's own `llmProfile` field. Empty falls back to the feature's own profile (e.g. `snarkyComment.profile`) — but only when the per-persona override AND the persona YAML's `llmProfile` are also unset. Must match an ID in `llm.profiles`. See [LLM profile precedence](#llm-profile-precedence) below for the full cascade |
+| `llmProfiles` | `Record<string, string>` | `{}` | Per-persona LLM profile overrides: `personaId → profileId`. **Overrides both `defaultLlmProfile` and the persona YAML's own `llmProfile`** |
+
+### LLM profile precedence
+
+When generating snarky / resume / persona-driven output, the LLM profile is resolved as:
+
+1. `personas.llmProfiles[personaId]` if set for this persona
+2. else the persona's own `llmProfile` field in its YAML
+3. else `personas.defaultLlmProfile` if set
+4. else the feature's own profile (`features.session-summary.settings.llm.<sub>.profile`)
+
+### `/clear` lifecycle
+
+The full `/clear` flow involves three pieces:
+
+1. **`SessionEnd(endReason: 'clear')`** — daemon reads the ending session's persona from `session-persona.json` on disk and stashes `{ personaId, timestamp }` in an in-memory handoff cache (single-slot, overwrites any prior).
+2. **`SessionStart(startType: 'clear')`** — `selectPersonaForSession` consumes the cache (single-use). With `persistThroughClear: true` (default) and a fresh cache (< 5s old), the cached persona is used directly. Otherwise normal filtering applies (step 3+ of the selection order above).
+3. **Reminder re-staging** — `persistThroughClear` only controls **persona retention**, not the persona-injection reminder. With `injectPersonaIntoClaude: true` (default), the reminder describing the persona's voice is re-staged on every `SessionStart` and `UserPromptSubmit` regardless. So the persona voice survives `/clear` automatically as long as the persona itself does.
+
+The 5-second TTL exists so `/clear` followed by a brand-new (non-handoff) session start doesn't accidentally inherit a stale persona. In practice the gap between SessionEnd and SessionStart is well under 5s, so the cache hits reliably for normal `/clear` usage.
+
+### Searchable keywords
+
+This section covers: persona on session clear, /clear re-roll, preserve persona, pool of personas, selection probability, weighted random, persona pinning, persona allow / block, restrict personas, persona LLM profile precedence.
+
+---
+
 ## Persona Structure
 
 ```yaml

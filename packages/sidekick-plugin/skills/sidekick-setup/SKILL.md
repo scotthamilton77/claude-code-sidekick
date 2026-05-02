@@ -218,12 +218,16 @@ Best for complex objects or multiple related settings. Copy the default file and
 | Topic | Reference File | Default Location |
 |-------|----------------|------------------|
 | **API keys & credentials** | [resources/CREDENTIALS.md](resources/CREDENTIALS.md) | `~/.sidekick/.env` |
-| LLM models & profiles | [resources/LLM.md](resources/LLM.md) | `assets/sidekick/defaults/llm.defaults.yaml` |
-| Features (statusline, reminders, session-summary) | [resources/FEATURES.md](resources/FEATURES.md) | `assets/sidekick/defaults/features/*.defaults.yaml` |
-| Core (logging, paths, daemon) | [resources/CORE.md](resources/CORE.md) | `assets/sidekick/defaults/core.defaults.yaml` |
+| LLM models, profiles, fallbacks, OpenRouter routing | [resources/LLM.md](resources/LLM.md) | `assets/sidekick/defaults/llm.defaults.yaml` |
+| Features overview (statusline, reminders, session-summary) | [resources/FEATURES.md](resources/FEATURES.md) | `assets/sidekick/defaults/features/*.defaults.yaml` |
+| **Statusline format DSL, placeholders, theme** | [resources/STATUSLINE.md](resources/STATUSLINE.md) | `assets/sidekick/defaults/features/statusline.defaults.yaml` |
+| **Verification engine (build/typecheck/test/lint)** | [resources/VERIFICATION-TOOLS.md](resources/VERIFICATION-TOOLS.md) | `assets/sidekick/defaults/features/reminders.defaults.yaml` |
+| Reminders feature (pause-and-reflect, verify-completion content, asset cascade) | [resources/REMINDERS.md](resources/REMINDERS.md) | `assets/sidekick/reminders/` |
+| Core (logging, rotation, per-component overrides, paths, daemon, IPC) | [resources/CORE.md](resources/CORE.md) | `assets/sidekick/defaults/core.defaults.yaml` |
+| Transcript pipeline tuning | [resources/TRANSCRIPT.md](resources/TRANSCRIPT.md) | `assets/sidekick/defaults/transcript.defaults.yaml` |
 | Prompt templates | [resources/PROMPTS.md](resources/PROMPTS.md) | `assets/sidekick/prompts/` |
-| Personas | [resources/PERSONAS.md](resources/PERSONAS.md) | `assets/sidekick/personas/` |
-| Reminders | [resources/REMINDERS.md](resources/REMINDERS.md) | `assets/sidekick/reminders/` |
+| Personas (catalog & structure) | [resources/PERSONAS.md](resources/PERSONAS.md) | `assets/sidekick/personas/` |
+| **Persona selection mechanics** (pin, allow/block, weights, `/clear`) | sidekick-personas skill → [resources/PERSONAS.md](../sidekick-personas/resources/PERSONAS.md) §Selection Behavior | — |
 
 ## Quick Examples
 
