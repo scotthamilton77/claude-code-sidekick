@@ -70,7 +70,7 @@ verification_tools:
 |-------|------|-------------|
 | `tool_id` | string | Stable identifier for override / removal (e.g. `tsc-noEmit`, `pnpm-test`). Use this when overriding by ID |
 | `tool` | string \| null | Token pattern matched against Bash commands. Supports `*` for wildcards (e.g. `pnpm --filter * build`). **`null` disables the pattern** without removing the entry |
-| `scope` | string | Metadata: `project` (project-wide command), `package` (single-package command), `file` (file-level tool). Used by the engine to decide how greedily a verification covers the codebase. Treat values as opaque metadata unless you're modifying the verification engine itself |
+| `scope` | string | Pure record/log label: `project`, `package`, or `file`. Validated and surfaced in match-state logs (`lastMatchedScope`, `matchedScope` at `track-verification-tools.ts:348,388`) but **not** consulted by the verification engine — there's no branching on `project` vs `package` vs `file` today. Set it to whatever describes the command honestly; the value affects logs, not coverage |
 
 ## Disabling, Overriding, and Adding Patterns
 

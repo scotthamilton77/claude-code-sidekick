@@ -7,7 +7,7 @@
 
 ```yaml
 logging:
-  level: <trace|debug|info|warn|error|fatal>
+  level: <debug|info|warn|error>            # top-level accepts only these four
   format: <pretty|json>
   consoleEnabled: <boolean>
   rotation:
@@ -42,16 +42,18 @@ development:
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `logging.level` | string | `info` | Log verbosity: `trace`, `debug`, `info`, `warn`, `error`, `fatal` |
+| `logging.level` | string | `info` | Log verbosity. **Top-level accepts only `debug`, `info`, `warn`, `error`** (per `LoggingSchema.level`). For finer granularity (`trace`, `fatal`), set them on a specific component via `logging.components` |
 | `logging.format` | string | `json` | Output format: `pretty` (human-readable) or `json` (structured) |
 | `logging.consoleEnabled` | boolean | `false` | Also log to console in addition to file |
 | `logging.rotation.maxSizeBytes` | number | 2097152 | Bytes per log file before rotation (default 2MB — sized for an ephemeral debug window, not long-term archive) |
 | `logging.rotation.maxFiles` | number | 2 | Number of rotated files to retain (default cap: 4MB total = 2 × 2MB) |
-| `logging.components.<name>` | string | (none) | Override log level for a specific component. Useful when one subsystem needs verbose output without flooding everything else |
+| `logging.components.<name>` | string | (none) | Schema slot for per-component log-level overrides. Values accept `trace` / `debug` / `info` / `warn` / `error` / `fatal`. **Not yet wired**: as of HEAD the daemon stores these but does not apply them to child loggers — see [`bd sidekick-251t`](https://github.com/scotthamilton77/claude-code-sidekick/issues?q=sidekick-251t) for the wiring task |
 
 ### Per-Component Log Overrides
 
-Use `logging.components` to bump the level for a single subsystem:
+> ⚠️ **Currently unwired.** The schema accepts `logging.components.<name>: <level>` overrides and the helper `getComponentLogLevel()` exists, but the daemon does not call it when creating child loggers (see `packages/sidekick-daemon/src/daemon.ts:985-991`). Setting an override here will load without error but will not change verbosity until the wiring lands.
+
+When wired, this is how you'd use it:
 
 ```yaml
 # .sidekick/core.local.yaml
@@ -63,7 +65,7 @@ logging:
     persona-selector: debug
 ```
 
-Components inherit `logging.level` if not listed. Common component names: `reminders`, `statusline`, `persona-selector`, `session-summary`, `daemon`, `ipc`, `transcript-watcher`. (Names match the component key passed to the logger; if unsure, run with `level: debug` briefly and check `.sidekick/logs/` for component prefixes.)
+Components inherit `logging.level` if not listed. Component names match the key passed to `logger.child({ context: { component } })`; common names include `reminders`, `statusline`, `persona-selector`, `session-summary`, `daemon`, `ipc`, `transcript-watcher`. Until the wiring lands, use `logging.level: debug` globally instead.
 
 ### Paths
 

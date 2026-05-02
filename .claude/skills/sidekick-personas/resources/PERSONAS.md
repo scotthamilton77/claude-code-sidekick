@@ -47,7 +47,7 @@ This is the canonical reference for **how a persona is chosen for a session**, i
 
 When a session starts, the engine evaluates in this order:
 
-1. **`pinnedPersona`** — if set, the pinned persona is used unconditionally. Skips everything below.
+1. **`pinnedPersona`** — if set AND the ID is registered, the pinned persona is used and the rest of the chain is skipped. **Caveat:** if the pinned ID is misspelled or the persona has been removed, `selectPersonaForSession` logs a warning ("Pinned persona not found, falling back to random selection") and the flow falls through to step 2+ — the pin doesn't fail the session, it degrades gracefully.
 2. **`/clear` handoff cache** — only when `startType === 'clear'` AND `persistThroughClear: true` (default). On `SessionEnd(endReason: 'clear')`, the daemon reads the ending session's persona from disk and stashes it with a timestamp. The next `SessionStart(startType: 'clear')` consumes that cache (single-use) within a **5-second TTL**. If hit, the cached persona is returned directly — **bypassing `allowList`, `blockList`, and `weights`**. If the cache is empty, stale (>5s old), or the cached persona ID is no longer registered, the flow falls through to step 3.
 3. **`allowList`** — if non-empty, the candidate pool is restricted to these IDs. Empty (default) = all available personas.
 4. **`blockList`** — listed personas are removed from the pool. Default `"disabled"` removes the no-persona mode from random selection.
