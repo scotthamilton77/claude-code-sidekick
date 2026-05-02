@@ -54,6 +54,52 @@ Personas define character voices for snarky messages, resume messages, and empty
 | `tars` | Interstellar | Deadpan robot (humor at 75%) |
 | `yoda` | Star Wars | Wise Jedi master |
 
+## Selection Behavior
+
+This is the canonical reference for **how a persona is chosen for a session**, including how `/clear` interacts with persona selection. All settings live under `features.session-summary.settings.personas.*`.
+
+### Selection order
+
+When a session starts (or `/clear` re-runs selection), the engine evaluates in this order:
+
+1. **`pinnedPersona`** — if set, the pinned persona is used unconditionally. Skips everything below.
+2. **`allowList`** — if non-empty, the candidate pool is restricted to these IDs. Empty (default) = all available personas.
+3. **`blockList`** — listed personas are removed from the pool. Default `"disabled"` removes the no-persona mode from random selection.
+4. **`weights`** — among remaining candidates, weighted random selection. Default weight is `1`. The probability of selecting a persona is its weight ÷ sum of all candidate weights. Non-positive (`0` or negative), non-finite (`NaN`, `Infinity`), or non-numeric weights **exclude** the persona (same effect as blockList).
+
+### Setting reference
+
+| Key | Type | Default | Effect |
+|-----|------|---------|--------|
+| `pinnedPersona` | string | `""` | Pin a single persona. Empty = random selection. Project scope takes priority over user scope |
+| `allowList` | string (CSV) | `""` | Comma-separated allow-list of persona IDs. `""` = all personas eligible |
+| `blockList` | string (CSV) | `"disabled"` | Comma-separated block-list. Listed personas are never picked randomly, but can still be set manually |
+| `weights` | `Record<string, number>` | `{}` | Per-persona selection weights. Default `1`; non-positive/non-finite/non-numeric = excluded. Applied **after** allowList/blockList filtering |
+| `resumeFreshnessHours` | number | 4 | Max age (hours) for resume messages. Sessions older than this fall back to persona empty-messages |
+| `persistThroughClear` | boolean | `true` | When `true`, `/clear` keeps the same persona; when `false`, re-rolls selection |
+| `injectPersonaIntoClaude` | boolean | `true` | When `true`, a persistent reminder describing the persona's voice is staged on `SessionStart` and `UserPromptSubmit` so Claude adopts the voice. When `false`, the persona only affects statusline + snarky messages |
+| `defaultLlmProfile` | string | `""` | Default LLM profile for **all** persona-driven outputs (snarky, resume). Empty = use the feature's own profile (e.g. `snarkyComment.profile`). Must match an ID in `llm.profiles` |
+| `llmProfiles` | `Record<string, string>` | `{}` | Per-persona LLM profile overrides: `personaId → profileId`. **Overrides both `defaultLlmProfile` and the persona YAML's own `llmProfile`** |
+
+### LLM profile precedence
+
+When generating snarky / resume / persona-driven output, the LLM profile is resolved as:
+
+1. `personas.llmProfiles[personaId]` if set for this persona
+2. else the persona's own `llmProfile` field in its YAML
+3. else `personas.defaultLlmProfile` if set
+4. else the feature's own profile (`features.session-summary.settings.llm.<sub>.profile`)
+
+### `/clear` lifecycle
+
+`persistThroughClear` controls **persona retention**, not the reminder injection. Even when `persistThroughClear: true` keeps the same persona ID, the persona-injection reminder is re-staged on every `UserPromptSubmit` that follows a `/clear` (assuming `injectPersonaIntoClaude: true`). So the persona voice survives `/clear` automatically as long as the persona itself does.
+
+### Searchable keywords
+
+This section covers: persona on session clear, /clear re-roll, preserve persona, pool of personas, selection probability, weighted random, persona pinning, persona allow / block, restrict personas, persona LLM profile precedence.
+
+---
+
 ## Persona Structure
 
 ```yaml

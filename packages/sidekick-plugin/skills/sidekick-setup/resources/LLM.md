@@ -66,12 +66,63 @@ global:
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `defaultProfile` | string | `fast-lite` | Profile used when none specified |
+| `defaultProfile` | string | `fast-lite` | Profile used when no specific profile is requested |
+| `defaultFallbackProfileId` | string | `cheap-fallback` | Fallback when a primary profile fails and no profile-specific `fallbackProfileId` is set |
 | `temperature` | number | 0 | Randomness (0=deterministic, 2=maximum) |
 | `maxTokens` | number | varies | Maximum output tokens |
 | `timeout` | number | 15 | Request timeout in seconds |
 | `timeoutMaxRetries` | number | 2 | Retry attempts on timeout |
+| `reasoning` | boolean | (model default) | Toggle reasoning/thinking on supported models. **Required `false` for `x-ai/grok-4.1-fast`** when using it as a fast fallback (defaults ON, ~9s avg latency) |
+| `providerAllowlist` | string[] | (none) | OpenRouter only — `provider.only` allowlist (see [OpenRouter Provider Routing](#openrouter-provider-routing)) |
+| `providerBlocklist` | string[] | (none) | OpenRouter only — `provider.ignore` blocklist |
 | `global.debugDumpEnabled` | boolean | false | Log all LLM requests/responses |
+
+## Fallback Resolution
+
+When a feature requests an LLM call, the resolution order is:
+
+1. **Primary profile** — the profile referenced by the feature (e.g. `features.session-summary.settings.llm.snarkyComment.profile`)
+2. **Per-feature fallback** — if the feature defines one (e.g. `llm.snarkyComment.fallbackProfile`)
+3. **Profile-specific `fallbackProfileId`** — if set on the primary profile entry
+4. **`llm.defaultFallbackProfileId`** — global fallback (default: `cheap-fallback`)
+5. **`llm.fallbackProfiles.<id>`** — the actual fallback profile definitions (separate map from `profiles:` so a fallback can't itself trigger another fallback)
+
+Fallback profiles live in their own `fallbackProfiles:` map (NOT under `profiles:`) for two reasons: they have separate-vendor diversity requirements (the bundled `cheap-fallback` uses `x-ai/grok-4.1-fast` instead of the Gemini family used by primary `fast-lite`), and they should not themselves be selectable as primaries.
+
+## OpenRouter Provider Routing
+
+OpenRouter dispatches each model to one of multiple backend providers. Use `providerAllowlist` / `providerBlocklist` (per profile) to control which:
+
+| Field | Maps to | Behavior |
+|-------|---------|----------|
+| `providerAllowlist` | OpenRouter `provider.only` | Restrict to listed providers — fail if none available |
+| `providerBlocklist` | OpenRouter `provider.ignore` | Skip listed providers — pick any other |
+
+Reference: <https://openrouter.ai/docs/guides/routing/provider-selection>
+
+```yaml
+# .sidekick/llm.yaml
+profiles:
+  example-with-routing:
+    provider: openrouter
+    model: openai/gpt-oss-20b
+    temperature: 0.7
+    maxTokens: 1000
+    providerAllowlist:        # Only use these providers
+      - deepinfra/fp4
+      - groq
+    providerBlocklist:        # Never use these providers
+      - azure
+```
+
+Common model-specific allowlists (legacy reference):
+
+| Model | Suggested allowlist |
+|-------|---------------------|
+| `google/gemma-3-12b-it` | `deepinfra/bf16` |
+| `google/gemma-3-27b-it` | `nebius/fp8`, `deepinfra/fp8` |
+| `openai/gpt-oss-20b` | `deepinfra/fp4`, `groq` |
+| `deepseek/deepseek-r1-distill-qwen-14b` | `novita/bf16` |
 
 ## Local Overrides (llm.local.yaml)
 

@@ -7,9 +7,14 @@
 
 ```yaml
 logging:
-  level: <debug|info|warn|error>
+  level: <trace|debug|info|warn|error|fatal>
   format: <pretty|json>
   consoleEnabled: <boolean>
+  rotation:
+    maxSizeBytes: <number>      # Bytes per log file before rotation
+    maxFiles: <number>          # Rotated files to retain
+  components:                   # Per-component log level overrides (optional)
+    <component>: <level>
 
 paths:
   state: <string>               # State directory (default: .sidekick)
@@ -18,6 +23,8 @@ paths:
 daemon:
   idleTimeoutMs: <number>       # Auto-shutdown after idle
   shutdownTimeoutMs: <number>   # Graceful shutdown timeout
+  projects:
+    retentionDays: <number>     # Auto-prune projects inactive for this many days
 
 ipc:
   connectTimeoutMs: <number>
@@ -35,9 +42,28 @@ development:
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `logging.level` | string | `info` | Log verbosity: debug, info, warn, error |
-| `logging.format` | string | `pretty` | Output format: pretty (human), json (structured) |
-| `logging.consoleEnabled` | boolean | `false` | Also log to console (not just file) |
+| `logging.level` | string | `info` | Log verbosity: `trace`, `debug`, `info`, `warn`, `error`, `fatal` |
+| `logging.format` | string | `json` | Output format: `pretty` (human-readable) or `json` (structured) |
+| `logging.consoleEnabled` | boolean | `false` | Also log to console in addition to file |
+| `logging.rotation.maxSizeBytes` | number | 2097152 | Bytes per log file before rotation (default 2MB — sized for an ephemeral debug window, not long-term archive) |
+| `logging.rotation.maxFiles` | number | 2 | Number of rotated files to retain (default cap: 4MB total = 2 × 2MB) |
+| `logging.components.<name>` | string | (none) | Override log level for a specific component. Useful when one subsystem needs verbose output without flooding everything else |
+
+### Per-Component Log Overrides
+
+Use `logging.components` to bump the level for a single subsystem:
+
+```yaml
+# .sidekick/core.local.yaml
+logging:
+  level: info
+  components:
+    reminders: debug      # Verbose for the reminders engine only
+    statusline: trace     # Even louder for the statusline
+    persona-selector: debug
+```
+
+Components inherit `logging.level` if not listed. Common component names: `reminders`, `statusline`, `persona-selector`, `session-summary`, `daemon`, `ipc`, `transcript-watcher`. (Names match the component key passed to the logger; if unsure, run with `level: debug` briefly and check `.sidekick/logs/` for component prefixes.)
 
 ### Paths
 
@@ -52,6 +78,11 @@ development:
 |---------|------|---------|-------------|
 | `daemon.idleTimeoutMs` | number | 300000 | Shutdown after 5 min idle |
 | `daemon.shutdownTimeoutMs` | number | 30000 | Graceful shutdown wait (30s) |
+| `daemon.projects.retentionDays` | number | 30 | Auto-prune projects from the daemon registry after this many days of inactivity (used by UI discovery) |
+
+### Project Registry
+
+The daemon keeps a registry of recently-active projects so the web UI (`pnpm sidekick ui`) can surface them. Projects untouched for `daemon.projects.retentionDays` days are pruned automatically. Set higher if you switch infrequently between many projects; set lower if your registry feels cluttered.
 
 ### IPC (Inter-Process Communication)
 
