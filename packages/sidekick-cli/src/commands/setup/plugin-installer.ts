@@ -115,7 +115,8 @@ function createDefaultExecutor(): CommandExecutor {
             return
           }
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            reject(error as Error)
+            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- error is `ExecException | null` (extends Error); narrowed by null-check above
+            reject(error)
             return
           }
           resolve({ stdout: stdout ?? '', exitCode: error.code ? Number(error.code) : 1 })

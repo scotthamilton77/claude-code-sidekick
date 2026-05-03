@@ -161,7 +161,7 @@ export function normalizeEntry(rawEntry: TranscriptEntry, lineNumber: number): C
             provider: 'claude',
             originalId: message.id,
             lineNumber,
-            toolName: block.name as string,
+            toolName: block.name,
           },
         })
       } else if (blockType === 'tool_result') {
@@ -176,8 +176,8 @@ export function normalizeEntry(rawEntry: TranscriptEntry, lineNumber: number): C
             provider: 'claude',
             originalId: message.id,
             lineNumber,
-            toolUseId: block.tool_use_id as string,
-            isError: block.is_error as boolean,
+            toolUseId: block.tool_use_id,
+            isError: block.is_error,
           },
         })
       }
@@ -208,7 +208,7 @@ export function parseRawLine(line: string, lineNumber: number, logger: Logger): 
       })
       return null
     }
-    return parsed.data as TranscriptEntry
+    return parsed.data
   } catch {
     logger.warn('Skipping malformed transcript line', {
       line: lineNumber,

@@ -745,7 +745,7 @@ additionalContext: "Build needed"
     ctx = createMockDaemonContext({ staging, logger, handlers, assets, stateService })
 
     const { createRemindersState } = await import('../../../state.js')
-    const remindersState = createRemindersState(stateService as any)
+    const remindersState = createRemindersState(stateService)
     const verificationTools = {
       build: { enabled: true, patterns: [], clearing_patterns: ['**/*.ts'], clearing_threshold: 3 },
     }
@@ -837,7 +837,7 @@ additionalContext: "Lint needed"
     }
 
     const { createRemindersState } = await import('../../../state.js')
-    const remindersState = createRemindersState(stateService as any)
+    const remindersState = createRemindersState(stateService)
 
     const verificationTools = {
       build: { enabled: true, patterns: [], clearing_patterns: ['**/*.ts'], clearing_threshold: 3 },
@@ -878,7 +878,7 @@ additionalContext: "Lint needed"
     }
 
     const { createRemindersState } = await import('../../../state.js')
-    const remindersState = createRemindersState(stateService as any)
+    const remindersState = createRemindersState(stateService)
 
     const verificationTools = {
       test: { enabled: true, patterns: [], clearing_patterns: ['**/*.ts'], clearing_threshold: 3 },
@@ -906,7 +906,7 @@ additionalContext: "Lint needed"
     }
 
     const { createRemindersState } = await import('../../../state.js')
-    const remindersState = createRemindersState(stateService as any)
+    const remindersState = createRemindersState(stateService)
 
     const verificationTools = {
       build: { enabled: true, patterns: [], clearing_patterns: ['**/*.ts'], clearing_threshold: 3 },

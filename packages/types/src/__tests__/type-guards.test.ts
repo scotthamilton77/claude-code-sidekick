@@ -53,7 +53,7 @@ function makeTranscriptEvent(): SidekickEvent {
       transcriptPath: '/p',
       metrics: {} as never,
     },
-  } as SidekickEvent
+  }
 }
 
 function makeLoggingEvent(source: 'cli' | 'daemon' | 'transcript'): LoggingEvent {

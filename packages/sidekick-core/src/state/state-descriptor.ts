@@ -98,7 +98,7 @@ export function sessionState<T, D extends T | null | undefined = undefined>(
     defaultValue: resolved.defaultValue,
     scope: 'session',
     trackHistory: resolved.trackHistory,
-  } as StateDescriptor<T, D>
+  }
 }
 
 /**
@@ -121,5 +121,5 @@ export function globalState<T, D extends T | null | undefined = undefined>(
     defaultValue: resolved.defaultValue,
     scope: 'global',
     trackHistory: resolved.trackHistory,
-  } as StateDescriptor<T, D>
+  }
 }

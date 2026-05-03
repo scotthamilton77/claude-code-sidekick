@@ -15,15 +15,15 @@
   },
   "dependencies": {
     "@sidekick/types": "workspace:*",
-    "yaml": "^2.8.2"
+    "yaml": "^2.8.4"
   },
   "peerDependencies": {
     "vitest": "^4.0.0"
   },
   "devDependencies": {
     "@sidekick/core": "workspace:*",
-    "@types/node": "^22.7.4",
+    "@types/node": "^22.19.17",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.18"
+    "vitest": "^4.1.5"
   }
 }

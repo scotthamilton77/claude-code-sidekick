@@ -236,7 +236,7 @@ describe('runScripted', () => {
     const { stdout, getOutput } = createStdout()
     const result = await runScripted(
       projectDir,
-      logger as Logger,
+      logger,
       stdout,
       { homeDir, marketplaceScope: 'project' },
       true // isDevMode
@@ -250,7 +250,7 @@ describe('runScripted', () => {
     const { stdout, getOutput } = createStdout()
     await runScripted(
       projectDir,
-      logger as Logger,
+      logger,
       stdout,
       { homeDir, marketplaceScope: 'local', statuslineScope: 'project' },
       true
@@ -262,7 +262,7 @@ describe('runScripted', () => {
 
   it('allows user scope in dev-mode', async () => {
     const { stdout, getOutput } = createStdout()
-    const result = await runScripted(projectDir, logger as Logger, stdout, { homeDir, statuslineScope: 'user' }, true)
+    const result = await runScripted(projectDir, logger, stdout, { homeDir, statuslineScope: 'user' }, true)
     expect(result.exitCode).toBe(0)
     expect(getOutput()).not.toContain('Dev-mode is active')
   })
@@ -273,7 +273,7 @@ describe('runScripted', () => {
 
   it('installs plugin when marketplaceScope specified', async () => {
     const { stdout } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, marketplaceScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, marketplaceScope: 'user' }, false)
     expect(mockEnsurePluginInstalled).toHaveBeenCalledWith(
       expect.objectContaining({ marketplaceScope: 'user', force: true })
     )
@@ -282,7 +282,7 @@ describe('runScripted', () => {
   it('reports plugin installation error without failing', async () => {
     mockEnsurePluginInstalled.mockResolvedValue({ error: 'marketplace down' })
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, marketplaceScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, marketplaceScope: 'user' }, false)
     expect(getOutput()).toContain('Plugin installation issue')
   })
 
@@ -292,7 +292,7 @@ describe('runScripted', () => {
 
   it('configures statusline when scope specified', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, statuslineScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, statuslineScope: 'user' }, false)
     expect(mockConfigureStatusline).toHaveBeenCalled()
     expect(getOutput()).toContain('Statusline configured')
   })
@@ -300,7 +300,7 @@ describe('runScripted', () => {
   it('reports statusline dev-mode skip', async () => {
     mockConfigureStatusline.mockResolvedValue(false)
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, statuslineScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, statuslineScope: 'user' }, false)
     expect(getOutput()).toContain('dev-mode (skipped)')
   })
 
@@ -310,7 +310,7 @@ describe('runScripted', () => {
 
   it('installs gitignore when --gitignore=true', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, gitignore: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, gitignore: true }, false)
     expect(mockInstallGitignoreSection).toHaveBeenCalledWith(projectDir)
     expect(getOutput()).toContain('Gitignore configured')
   })
@@ -318,20 +318,20 @@ describe('runScripted', () => {
   it('reports already-installed gitignore', async () => {
     mockInstallGitignoreSection.mockResolvedValue({ status: 'already-installed' })
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, gitignore: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, gitignore: true }, false)
     expect(getOutput()).toContain('Gitignore already configured')
   })
 
   it('reports gitignore installation error', async () => {
     mockInstallGitignoreSection.mockResolvedValue({ status: 'error', error: 'no .git dir' })
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, gitignore: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, gitignore: true }, false)
     expect(getOutput()).toContain('Failed to update .gitignore')
   })
 
   it('skips gitignore when --gitignore=false', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, gitignore: false }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, gitignore: false }, false)
     expect(mockInstallGitignoreSection).not.toHaveBeenCalled()
     expect(getOutput()).toContain('Gitignore skipped')
   })
@@ -342,14 +342,14 @@ describe('runScripted', () => {
 
   it('enables personas when specified', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, personas: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, personas: true }, false)
     expect(mockWritePersonaConfig).toHaveBeenCalledWith(homeDir, true)
     expect(getOutput()).toContain('Personas enabled')
   })
 
   it('disables personas when specified', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, personas: false }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, personas: false }, false)
     expect(mockWritePersonaConfig).toHaveBeenCalledWith(homeDir, false)
     expect(getOutput()).toContain('Personas disabled')
   })
@@ -363,7 +363,7 @@ describe('runScripted', () => {
     mockValidateOpenRouterKey.mockResolvedValue({ valid: true })
 
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
 
     expect(mockValidateOpenRouterKey).toHaveBeenCalledWith('sk-or-valid-key', logger)
     expect(mockWriteApiKeyToEnv).toHaveBeenCalled()
@@ -375,7 +375,7 @@ describe('runScripted', () => {
     mockValidateOpenRouterKey.mockResolvedValue({ valid: false, error: 'unauthorized' })
 
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
     expect(getOutput()).toContain('invalid (unauthorized)')
     expect(getOutput()).toContain('API key saved anyway')
     expect(mockWriteApiKeyToEnv).toHaveBeenCalled()
@@ -385,7 +385,7 @@ describe('runScripted', () => {
     delete process.env.OPENROUTER_API_KEY
 
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, apiKeyScope: 'user' }, false)
     expect(getOutput()).toContain('OPENROUTER_API_KEY not set')
     expect(mockWriteApiKeyToEnv).not.toHaveBeenCalled()
   })
@@ -399,7 +399,7 @@ describe('runScripted', () => {
     mockDetectInstalledScope.mockResolvedValue('user')
 
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, autoConfig: 'auto' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, autoConfig: 'auto' }, false)
     expect(mockWriteUserStatus).toHaveBeenCalled()
     expect(getOutput()).toContain("Auto-config set to 'auto'")
   })
@@ -409,7 +409,7 @@ describe('runScripted', () => {
     mockDetectInstalledScope.mockResolvedValue('project')
 
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, autoConfig: 'auto' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, autoConfig: 'auto' }, false)
     expect(getOutput()).toContain('Auto-configure requires user-scoped plugin')
     expect(mockWriteUserStatus).not.toHaveBeenCalled()
   })
@@ -420,7 +420,7 @@ describe('runScripted', () => {
 
   it('installs shell alias', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, alias: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, alias: true }, false)
     expect(mockInstallAlias).toHaveBeenCalled()
     expect(getOutput()).toContain('Shell alias added')
   })
@@ -428,13 +428,13 @@ describe('runScripted', () => {
   it('reports already-installed alias', async () => {
     mockInstallAlias.mockReturnValue('already-installed')
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, alias: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, alias: true }, false)
     expect(getOutput()).toContain('Shell alias already configured')
   })
 
   it('removes shell alias', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, alias: false }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, alias: false }, false)
     expect(mockUninstallAlias).toHaveBeenCalled()
     expect(getOutput()).toContain('Shell alias removed')
   })
@@ -442,14 +442,14 @@ describe('runScripted', () => {
   it('reports no alias found on removal', async () => {
     mockUninstallAlias.mockReturnValue('not-found')
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, alias: false }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, alias: false }, false)
     expect(getOutput()).toContain('No shell alias found')
   })
 
   it('warns on unsupported shell for alias', async () => {
     mockDetectShell.mockReturnValue(null)
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, alias: true }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, alias: true }, false)
     expect(getOutput()).toContain('Unsupported shell')
   })
 
@@ -461,7 +461,7 @@ describe('runScripted', () => {
     const { stdout, getOutput } = createStdout()
     await runScripted(
       projectDir,
-      logger as Logger,
+      logger,
       stdout,
       {
         homeDir,
@@ -481,13 +481,13 @@ describe('runScripted', () => {
 
   it('requires --user-profile-name', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, userProfileRole: 'dev' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, userProfileRole: 'dev' }, false)
     expect(getOutput()).toContain('--user-profile-name is required')
   })
 
   it('requires --user-profile-role when name provided', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, userProfileName: 'Scott' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, userProfileName: 'Scott' }, false)
     expect(getOutput()).toContain('--user-profile-role is required')
   })
 
@@ -499,7 +499,7 @@ describe('runScripted', () => {
     const { stdout, getOutput } = createStdout()
     // No scripting flags that produce changes
     const options: SetupCommandOptions = { homeDir }
-    await runScripted(projectDir, logger as Logger, stdout, options, false)
+    await runScripted(projectDir, logger, stdout, options, false)
     expect(getOutput()).toContain('No configuration changes made')
   })
 
@@ -510,7 +510,7 @@ describe('runScripted', () => {
     const { stdout, getOutput } = createStdout()
     await runScripted(
       projectDir,
-      logger as Logger,
+      logger,
       stdout,
       {
         homeDir,
@@ -527,19 +527,19 @@ describe('runScripted', () => {
 
   it('writes project status only when configuredCount > 0', async () => {
     const { stdout } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir }, false)
     expect(mockWriteProjectStatus).not.toHaveBeenCalled()
   })
 
   it('writes project status after successful configuration', async () => {
     const { stdout } = createStdout()
-    await runScripted(projectDir, logger as Logger, stdout, { homeDir, statuslineScope: 'user' }, false)
+    await runScripted(projectDir, logger, stdout, { homeDir, statuslineScope: 'user' }, false)
     expect(mockWriteProjectStatus).toHaveBeenCalled()
   })
 
   it('always returns exitCode 0', async () => {
     const { stdout } = createStdout()
-    const result = await runScripted(projectDir, logger as Logger, stdout, { homeDir }, false)
+    const result = await runScripted(projectDir, logger, stdout, { homeDir }, false)
     expect(result.exitCode).toBe(0)
   })
 })

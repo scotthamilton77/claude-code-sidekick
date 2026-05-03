@@ -44,5 +44,5 @@ export function createFakeLogger(): MockedLogger {
     fatal: vi.fn(),
     child: vi.fn(() => createFakeLogger()),
     flush: vi.fn().mockResolvedValue(undefined),
-  } as unknown as MockedLogger
+  }
 }

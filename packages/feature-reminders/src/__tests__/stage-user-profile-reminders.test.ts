@@ -188,7 +188,7 @@ describe('registerStageUserProfileReminders', () => {
   it('does not register in CLI context', () => {
     const cliCtx = createMockCLIContext()
 
-    registerStageUserProfileReminders(cliCtx as RuntimeContext)
+    registerStageUserProfileReminders(cliCtx)
 
     expect((cliCtx.handlers as MockHandlerRegistry).getRegistrations()).toHaveLength(0)
   })

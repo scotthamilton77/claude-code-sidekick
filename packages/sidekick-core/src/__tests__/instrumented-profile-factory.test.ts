@@ -65,7 +65,7 @@ function createMockStateService(): MinimalStateService {
     write: vi.fn((path: string, data: unknown, _schema: unknown): Promise<void> => {
       store.set(path, data)
       return Promise.resolve()
-    }) as any,
+    }),
     delete: vi.fn((path: string): Promise<void> => {
       store.delete(path)
       return Promise.resolve()

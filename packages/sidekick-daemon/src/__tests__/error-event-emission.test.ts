@@ -15,7 +15,7 @@ describe('HookableLogger error event emission', () => {
       warn: vi.fn() as any,
       error: vi.fn() as any,
       fatal: vi.fn() as any,
-      child: vi.fn(() => baseLogger) as any,
+      child: vi.fn(() => baseLogger),
       flush: vi.fn() as any,
     }
   })

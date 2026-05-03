@@ -26,7 +26,7 @@ function createMockStateService(storage: Map<string, unknown> = new Map()): Mini
     write: vi.fn((path: string, data: unknown) => {
       storage.set(path, data)
       return Promise.resolve()
-    }) as any,
+    }),
     read: vi.fn((path: string, _schema: unknown, defaultValue?: unknown) => {
       const data = storage.get(path)
       if (!data && defaultValue === undefined) {

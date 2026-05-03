@@ -1655,7 +1655,7 @@ describe('TranscriptServiceImpl', () => {
 
       const callback = vi.fn()
       // tokenUsage is an object, not a number - threshold check should skip it
-      service.onThreshold('tokenUsage' as keyof import('@sidekick/types').TranscriptMetrics, 1, callback)
+      service.onThreshold('tokenUsage', 1, callback)
 
       writeFileSync(transcriptPath, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Hello' } }))
       await getTestHelpers(service).processTranscriptFile()

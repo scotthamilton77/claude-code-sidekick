@@ -177,7 +177,7 @@ additionalContext: "Lint needed"
       const cliCtx = createMockCLIContext()
 
       // Try to register in CLI context - should not register
-      registerStagePauseAndReflect(cliCtx as unknown as DaemonContext)
+      registerStagePauseAndReflect(cliCtx)
 
       expect((cliCtx.handlers as MockHandlerRegistry).getRegistrations()).toHaveLength(0)
     })
@@ -2374,7 +2374,7 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
     it('does not register when context is not DaemonContext', () => {
       const cliCtx = createMockCLIContext({ logger, handlers })
 
-      registerStagePersonaReminders(cliCtx as unknown as DaemonContext)
+      registerStagePersonaReminders(cliCtx)
 
       expect(
         handlers.getHandlersForHook('SessionStart').filter((h) => h.id === 'reminders:stage-persona-reminders')
@@ -2475,7 +2475,7 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
         const ctxFactory = vi.fn().mockResolvedValue(ctxForSession)
         const sessionIds = ['session-1', 'session-2', 'session-3']
 
-        await restagePersonaRemindersForActiveSessions(ctxFactory, sessionIds, logger as any)
+        await restagePersonaRemindersForActiveSessions(ctxFactory, sessionIds, logger)
 
         expect(ctxFactory).toHaveBeenCalledTimes(3)
         expect(ctxFactory).toHaveBeenCalledWith('session-1')
@@ -2503,7 +2503,7 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
           .mockRejectedValueOnce(new Error('Session 1 context failed'))
           .mockResolvedValueOnce(ctxForSession)
 
-        await restagePersonaRemindersForActiveSessions(ctxFactory, ['session-1', 'session-2'], logger as any)
+        await restagePersonaRemindersForActiveSessions(ctxFactory, ['session-1', 'session-2'], logger)
 
         // Should have called factory for both sessions despite first failing
         expect(ctxFactory).toHaveBeenCalledTimes(2)
@@ -2514,7 +2514,7 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
       it('handles empty session list gracefully', async () => {
         const ctxFactory = vi.fn()
 
-        await restagePersonaRemindersForActiveSessions(ctxFactory, [], logger as any)
+        await restagePersonaRemindersForActiveSessions(ctxFactory, [], logger)
 
         expect(ctxFactory).not.toHaveBeenCalled()
       })

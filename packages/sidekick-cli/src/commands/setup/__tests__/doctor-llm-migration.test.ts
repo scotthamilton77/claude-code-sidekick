@@ -224,7 +224,7 @@ describe('runDoctor — deprecated gemini-2.0-flash-lite-001 migration check', (
     await writeLlmYaml(homeDir, 'profiles', DEPRECATED_MODEL)
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
 
     const output = getOutput()
     expect(output).toContain(EXPECTED_WARNING)
@@ -234,7 +234,7 @@ describe('runDoctor — deprecated gemini-2.0-flash-lite-001 migration check', (
     await writeLlmYaml(homeDir, 'profiles', 'google/gemini-2.5-flash-lite')
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
 
     const output = getOutput()
     expect(output).not.toContain(DEPRECATED_MODEL)
@@ -246,7 +246,7 @@ describe('runDoctor — deprecated gemini-2.0-flash-lite-001 migration check', (
     await writeLlmYaml(projectDir, 'fallbackProfiles', DEPRECATED_MODEL)
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
 
     const output = getOutput()
     expect(output).toContain(EXPECTED_WARNING)
@@ -260,7 +260,7 @@ describe('runDoctor — deprecated gemini-2.0-flash-lite-001 migration check', (
     )
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
 
     const output = getOutput()
     // The misleading success line must not appear when we couldn't actually

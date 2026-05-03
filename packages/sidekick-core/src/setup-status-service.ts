@@ -312,7 +312,7 @@ export class SetupStatusService {
     const projectHealth = project?.apiKeys[key]
     if (projectHealth && projectHealth !== 'user') {
       if (typeof projectHealth === 'object') {
-        return toScopeStatus(projectHealth.status) as ApiKeyHealth
+        return toScopeStatus(projectHealth.status)
       }
       return projectHealth
     }
@@ -321,7 +321,7 @@ export class SetupStatusService {
     const userHealth = user?.apiKeys[key]
     if (!userHealth) return 'missing'
     if (typeof userHealth === 'object') {
-      return toScopeStatus(userHealth.status) as ApiKeyHealth
+      return toScopeStatus(userHealth.status)
     }
     return userHealth
   }

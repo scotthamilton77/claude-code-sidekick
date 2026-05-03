@@ -9,7 +9,7 @@
 
 import { z } from 'zod'
 import type { DaemonContext } from '@sidekick/types'
-import type { CompletionCategory, CompletionClassification, CompletionDetectionSettings } from './types.js'
+import type { CompletionClassification, CompletionDetectionSettings } from './types.js'
 import { DEFAULT_COMPLETION_DETECTION_SETTINGS } from './types.js'
 
 const PROMPT_FILE = 'prompts/completion-classifier.prompt.txt'
@@ -269,7 +269,7 @@ export async function classifyCompletion(options: ClassifyCompletionOptions): Pr
 
     // Build classification result
     const classification: CompletionClassification = {
-      category: llmResponse.category as CompletionCategory,
+      category: llmResponse.category,
       confidence: llmResponse.confidence,
       reasoning: llmResponse.reasoning,
     }

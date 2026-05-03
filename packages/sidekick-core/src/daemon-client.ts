@@ -604,7 +604,8 @@ export async function findZombieDaemons(logger: Logger): Promise<ZombieProcess[]
     psOutput = await new Promise<string>((resolve, reject) => {
       execFile('ps', ['-eo', 'pid,args'], (err, stdout) => {
         if (err) {
-          reject(err as Error)
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- err is `ExecException | null` (extends Error); narrowed by null-check
+          reject(err)
         } else {
           resolve(stdout)
         }

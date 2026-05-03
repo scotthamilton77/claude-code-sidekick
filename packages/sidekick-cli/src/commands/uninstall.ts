@@ -517,7 +517,8 @@ async function uninstallPlugin(
 function execFileAsync(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, (error, stdout) => {
-      if (error) reject(error as Error)
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- error is `ExecException | null` (extends Error); narrowed by null-check
+      if (error) reject(error)
       else resolve(stdout)
     })
   })
@@ -603,7 +604,7 @@ function pruneEmptyObjects(obj: Record<string, unknown>): void {
     const val = obj[key]
     if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
       pruneEmptyObjects(val as Record<string, unknown>)
-      if (Object.keys(val as Record<string, unknown>).length === 0) {
+      if (Object.keys(val).length === 0) {
         delete obj[key]
       }
     }

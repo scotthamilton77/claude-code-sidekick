@@ -193,7 +193,7 @@ export async function loadCompactionHistory(
       CompactionHistorySchema,
       [] // Default to empty array for new sessions
     )
-    return result.data as CompactionEntry[]
+    return result.data
   } catch (err) {
     logger.warn('Failed to load compaction history', { err, historyPath })
     return []

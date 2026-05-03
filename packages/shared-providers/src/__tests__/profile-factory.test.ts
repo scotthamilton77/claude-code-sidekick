@@ -37,7 +37,7 @@ const sampleProfiles: Record<string, LlmProfile> = {
     timeoutMaxRetries: 3,
     temperature: 0.7,
     maxTokens: 4096,
-  } as LlmProfile,
+  },
   fast: {
     provider: 'openai',
     model: 'gpt-3.5-turbo',
@@ -45,7 +45,7 @@ const sampleProfiles: Record<string, LlmProfile> = {
     timeoutMaxRetries: 2,
     temperature: 0.5,
     maxTokens: 2048,
-  } as LlmProfile,
+  },
   claude: {
     provider: 'claude-cli',
     model: 'claude-sonnet-4-20250514',
@@ -53,7 +53,7 @@ const sampleProfiles: Record<string, LlmProfile> = {
     timeoutMaxRetries: 1,
     temperature: 0.3,
     maxTokens: 8192,
-  } as LlmProfile,
+  },
 }
 
 const sampleFallbacks: Record<string, LlmProfile> = {
@@ -64,7 +64,7 @@ const sampleFallbacks: Record<string, LlmProfile> = {
     timeoutMaxRetries: 1,
     temperature: 0.5,
     maxTokens: 1024,
-  } as LlmProfile,
+  },
 }
 
 describe('ProfileProviderFactory', () => {

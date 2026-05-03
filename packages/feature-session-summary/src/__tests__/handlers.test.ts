@@ -132,7 +132,7 @@ describe('Session Summary Handlers', () => {
 
     it('does not register handlers in CLI context', () => {
       const cliCtx = createMockCLIContext()
-      registerHandlers(cliCtx as unknown as DaemonContext)
+      registerHandlers(cliCtx)
 
       const cliRegistrations = (cliCtx.handlers as MockHandlerRegistry).getRegistrations()
       expect(cliRegistrations).toHaveLength(0)

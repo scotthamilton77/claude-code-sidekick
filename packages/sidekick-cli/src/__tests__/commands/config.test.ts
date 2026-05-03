@@ -43,7 +43,7 @@ const noopLogger: Logger = {
   fatal: () => {},
   child: () => noopLogger,
   flush: () => Promise.resolve(),
-} as Logger
+}
 
 /** Standard defaults matching the real bundled assets for core/llm/transcript. */
 const TEST_DEFAULTS = {

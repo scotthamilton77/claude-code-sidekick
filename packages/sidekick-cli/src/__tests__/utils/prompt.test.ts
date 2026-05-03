@@ -11,7 +11,7 @@ import { promptConfirm } from '../../utils/prompt.js'
 function createCapture(): Writable & { data: string } {
   const stream = new Writable({
     write(chunk, _encoding, callback) {
-      ;(stream as Writable & { data: string }).data += chunk.toString()
+      stream.data += chunk.toString()
       callback()
     },
   }) as Writable & { data: string }
