@@ -1,6 +1,6 @@
 ---
 name: sidekick-setup
-description: Use when user asks to set up sidekick, troubleshoot credential errors, configure statusline, customize reminders or prompts, or asks general configuration questions. NOT for persona changes — use sidekick-personas instead.
+description: Use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, changing default LLM profiles, or any general (non-persona) sidekick configuration. NOT for changing, switching, weighting, curating, pinning, or quick-stubbing personas — use sidekick-personas instead. NOT for authoring or enriching persona YAML files with researched quotes — use sidekick-persona-craft instead.
 ---
 
 # Sidekick Setup & Configuration
@@ -11,7 +11,9 @@ Configure sidekick by first running diagnostics, then executing setup with appro
 
 **Key principle:** Always run `doctor` first to understand current state before making changes.
 
-**For persona configuration** (change persona, weight pool, curate list, create custom, improve voice): use the `sidekick-personas` skill instead.
+**For persona configuration** (change, switch, weight, curate, pin, or quick-stub a persona): use the `sidekick-personas` skill instead.
+
+**For authoring a persona** with researched quotes from source material, or enriching an existing persona YAML: use the `sidekick-persona-craft` skill instead.
 
 ## When to Use
 
@@ -376,3 +378,8 @@ cat .sidekick/features.yaml
 # Check daemon logs
 tail -f .sidekick/logs/daemon.log
 ```
+
+## Related skills
+
+- **sidekick-personas** — use when changing, switching, weighting, curating, pinning, or quick-stubbing a persona, or configuring persona-specific settings.
+- **sidekick-persona-craft** — use when authoring a new persona with researched quotes from source material, or enriching an existing persona YAML.

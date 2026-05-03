@@ -1,11 +1,13 @@
 ---
 name: sidekick-persona-craft
-description: Use when creating new personas, enriching existing persona YAML files with better quotes and traits, or improving persona voice quality from source material. Also use when persona messages feel inauthentic, quotes seem fabricated, or trait lists are generic.
+description: Use when authoring a new persona with researched quotes from source material, or enriching an existing persona YAML with better traits, quotes, or theme. NOT for switching, weighting, curating, pinning, configuring, or quick-stubbing personas (the routine persona-config tasks) — use sidekick-personas instead. NOT for general sidekick configuration such as statusline, reminders, prompt templates, or API keys — use sidekick-setup instead.
 ---
 
 # Persona Craft
 
 Create new personas or enrich existing ones with authentic, source-accurate content. Two phases: research the character, then author the YAML.
+
+**Just switching, weighting, or quick-stubbing a persona?** Use `sidekick-personas` instead — this skill is for research-backed authoring with 18+ quotes from source material. For general sidekick configuration (statusline, reminders, API keys), use `sidekick-setup`.
 
 **Core principle:** Quotes must be recognizable from source material — adapt, don't fabricate. Swap one key noun to make it about coding; keep the rhythm and voice intact.
 
@@ -232,3 +234,8 @@ pnpm sidekick persona test <id> --session-id=<session-id> --type=snarky
 - You can't identify the source material for a quote you wrote
 - Count targets not met (too few OR too many)
 - Editing without validating YAML after each change
+
+## Related skills
+
+- **sidekick-personas** — use when switching, weighting, curating, pinning, configuring, or quick-stubbing a persona (the routine persona-config tasks).
+- **sidekick-setup** — use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, or any non-persona configuration.

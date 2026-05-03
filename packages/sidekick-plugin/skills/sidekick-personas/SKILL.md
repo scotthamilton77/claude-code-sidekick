@@ -1,11 +1,13 @@
 ---
 name: sidekick-personas
-description: Use when user asks to change, switch, configure, weight, curate, or create personas. Use when persona messages feel generic, user wants to improve voice quality, or adjust persona rotation. Also use for "set up my persona preferences" or bulk persona configuration.
+description: Use when changing, switching, weighting, curating, pinning, or quick-stubbing a persona, or configuring persona-specific settings (LLM profile, allowList/blockList, persistThroughClear). NOT for research-backed authoring of new personas or enriching existing persona YAML with quotes from source material — use sidekick-persona-craft instead. NOT for general sidekick setup, statusline, reminders, prompt templates, API keys, or non-persona configuration — use sidekick-setup instead.
 ---
 
 # Persona Configuration
 
 Configure persona selection, voice quality, and custom personas using the sidekick CLI.
+
+**Creating personas with research-backed quotes from source material?** Use `sidekick-persona-craft` instead — this skill's *Create Custom Persona* recipe is for quick stubs only. For general (non-persona) sidekick configuration — statusline, reminders, prompts, API keys — use `sidekick-setup`.
 
 ## How Personas Work
 
@@ -305,3 +307,8 @@ The `disabled` persona turns off snarky messages, resume messages, and persona-s
 | Edit YAML files directly | Use `config set` CLI — it validates inputs |
 | Skip verification after changes | Always `config get` or `persona test` to confirm |
 | Wrong scope applied | `config unset` at wrong scope, then `config set` at correct scope |
+
+## Related skills
+
+- **sidekick-persona-craft** — use when authoring a new persona with researched quotes from source material, or enriching an existing persona YAML's traits/quotes/theme.
+- **sidekick-setup** — use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, or any non-persona configuration.
