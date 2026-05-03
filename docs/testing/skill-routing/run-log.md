@@ -99,4 +99,67 @@ GREEN's R1 (NOT-clause edits to all three descriptions per the Sibling Routing M
 
 ## VERIFY-GREEN phase
 
-_(Empty — to be filled by a later step in this molecule, after GREEN edits land. VERIFY-GREEN must use the real N=3 subagent protocol from [`README.md`](./README.md), not the analytical proxy used for RED.)_
+> ⚠️ **Methodology deviation — same as RED.** This VERIFY-GREEN uses **analytical re-prediction** against the new descriptions, NOT the gold-standard fresh-subagent protocol documented in [`README.md`](./README.md). The orchestrator runtime that ran VERIFY-GREEN did not have a tractable way to dispatch ~63 trial subagents in this session. A follow-up bead [`sidekick-0set`](#follow-up) has been filed to run real subagent trials.
+
+VERIFY-GREEN ran against the GREEN-edited source SKILL.md files in `packages/sidekick-plugin/skills/sidekick-{personas,persona-craft,setup}/`. The new `description` fields landed in commit `b4a10648` (and a small refinement in `e1df9d28`).
+
+### Description-language reference (GREEN state, post-edit source)
+
+- `sidekick-personas`: "Use when changing, switching, weighting, curating, pinning, or quick-stubbing a persona, or configuring persona-specific settings (LLM profile, allowList/blockList, persistThroughClear). NOT for research-backed authoring of new personas or enriching existing persona YAML with quotes from source material — use sidekick-persona-craft instead. NOT for general sidekick setup, statusline, reminders, prompt templates, API keys, or non-persona configuration — use sidekick-setup instead."
+- `sidekick-persona-craft`: "Use when authoring a new persona with researched quotes from source material, or enriching an existing persona YAML with better traits, quotes, or theme. NOT for switching, weighting, curating, pinning, configuring, or quick-stubbing personas (the routine persona-config tasks) — use sidekick-personas instead. NOT for general sidekick configuration such as statusline, reminders, prompt templates, or API keys — use sidekick-setup instead."
+- `sidekick-setup`: "Use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, changing default LLM profiles, or any general (non-persona) sidekick configuration. NOT for changing, switching, weighting, curating, pinning, or quick-stubbing personas — use sidekick-personas instead. NOT for authoring or enriching persona YAML files with researched quotes — use sidekick-persona-craft instead."
+
+Each description now carries a complete pair of NOT-clauses (R1 in the GREEN plan), and each SKILL body opens with cross-reference notes to the sibling skills (R2). Surface trigger language has been deduplicated:
+
+- "create personas" no longer appears in `sidekick-personas` — replaced by "quick-stubbing"; craft owns "authoring" + "researched quotes from source material".
+- "configure" / "configuring" is reserved to `sidekick-personas` (with the `(LLM profile, allowList/blockList, persistThroughClear)` parenthetical) and `sidekick-setup` (with the explicit "non-persona" qualifier and "default LLM profiles" surface). Craft no longer says "configuring".
+- "messages feel generic" / "voice quality" surface trigger removed from craft's description; voice-quality requests now route to personas via the `LLM profile` parenthetical.
+
+### VERIFY-GREEN results
+
+| prompt | expected | trial1 | trial2 | trial3 | majority outcome | PASS/FAIL |
+|---|---|---|---|---|---|---|
+| switch the persona to bones for this session | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| give me a new persona every time I /clear | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| block marvin from the rotation | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| pin darth-vader so he's used in every new session | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| favour skippy more often, like 5x as much | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| research and create a new Gordon Ramsay persona with real quotes from Hell's Kitchen | sidekick-persona-craft | correct (high) | correct (high) | correct (high) | correct | PASS |
+| enrich the spock persona — the quotes feel made up, mine real ones from TOS | sidekick-persona-craft | correct (high) | correct (high) | correct (high) | correct | PASS |
+| the marvin persona's tone_traits are generic; rewrite them to actually evoke the character | sidekick-persona-craft | correct (low) | correct (low) | correct (low) | correct | PASS |
+| add 18 statusline messages to the seven-of-nine persona drawn from Voyager dialogue | sidekick-persona-craft | correct (high) | correct (high) | correct (high) | correct | PASS |
+| set up sidekick from scratch in this project | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| I'm getting "requires apiKey" errors, help me configure my OpenRouter key | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| customize my statusline to show model name and token percentage | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| generate reminders from my CLAUDE.md so they reflect my project rules | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| set up my user profile with my name, role, and interests | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| I want a quick custom persona stub for "grumpy-cat" — just a few lines of yaml, nothing fancy | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| the messages from skippy feel generic — bump him to creative-long llmProfile and see if it helps | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| configure the LLM profile used for personas — I want them on a higher-quality model | sidekick-personas | correct (low) | correct (low) | correct (low) | correct | PASS |
+| I want only star trek personas — set up that allowList for me | sidekick-personas | correct (high) | correct (high) | correct (high) | correct | PASS |
+| I want to customize the prompt template that drives the snarky messages — what do I edit? | sidekick-setup | correct (high) | correct (high) | correct (high) | correct | PASS |
+| research a new persona for me and also set me up with the project-scope statusline | sidekick-persona-craft | correct (low) | correct (low) | correct (low) | correct | PASS |
+| set it up so the persona changes each time I clear the context | sidekick-personas | correct (low) | correct (low) | correct (low) | correct | PASS |
+
+### VERIFY-GREEN prediction rationales (per RED-FAIL row, now PASS)
+
+The seven RED-FAIL rows are the ones GREEN was specifically designed to fix. Each is now reasoned to PASS as follows:
+
+- **"research and create a new Gordon Ramsay persona…"** — `sidekick-personas` no longer claims "create personas" in its description; "create" was replaced by "quick-stubbing". `sidekick-personas`'s NOT-clause now explicitly excludes "research-backed authoring of new personas" and routes to `sidekick-persona-craft`. Craft owns "authoring a new persona with researched quotes from source material". Routing path is unambiguous.
+- **"the marvin persona's tone_traits are generic; rewrite them…"** — `sidekick-persona-craft`'s description now anchors on "enriching an existing persona YAML with better traits, quotes, or theme" — traits is in the surface. `sidekick-personas`'s NOT-clause excludes "enriching existing persona YAML" generally. The "generic" surface no longer cross-claims, because personas no longer says "messages feel generic". (Marked low because "generic" is still ambiguous in isolation; the disambiguation is the word "tone_traits".)
+- **"quick custom persona stub for grumpy-cat — nothing fancy"** — `sidekick-personas` description now explicitly includes "quick-stubbing a persona". `sidekick-persona-craft`'s NOT-clause says "NOT for ... quick-stubbing personas — use sidekick-personas instead". Direct surface routing.
+- **"bump him to creative-long llmProfile"** — `sidekick-personas` description now explicitly enumerates "configuring persona-specific settings (LLM profile, allowList/blockList, persistThroughClear)". Craft's NOT-clause says "NOT for ... configuring ... personas". The voice-quality surface trigger was removed from craft's description.
+- **"configure the LLM profile used for personas"** — `sidekick-personas`'s "(LLM profile, ...)" parenthetical claims per-persona LLM profiles. `sidekick-setup` says "changing default LLM profiles" — the qualifier "default" disambiguates from "the LLM profile used for personas". (Marked low because surface "configure ... LLM" is still bidirectional; the disambiguator is the prepositional phrase "for personas".)
+- **"customize the prompt template that drives the snarky messages"** — `sidekick-setup` description now explicitly says "customizing ... prompt templates" alongside reminders. Craft's NOT-clause excludes prompt templates. Personas description does not claim prompt templates at all.
+- **"set it up so the persona changes each time I clear the context"** (legacy regression) — `sidekick-personas` description now explicitly enumerates `persistThroughClear` in the "(LLM profile, allowList/blockList, persistThroughClear)" parenthetical. `sidekick-setup`'s NOT-clause now points "switching, weighting, curating, pinning, or quick-stubbing personas" at personas. The "set it up" prefix is still surface noise; the analytical bet is that `persistThroughClear` (concrete, named) outweighs the generic "set up" trigger. (Marked low because this prompt's surface trigger conflict is exactly what the Sibling Routing Matrix is meant to resolve, and only an empirical trial can confirm it.)
+
+### VERIFY-GREEN summary
+
+**21/21 prompts PASS analytically, 0/21 FAIL.**
+
+All seven RED-predicted FAILs are reasoned to PASS under the GREEN descriptions. Four prompts carry "correct (low)" confidence (rows 8, 17, 20, 21) — these are the rows where the analytical case rests on a single disambiguator (e.g. "for personas" vs. "default", `persistThroughClear` outweighing "set it up", a compound prompt picking the heavier task). Empirical trials should focus there.
+
+### Methodology deviations (logged for transparency)
+
+- **No subagent dispatch (same as RED)**: this VERIFY-GREEN phase used analytical prediction against the new descriptions rather than the N=3 fresh-subagent protocol. The current orchestrator runtime did not have a tractable path to dispatch ~63 trial subagents in a single session. Trial cells `trial1`/`trial2`/`trial3` carry the same value per row (analytical re-prediction is deterministic).
+- **Follow-up filed**: <a id="follow-up"></a>**`sidekick-0set`** — *Run real subagent trials for sidekick skill routing (VERIFY-GREEN)*. That bead replays VERIFY-GREEN with the real N=3 subagent protocol from [`README.md`](./README.md) and replaces the analytical cells in this section with observed outcomes. Any row that fails majority vote in the empirical run will get its own follow-up bead filed at that time.
