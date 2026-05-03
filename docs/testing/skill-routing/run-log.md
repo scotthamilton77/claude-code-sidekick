@@ -1,6 +1,8 @@
 # Skill Routing Trial Log
 
-Trials follow the protocol in [`README.md`](./README.md): N=3 fresh `general-purpose` subagents per prompt, three-outcome model (`correct` / `wrong` / `none`), majority vote (≥2 of 3 `correct` → PASS).
+**Intended protocol:** N=3 fresh `general-purpose` subagents per prompt, three-outcome model (`correct` / `wrong` / `none`), majority vote (≥2 of 3 `correct` → PASS) — see [`README.md`](./README.md).
+
+**Current methodology:** the RED and VERIFY-GREEN sections below contain **analytical predictions only** — no fresh subagents were dispatched in either phase (see each phase's "Methodology note" / "Methodology deviation" callouts). Treat the trial cells as predicted outcomes derived from reading the current `description` fields against each prompt, not as empirical results. The follow-up bead [`sidekick-0set`](#follow-up) tracks re-running both phases under the gold-standard fresh-subagent protocol; observed outcomes will replace the analytical cells at that time.
 
 ## RED phase
 
