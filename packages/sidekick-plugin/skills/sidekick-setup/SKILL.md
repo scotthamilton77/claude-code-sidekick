@@ -1,6 +1,6 @@
 ---
 name: sidekick-setup
-description: Use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, changing default LLM profiles, or any general (non-persona) sidekick configuration. NOT for changing, weighting, curating, pinning, or quick-stubbing personas — use sidekick-personas instead. NOT for authoring or enriching persona YAML files with researched quotes — use sidekick-persona-craft instead.
+description: Use when setting up sidekick, troubleshooting credentials, configuring statusline, customizing reminders or prompt templates, changing default LLM profiles, or any general (non-persona) sidekick configuration. NOT for changing, switching, weighting, curating, pinning, or quick-stubbing personas — use sidekick-personas instead. NOT for authoring or enriching persona YAML files with researched quotes — use sidekick-persona-craft instead.
 ---
 
 # Sidekick Setup & Configuration
