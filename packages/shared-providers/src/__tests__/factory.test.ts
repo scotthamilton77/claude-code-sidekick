@@ -137,7 +137,7 @@ describe('ProviderFactory - Credential Precedence', () => {
       fatal: vi.fn() as any,
       child: vi.fn().mockReturnThis(),
       flush: vi.fn().mockResolvedValue(undefined),
-    } as any
+    }
   })
 
   afterEach(() => {

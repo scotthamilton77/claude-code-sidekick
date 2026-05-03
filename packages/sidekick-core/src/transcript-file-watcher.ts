@@ -264,7 +264,7 @@ export async function processTranscriptFile(
           })
           continue
         }
-        const entry = parsed.data as TranscriptEntry
+        const entry = parsed.data
         await processEntryFn(entry, lineNumber)
       } catch {
         logger.warn('Skipping malformed transcript line', {

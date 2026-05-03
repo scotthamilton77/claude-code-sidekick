@@ -9,7 +9,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Logger, HandlerRegistry, TranscriptEvent } from '@sidekick/core'
+import type { Logger, HandlerRegistry } from '@sidekick/core'
 import { isTranscriptEvent, toErrorMessage } from '@sidekick/core'
 import type { MinimalStateService } from '@sidekick/types'
 import { spawnClaudeCli } from '@sidekick/shared-providers'
@@ -502,15 +502,15 @@ export class ContextMetricsService {
       priority: 50, // Lower priority - non-critical path
       filter: { kind: 'transcript', eventTypes: ['UserPrompt'] },
       handler: async (event) => {
-        if (!isTranscriptEvent(event as TranscriptEvent)) return
+        if (!isTranscriptEvent(event)) return
 
         // Extract message content from the transcript entry
-        const entry = (event as TranscriptEvent).payload.entry as { message?: { content?: string } }
+        const entry = event.payload.entry as { message?: { content?: string } }
         const content = entry.message?.content
         if (!content) return
 
         // Check for and process /context output
-        const sessionId = (event as TranscriptEvent).context.sessionId
+        const sessionId = event.context.sessionId
         if (sessionId) {
           const updated = await this.handleTranscriptContent(sessionId, content)
           if (updated) {

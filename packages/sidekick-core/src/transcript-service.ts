@@ -541,7 +541,7 @@ export class TranscriptServiceImpl implements TranscriptService {
         )
       },
       async (lineNumber, _durationMs) => {
-        await this.emitEvent('BulkProcessingComplete', {} as TranscriptEntry, lineNumber)
+        await this.emitEvent('BulkProcessingComplete', {}, lineNumber)
       },
       this.options.logger,
       this.sessionId,

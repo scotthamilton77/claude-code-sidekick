@@ -84,7 +84,7 @@ describe('createConsumptionHandler', () => {
     it('only registers handler in CLI context', () => {
       const daemonCtx = createMockDaemonContext()
 
-      createConsumptionHandler(daemonCtx as unknown as CLIContext, {
+      createConsumptionHandler(daemonCtx, {
         id: 'test:consume',
         hook: 'PreToolUse',
       })

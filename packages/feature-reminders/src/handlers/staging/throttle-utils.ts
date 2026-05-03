@@ -6,7 +6,7 @@
  *
  * @see docs/design/FEATURE-REMINDERS.md
  */
-import type { CachedReminder, DaemonContext, HookName, ReminderThrottleState, StagedReminder } from '@sidekick/types'
+import type { DaemonContext, HookName, ReminderThrottleState, StagedReminder } from '@sidekick/types'
 import { createRemindersState } from '../../state.js'
 
 /**
@@ -29,7 +29,7 @@ export async function registerThrottledReminder(
   state[reminderId] = {
     messagesSinceLastStaging: 0,
     targetHook,
-    cachedReminder: cachedReminder as CachedReminder,
+    cachedReminder: cachedReminder,
   }
   await remindersState.reminderThrottle.write(sessionId, state)
 }

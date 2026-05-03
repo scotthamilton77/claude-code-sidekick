@@ -28,7 +28,7 @@ function createMockLogger(): Logger {
     fatal: vi.fn() as any,
     child: vi.fn().mockReturnThis() as any,
     flush: vi.fn() as any,
-  } as Logger
+  }
 }
 
 describe('daemon-health', () => {

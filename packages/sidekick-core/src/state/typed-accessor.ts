@@ -58,7 +58,7 @@ export class SessionStateAccessor<T, D = undefined> {
     const path = this.stateService.sessionStatePath(sessionId, this.descriptor.filename)
     // Type assertion needed because StateService types don't track null defaults
     const result = await this.stateService.read(path, this.descriptor.schema, this.descriptor.defaultValue as T | null)
-    return result as StateReadResult<T | D>
+    return result
   }
 
   /**
@@ -137,7 +137,7 @@ export class GlobalStateAccessor<T, D = undefined> {
     const path = this.stateService.globalStatePath(this.descriptor.filename)
     // Type assertion needed because StateService types don't track null defaults
     const result = await this.stateService.read(path, this.descriptor.schema, this.descriptor.defaultValue as T | null)
-    return result as StateReadResult<T | D>
+    return result
   }
 
   /**

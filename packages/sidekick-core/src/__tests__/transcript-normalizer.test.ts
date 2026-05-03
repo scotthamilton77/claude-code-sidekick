@@ -327,7 +327,7 @@ describe('normalizeEntry — recap entries', () => {
       summary: 'Working on gitignore migration. Next: choose execution mode.',
       leafUuid: 'leaf-abc-123',
     }
-    const result = normalizeEntry(raw as TranscriptEntry, 5)
+    const result = normalizeEntry(raw, 5)
     expect(result).toHaveLength(1)
     const entry = result![0]
     expect(entry.type).toBe('recap')
@@ -347,7 +347,7 @@ describe('normalizeEntry — recap entries', () => {
       content: 'Waiting for user option choice before merging.',
       isMeta: false,
     }
-    const result = normalizeEntry(raw as TranscriptEntry, 10)
+    const result = normalizeEntry(raw, 10)
     expect(result).toHaveLength(1)
     const entry = result![0]
     expect(entry.type).toBe('recap')

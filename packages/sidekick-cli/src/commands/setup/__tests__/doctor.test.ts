@@ -207,7 +207,7 @@ describe('runDoctor', () => {
 
   it('outputs doctor header', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     const output = getOutput()
     expect(output).toContain('Sidekick Doctor')
     expect(output).toContain('===============')
@@ -215,7 +215,7 @@ describe('runDoctor', () => {
 
   it('returns exitCode 0 when all checks healthy', async () => {
     const { stdout } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    const result = await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(result.exitCode).toBe(0)
   })
 
@@ -226,7 +226,7 @@ describe('runDoctor', () => {
     mockDetectPluginLiveness.mockResolvedValue('inactive')
 
     const { stdout } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    const result = await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(result.exitCode).toBe(1)
   })
 
@@ -236,7 +236,7 @@ describe('runDoctor', () => {
 
   it('returns exitCode 1 for invalid --only check name', async () => {
     const { stdout, getOutput } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, {
+    const result = await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'bogus-check',
     })
@@ -246,7 +246,7 @@ describe('runDoctor', () => {
 
   it('runs only specified checks with --only', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
     })
@@ -261,7 +261,7 @@ describe('runDoctor', () => {
 
   it('accepts comma-separated --only values', async () => {
     const { stdout } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore,zombies',
     })
@@ -276,40 +276,40 @@ describe('runDoctor', () => {
 
   it('reports API key health in output', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     const output = getOutput()
     expect(output).toContain('OpenRouter API Key')
   })
 
   it('reports statusline status in output', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     const output = getOutput()
     expect(output).toContain('Statusline')
   })
 
   it('reports gitignore status', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Gitignore')
   })
 
   it('reports plugin status', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Plugin')
   })
 
   it('reports zombie daemon count', async () => {
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Zombie Daemons')
   })
 
   it('reports zombie daemons when found', async () => {
     mockFindZombieDaemons.mockResolvedValue([{ pid: 1234 }, { pid: 5678 }])
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     const output = getOutput()
     expect(output).toContain('2 found')
   })
@@ -317,7 +317,7 @@ describe('runDoctor', () => {
   it('reports shell alias status when configured', async () => {
     mockIsAliasInRcFile.mockReturnValue(true)
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Shell Alias')
     expect(getOutput()).toContain('configured')
   })
@@ -325,7 +325,7 @@ describe('runDoctor', () => {
   it('reports shell alias as not configured', async () => {
     mockIsAliasInRcFile.mockReturnValue(false)
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Shell Alias')
     expect(getOutput()).toContain('not configured')
   })
@@ -333,7 +333,7 @@ describe('runDoctor', () => {
   it('reports unsupported shell for alias check', async () => {
     mockDetectShell.mockReturnValue(null)
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('unsupported shell')
   })
 
@@ -347,7 +347,7 @@ describe('runDoctor', () => {
       fixes: ['Fixed user statusline cache', 'Fixed api key scope'],
     })
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     const output = getOutput()
     expect(output).toContain('Cache corrections')
     expect(output).toContain('Fixed user statusline cache')
@@ -363,7 +363,7 @@ describe('runDoctor', () => {
       userSetupExists: false,
     })
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('User Setup')
     expect(getOutput()).toContain('missing')
   })
@@ -380,7 +380,7 @@ describe('runDoctor', () => {
 
     it('reports coexistence as info, not warning', async () => {
       const { stdout, getOutput } = createStdout()
-      await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+      await runDoctor(projectDir, logger, stdout, { homeDir })
       const output = getOutput()
       const pluginLine = output.split('\n').find((line) => line.includes('Plugin'))
 
@@ -394,14 +394,14 @@ describe('runDoctor', () => {
 
     it('reports overall health as healthy', async () => {
       const { stdout, getOutput } = createStdout()
-      const result = await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+      const result = await runDoctor(projectDir, logger, stdout, { homeDir })
       expect(result.exitCode).toBe(0)
       expect(getOutput()).toContain('✓ Overall: healthy')
     })
 
     it('does not suggest --fix', async () => {
       const { stdout, getOutput } = createStdout()
-      await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+      await runDoctor(projectDir, logger, stdout, { homeDir })
       expect(getOutput()).not.toContain('sidekick doctor --fix')
     })
   })
@@ -417,7 +417,7 @@ describe('runDoctor', () => {
     mockDetectPluginInstallation.mockResolvedValue('dev-mode')
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('Auto-configure is enabled but plugin is not installed at user scope')
   })
 
@@ -437,7 +437,7 @@ describe('runDoctor', () => {
     mockInstallAlias.mockReturnValue('installed')
 
     const { stdout, getOutput } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, {
+    const result = await runDoctor(projectDir, logger, stdout, {
       homeDir,
       fix: true,
     })
@@ -469,7 +469,7 @@ describe('runDoctor', () => {
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, {
+    const result = await runDoctor(projectDir, logger, stdout, {
       homeDir,
       fix: true,
     })
@@ -484,7 +484,7 @@ describe('runDoctor', () => {
     mockDetectGitignoreStatus.mockResolvedValue('missing')
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, { homeDir })
+    await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('sidekick doctor --fix')
   })
 
@@ -498,7 +498,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, {
+    const result = await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
       fix: true,
@@ -527,7 +527,7 @@ describe('runDoctor', () => {
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       fix: true,
     })
@@ -546,7 +546,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
       fix: true,
@@ -564,7 +564,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
     })
@@ -580,7 +580,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
       fix: true,
@@ -598,7 +598,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
       fix: true,
@@ -615,7 +615,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'gitignore',
       fix: true,
@@ -641,7 +641,7 @@ describe('runDoctor', () => {
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       fix: true,
     })
@@ -662,7 +662,7 @@ describe('runDoctor', () => {
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
-    await runDoctor(projectDir, logger as Logger, stdout, {
+    await runDoctor(projectDir, logger, stdout, {
       homeDir,
       fix: true,
     })
@@ -676,7 +676,7 @@ describe('runDoctor', () => {
   it('reports no fixable issues when everything already healthy in filtered mode', async () => {
     mockKillZombieDaemons.mockResolvedValue([])
     const { stdout, getOutput } = createStdout()
-    const result = await runDoctor(projectDir, logger as Logger, stdout, {
+    const result = await runDoctor(projectDir, logger, stdout, {
       homeDir,
       only: 'zombies',
       fix: true,
