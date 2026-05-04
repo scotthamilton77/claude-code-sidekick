@@ -1,6 +1,6 @@
 ---
 name: sidekick-personas
-description: Use when changing, switching, weighting, curating, pinning, or quick-stubbing a persona, or configuring persona-specific settings (LLM profile, allowList/blockList, persistThroughClear). NOT for research-backed authoring of new personas or enriching existing persona YAML with quotes from source material — use sidekick-persona-craft instead. NOT for general sidekick setup, statusline, reminders, prompt templates, API keys, or non-persona configuration — use sidekick-setup instead.
+description: Use when changing, switching, weighting, curating, pinning, or quick-stubbing a persona, or configuring persona-specific settings (LLM profile, allowList/blockList, persona rotation on /clear, persistThroughClear). NOT for research-backed authoring of new personas or enriching existing persona YAML with quotes from source material — use sidekick-persona-craft instead. NOT for general sidekick setup, statusline, reminders, prompt templates, API keys, or non-persona configuration — use sidekick-setup instead.
 ---
 
 # Persona Configuration

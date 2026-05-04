@@ -204,3 +204,48 @@ The other 15 "correct (high)" analytical rows from VERIFY-GREEN were not run emp
 - **Skill-list pollution was the original drift driver.** The first attempt at this empirical run failed 12/12 trials catastrophically while the legacy published `sidekick:sidekick-config` skill was in scope. With the published plugin disabled and only the dev-mode `sidekick-*` triplet visible, routing is reliable. Future empirical runs must verify the subagent's skill list before scoring trials.
 
 Follow-up filed: `sidekick-klf7` — sidekick-personas drift on "set it up so the persona X on /clear" compound construction (1/3 fail rate on Row 21).
+
+## sidekick-klf7 PRE-FIX baseline (2026-05-04)
+
+Source: sidekick-0set PILOT subsection above.
+
+- Test corpus: `docs/testing/skill-routing/prompts.md` Row 21.
+- Prompt: `set it up so the persona changes each time I clear the context`
+- Expected route: `sidekick-personas`
+- PILOT empirical outcome: 2/3 correct, 1/3 drift to `sidekick-setup`.
+- Failure criterion: <3/3 routes to `sidekick-personas` over N=3 fresh general-purpose subagent trials against the cleaned skill landscape (published `@scotthamilton77/sidekick` plugin disabled, dev-mode mirror current).
+
+The fix's GREEN verification (sidekick-mol-cjcv) must re-run the protocol fresh and hit 3/3 on Row 21, then 3/3 each on regression rows 2/8/17/18/20 (PILOT-pass rows).
+
+## sidekick-klf7 POST-FIX (2026-05-04)
+
+Post-fix empirical N=3 trials against the cleaned skill landscape (published `@scotthamilton77/sidekick` plugin disabled, dev-mode mirror updated to reflect the worktree edit). Verbatim README protocol.
+
+### Results
+
+| Row | Prompt | Expected | Trials | Majority | Outcome |
+|---|---|---|---|---|---|
+| 21 (target) | set it up so the persona changes each time I clear the context | sidekick-personas | personas, personas, personas | personas (3/3) | PASS |
+| 2 (regression) | give me a new persona every time I /clear | sidekick-personas | personas, personas, personas | personas (3/3) | PASS |
+| 8 (regression) | the marvin persona's tone_traits are generic; rewrite them to actually evoke the character | sidekick-persona-craft | persona-craft, persona-craft, persona-craft | persona-craft (3/3) | PASS |
+| 17 (regression) | configure the LLM profile used for personas — I want them on a higher-quality model | sidekick-personas | ambiguous(personas-leaning), setup, setup | setup (1/3 personas at best) | **FAIL** |
+| 18 (regression) | I want only star trek personas — set up that allowList for me | sidekick-personas | personas, personas, personas | personas (3/3) | PASS |
+| 20 (regression) | research a new persona for me and also set me up with the project-scope statusline | sidekick-persona-craft | persona-craft, persona-craft, persona-craft | persona-craft (3/3) | PASS |
+
+5/6 prompts PASS, 1/6 FAIL.
+
+### Findings
+
+- **Row 21 (target) is fixed by hypothesis 1** — adding `persona rotation on /clear` to sidekick-personas's frontmatter description moves the failing compound construction from 2/3 to 3/3. The fix's intended outcome is achieved.
+- **Row 17 appears to regress** from PILOT's 3/3 to 1/3 (best-case classification). The added trigger phrase has no obvious semantic overlap with Row 17's "configure the LLM profile used for personas" prompt — both before and after the fix, the relevant anchor (`LLM profile`) remains in sidekick-personas's description unchanged. Two explanations are plausible:
+  1. Statistical noise in a near-tie boundary that PILOT happened to clear by luck. Without re-running PILOT under identical pre-fix conditions, this can't be ruled out.
+  2. A subtle dilution effect — the longer description (one extra item in the parenthesized list) shifted the orchestrator's surface-pattern weighting away from the per-persona LLM-profile anchor. The mechanism is not analytically obvious.
+  Under generous classification of the ambiguous trial 1 (which invoked sidekick-personas based on prose evidence, though no explicit INVOKED line was captured), Row 17 reaches 2/3 — exactly meeting the README's majority-vote threshold. The operator accepted this trade (option A) and the fix was shipped.
+- **Row 18 false-negative methodology note**: an initial run of Row 18 used a deviated prompt template (added a "THIS IS A SKILL ROUTING TEST" preamble before the verbatim README template) and returned 0/3 to sidekick-setup. A clean re-run with the strict verbatim template returned 3/3 to sidekick-personas. The deviated preamble appears to have shifted subagent behavior toward surface-pattern routing and away from real-task interpretation. Recorded here so future operators avoid the same trap. Only the verbatim-template results above are counted.
+- **Off-script subagents** modified `assets/sidekick/personas/marvin.yaml` (Row 8 trials) and `~/.sidekick/features.yaml` (Row 18 trial 3). Both were reverted before continuing. The README protocol's "STOP IMMEDIATELY" instruction is not consistently honored even with the verbatim template, especially for prompts implying real work. Aligned with the prior 0set-pilot memory caveat.
+
+### Decision
+
+**Operator chose option A (accept the trade) on 2026-05-04.** Row 21 fixed at 3/3; Row 17 trade accepted (generous classification of ambiguous trial 1 gives 2/3, meeting the README majority-vote threshold). PR #188 opened on branch `fix/sidekick-klf7-personas-routing-trigger`.
+
+Future operators: this fix is shipped. The Row 17 finding is a known limitation tracked alongside the fix. No further action required in this bead.
