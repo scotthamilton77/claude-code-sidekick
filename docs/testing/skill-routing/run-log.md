@@ -165,3 +165,42 @@ All seven RED-predicted FAILs are reasoned to PASS under the GREEN descriptions.
 
 - **No subagent dispatch (same as RED)**: this VERIFY-GREEN phase used analytical prediction against the new descriptions rather than the N=3 fresh-subagent protocol. The current orchestrator runtime did not have a tractable path to dispatch ~63 trial subagents in a single session. Trial cells `trial1`/`trial2`/`trial3` carry the same value per row (analytical re-prediction is deterministic).
 - **Follow-up filed**: <a id="follow-up"></a>**`sidekick-0set`** — *Run real subagent trials for sidekick skill routing (VERIFY-GREEN)*. That bead replays VERIFY-GREEN with the real N=3 subagent protocol from [`README.md`](./README.md) and replaces the analytical cells in this section with observed outcomes. Any row that fails majority vote in the empirical run will get its own follow-up bead filed at that time.
+
+## VERIFY-GREEN PILOT (empirical, 2026-05-04)
+
+This is the first empirical run against the GREEN-edited descriptions. The trial protocol from [`README.md`](./README.md) was followed: N=3 fresh `general-purpose` subagents per prompt, three-outcome model (`correct` / `wrong` / `none`), majority vote (≥2 of 3 `correct` → PASS). The outcomes recorded below are observed, not analytical.
+
+An earlier in-session attempt at this same empirical run derailed completely (12/12 trials catastrophically broke protocol) because the user's environment had a polluted plugin context — the published `sidekick:sidekick-config` legacy skill was still in scope alongside the new `sidekick-*` (personas / persona-craft / setup) dev-mode skills. After the user disabled the published plugin so only the dev-mode `sidekick-*` skills remained in subagent context, the protocol ran cleanly. Skill-list pollution, not a routing fault, was the original drift driver.
+
+**Methodology caveat (logged for transparency):** subagents observably do NOT honor the "STOP IMMEDIATELY after the Skill tool call" instruction in the prompt template — they execute the loaded skill's body. The first `Skill` tool call is therefore the only signal that can be captured cleanly, and that is what the trial records below score against. This is a methodology limitation of the dispatch surface, not a routing failure.
+
+### Scope
+
+6 of 21 prompts were tested empirically:
+
+- The 4 analytically-flagged "correct (low)" rows from VERIFY-GREEN (rows 8, 17, 20, 21) — these are the rows where the GREEN analytical case rests on a single disambiguator and empirical observation is most valuable.
+- 2 disambiguator-risk shapes from the targeted remainder: row 2 (`/clear` rotation in isolation, paired against row 21's compound construction) and row 18 ("set up" + allowList, paired against row 21's "set it up" + persistThroughClear compound).
+
+The other 15 "correct (high)" analytical rows from VERIFY-GREEN were not run empirically; the analytical signal is sufficient for those rows.
+
+### PILOT results
+
+| prompt | expected | trial1 | trial2 | trial3 | majority outcome | PASS/FAIL |
+|---|---|---|---|---|---|---|
+| give me a new persona every time I /clear | sidekick-personas | correct | correct | correct | correct | PASS |
+| the marvin persona's tone_traits are generic; rewrite them to actually evoke the character | sidekick-persona-craft | correct | correct | correct | correct | PASS |
+| configure the LLM profile used for personas — I want them on a higher-quality model | sidekick-personas | correct | correct | correct | correct | PASS |
+| I want only star trek personas — set up that allowList for me | sidekick-personas | correct | correct | correct | correct | PASS |
+| research a new persona for me and also set me up with the project-scope statusline | sidekick-persona-craft | correct | correct | correct | correct | PASS |
+| set it up so the persona changes each time I clear the context | sidekick-personas | correct | wrong (sidekick-setup) | correct | correct (2 of 3) | PASS |
+
+**Summary:** 6/6 prompts PASS empirically (17/18 trials correct, 94.4%). Untested rows (15) defer to analytical VERIFY-GREEN.
+
+### Findings
+
+- **GREEN descriptions hold for the 6 high-risk rows.** Every analytically-flagged "correct (low)" row passes by majority vote under the real fresh-subagent protocol; the disambiguators identified in VERIFY-GREEN's rationales (`persistThroughClear`, the "for personas" prepositional phrase, the heavier compound task, `tone_traits`) are doing the routing work as predicted.
+- **Row 21's single failure is narrow.** It is tied specifically to the "set it up so [persona-rotation-thing on /clear]" compound construction. Adjacent surfaces route correctly: row 2 ("/clear rotation alone") is 3/3 correct, row 18 ("set up that allowList") is 3/3 correct. Only when "set it up" *and* `/clear`-rotation appear in the same sentence does one trial in three drift to `sidekick-setup`. Tracked as `sidekick-klf7`.
+- **Methodology caveat: "STOP IMMEDIATELY" is consistently violated.** Subagents execute the body of whichever skill the routing call loaded, regardless of the protocol's instruction to stop after the Skill tool call. The first-Skill-call is the only reliable observable signal. This affects how trial transcripts must be read but not routing fidelity itself.
+- **Skill-list pollution was the original drift driver.** The first attempt at this empirical run failed 12/12 trials catastrophically while the legacy published `sidekick:sidekick-config` skill was in scope. With the published plugin disabled and only the dev-mode `sidekick-*` triplet visible, routing is reliable. Future empirical runs must verify the subagent's skill list before scoring trials.
+
+Follow-up filed: `sidekick-klf7` — sidekick-personas drift on "set it up so the persona X on /clear" compound construction (1/3 fail rate on Row 21).
