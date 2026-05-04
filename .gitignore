@@ -79,18 +79,6 @@ scheduled_tasks.lock
 packages/sidekick-dist/*.tgz
 .worktrees/
 worktrees/
-# >>> sidekick
-.sidekick/logs/
-.sidekick/sessions/
-.sidekick/state/
-.sidekick/setup-status.json
-.sidekick/.env
-.sidekick/.env.local
-.sidekick/sidekick*.pid
-.sidekick/sidekick*.token
-.sidekick/*.local.yaml
-# <<< sidekick
-
 # Dolt database files (added by bd init)
 .dolt/
 *.db
@@ -101,3 +89,4 @@ dolt*.lock
 # Beads / Dolt files (added by bd init)
 .beads-credential-key
 .ralf/
+
