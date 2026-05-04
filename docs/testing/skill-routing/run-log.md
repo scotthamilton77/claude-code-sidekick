@@ -207,7 +207,7 @@ Follow-up filed: `sidekick-klf7` — sidekick-personas drift on "set it up so th
 
 ## sidekick-klf7 PRE-FIX baseline (2026-05-04)
 
-Source: cited from sidekick-0set PILOT subsection above.
+Source: sidekick-0set PILOT subsection above.
 
 - Test corpus: `docs/testing/skill-routing/prompts.md` Row 21.
 - Prompt: `set it up so the persona changes each time I clear the context`
@@ -215,4 +215,4 @@ Source: cited from sidekick-0set PILOT subsection above.
 - PILOT empirical outcome: 2/3 correct, 1/3 drift to `sidekick-setup`.
 - Failure criterion: <3/3 routes to `sidekick-personas` over N=3 fresh general-purpose subagent trials against the cleaned skill landscape (published `@scotthamilton77/sidekick` plugin disabled, dev-mode mirror current).
 
-The fix's GREEN verification (sidekick-mol-cjcv) must re-run the protocol fresh and hit 3/3 on Row 21, then 3/3 each on regression rows 2/8/17/18/20 (PILOT-pass rows from the same PILOT subsection above).
+The fix's GREEN verification (sidekick-mol-cjcv) must re-run the protocol fresh and hit 3/3 on Row 21, then 3/3 each on regression rows 2/8/17/18/20 (PILOT-pass rows).
