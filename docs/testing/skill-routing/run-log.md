@@ -204,3 +204,15 @@ The other 15 "correct (high)" analytical rows from VERIFY-GREEN were not run emp
 - **Skill-list pollution was the original drift driver.** The first attempt at this empirical run failed 12/12 trials catastrophically while the legacy published `sidekick:sidekick-config` skill was in scope. With the published plugin disabled and only the dev-mode `sidekick-*` triplet visible, routing is reliable. Future empirical runs must verify the subagent's skill list before scoring trials.
 
 Follow-up filed: `sidekick-klf7` — sidekick-personas drift on "set it up so the persona X on /clear" compound construction (1/3 fail rate on Row 21).
+
+## sidekick-klf7 PRE-FIX baseline (2026-05-04)
+
+Source: cited from sidekick-0set PILOT subsection above.
+
+- Test corpus: `docs/testing/skill-routing/prompts.md` Row 21.
+- Prompt: `set it up so the persona changes each time I clear the context`
+- Expected route: `sidekick-personas`
+- PILOT empirical outcome: 2/3 correct, 1/3 drift to `sidekick-setup`.
+- Failure criterion: <3/3 routes to `sidekick-personas` over N=3 fresh general-purpose subagent trials against the cleaned skill landscape (published `@scotthamilton77/sidekick` plugin disabled, dev-mode mirror current).
+
+The fix's GREEN verification (sidekick-mol-cjcv) must re-run the protocol fresh and hit 3/3 on Row 21, then 3/3 each on regression rows 2/8/17/18/20 (PILOT-pass rows from the same PILOT subsection above).
