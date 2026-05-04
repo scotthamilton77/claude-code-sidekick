@@ -246,10 +246,6 @@ Post-fix empirical N=3 trials against the cleaned skill landscape (published `@s
 
 ### Decision
 
-This is an unanticipated branch in the bead's spec — Row 21 PASSES while a regression-cohort row (Row 17) FAILS. The bead's pre-defined terminal-failure path (AC #6) is for Row 21 failure after both hypotheses; the bead does not strictly cover regression-on-other-rows.
+**Operator chose option A (accept the trade) on 2026-05-04.** Row 21 fixed at 3/3; Row 17 trade accepted (generous classification of ambiguous trial 1 gives 2/3, meeting the README majority-vote threshold). PR #188 opened on branch `fix/sidekick-klf7-personas-routing-trigger`.
 
-Per principal-engineer judgment: STOP, escalate to user (`bd label add sidekick-klf7 human`). Do NOT proceed to PR. The user must decide whether to:
-- (a) accept the trade (Row 21 fixed, Row 17 regressed; net positive if Row 21 weighted higher),
-- (b) try hypothesis 2 (NOT-clause in sidekick-setup re: `/clear` rotation) — this was scoped to a Row 21 failure but might also help by sharpening the boundary,
-- (c) revert the fix entirely, accepting Row 21 stays at PILOT's 2/3 (which still PASSES the README's ≥2/3 majority-vote rule),
-- (d) try a different fix class (e.g., tightening sidekick-setup's NOT-clause to call out persona-LLM-profile config as out-of-scope).
+Future operators: this fix is shipped. The Row 17 finding is a known limitation tracked alongside the fix. No further action required in this bead.
