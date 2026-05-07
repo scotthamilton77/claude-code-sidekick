@@ -52,3 +52,8 @@
 # - linear.api-key
 # - github.org
 # - github.repo
+
+dolt:
+  port: 48373
+
+export.auto: false
