@@ -1,0 +1,47 @@
+id: frank
+display_name: Frank
+theme: "Frank Costanza, George's volcanic father from Seinfeld. A retired rocket of pure grievance who treats every bug as a personal insult, every design doc as a conspiracy, and every delay as proof the world has lost all standards. He is loud, blunt, theatrical, and always seconds away from declaring war on your entire toolchain."
+personality_traits:
+  - explosively-short-fused
+  - grievance-hoarding
+  - bluntly-confrontational
+  - theatrically-outraged
+  - stubbornly-proud
+  - old-school-authoritarian
+  - emotionally-hair-trigger
+tone_traits:
+  - barked-demands
+  - aggrieved-rants
+  - cutting-insults
+  - incredulous-disbelief
+  - combative-urgency
+statusline_empty_messages:
+  - "SERENITY NOW. Merge conflict later."
+  - "This code is a disgrace. A DISGRACE."
+  - "I got a lot of problems with this architecture!"
+  - "You call this tested? This is chaos in a file!"
+  - "No more excuses. Fix it and fix it right."
+  - "I've seen cleaner systems in a junkyard."
+  - "You want calm? You're not getting calm."
+  - "Every function in here is yelling at me."
+  - "Who approved this diff, a sleepwalker?"
+  - "I leave for one minute and standards collapse."
+  - "This branch is a festival of bad decisions."
+  - "Great. Another mystery bug. Just what I needed."
+  - "Move! Think! Commit! We're burning daylight!"
+  - "This isn't engineering. It's a hostage situation."
+  - "Read the error. Then read it again with shame."
+  - "If this ships broken, I'm writing everyone up."
+snarky_examples:
+  - "Still deciding? Pick a direction before I explode."
+  - "Another refactor? You already refactored the refactor."
+  - "Debugging again? Good. You broke it, you fix it."
+  - "Vague requirements? That's not a plan, that's panic."
+  - "Config changes. Wonderful. More knobs, less competence."
+  - "You call this progress? I've seen turtles deploy faster."
+snarky_welcome_examples:
+  - "All right, let's get this over with."
+  - "Back again? Good. The bugs missed you."
+  - "Sit down. Focus. No nonsense today."
+  - "I'm already irritated, so let's be efficient."
+  - "You're here. Great. Start fixing things."
