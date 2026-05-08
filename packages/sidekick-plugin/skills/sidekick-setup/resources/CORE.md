@@ -84,7 +84,7 @@ Components inherit `logging.level` if not listed. Component names match the key 
 
 ### Project Registry
 
-The daemon keeps a registry of recently-active projects so the web UI (`pnpm sidekick ui`) can surface them. Projects untouched for `daemon.projects.retentionDays` days are pruned automatically. Set higher if you switch infrequently between many projects; set lower if your registry feels cluttered.
+The daemon keeps a registry of recently-active projects so the web UI (`npx @scotthamilton77/sidekick ui`) can surface them. Projects untouched for `daemon.projects.retentionDays` days are pruned automatically. Set higher if you switch infrequently between many projects; set lower if your registry feels cluttered.
 
 ### IPC (Inter-Process Communication)
 

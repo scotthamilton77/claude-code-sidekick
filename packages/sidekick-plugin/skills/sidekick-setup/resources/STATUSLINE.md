@@ -188,4 +188,4 @@ statusline:
 ## See Also
 
 - [FEATURES.md](FEATURES.md) — Statusline overview and cross-references
-- `pnpm sidekick config get features.statusline.settings.format` — read the cascade-resolved format string
+- `npx @scotthamilton77/sidekick config get features.statusline.settings.format` — read the cascade-resolved format string

@@ -49,15 +49,15 @@ Maps to `--scope=user|project|local` on `config set`, or `~/.sidekick/personas/`
 
 ```bash
 # Session persona (ephemeral)
-pnpm sidekick persona set <id> --session-id=<session-id>
-pnpm sidekick persona clear --session-id=<session-id>
-pnpm sidekick persona test <id> --session-id=<session-id> [--type=snarky|resume]
-pnpm sidekick persona list [--format=table]
+npx @scotthamilton77/sidekick persona set <id> --session-id=<session-id>
+npx @scotthamilton77/sidekick persona clear --session-id=<session-id>
+npx @scotthamilton77/sidekick persona test <id> --session-id=<session-id> [--type=snarky|resume]
+npx @scotthamilton77/sidekick persona list [--format=table]
 
 # Persistent config (requires scope question first)
-pnpm sidekick config get <dot.path> [--scope=user|project|local] [--format=json]
-pnpm sidekick config set <dot.path> <value> [--scope=user|project|local]
-pnpm sidekick config unset <dot.path> [--scope=user|project|local]
+npx @scotthamilton77/sidekick config get <dot.path> [--scope=user|project|local] [--format=json]
+npx @scotthamilton77/sidekick config set <dot.path> <value> [--scope=user|project|local]
+npx @scotthamilton77/sidekick config unset <dot.path> [--scope=user|project|local]
 ```
 
 **Config base path for all persona settings:** `features.session-summary.settings.personas`
@@ -73,7 +73,7 @@ If the user's request is vague (e.g., "make it better", "improve personas"), ask
 
 ## Handling Unknown Persona IDs
 
-Always run `pnpm sidekick persona list` to confirm IDs before using them. Common confusions:
+Always run `npx @scotthamilton77/sidekick persona list` to confirm IDs before using them. Common confusions:
 
 | User says | Actual ID |
 |-----------|-----------|
@@ -90,8 +90,8 @@ If a user requests a persona that doesn't exist, ask: "That persona isn't built 
 **Questions:** 0 (persona ID is in the request)
 
 ```bash
-pnpm sidekick persona set <id> --session-id=<session-id>
-pnpm sidekick persona test <id> --session-id=<session-id>   # Show voice to confirm
+npx @scotthamilton77/sidekick persona set <id> --session-id=<session-id>
+npx @scotthamilton77/sidekick persona test <id> --session-id=<session-id>   # Show voice to confirm
 ```
 
 No scope question needed — session-level operation.
@@ -104,17 +104,17 @@ Pin a specific persona so it's used for ALL new sessions instead of random selec
 
 ```bash
 # Pin at project scope (default)
-pnpm sidekick persona pin <id>
+npx @scotthamilton77/sidekick persona pin <id>
 
 # Pin at user scope (all projects)
-pnpm sidekick persona pin <id> --scope=user
+npx @scotthamilton77/sidekick persona pin <id> --scope=user
 
 # Remove pin (reverts to random selection)
-pnpm sidekick persona unpin
-pnpm sidekick persona unpin --scope=user
+npx @scotthamilton77/sidekick persona unpin
+npx @scotthamilton77/sidekick persona unpin --scope=user
 
 # Verify
-pnpm sidekick config get features.session-summary.settings.personas.pinnedPersona --format=json
+npx @scotthamilton77/sidekick config get features.session-summary.settings.personas.pinnedPersona --format=json
 ```
 
 **Precedence:** `pinnedPersona` overrides allowList, blockList, and weights. If pinned, those filters are bypassed.
@@ -134,10 +134,10 @@ Control whether the active persona survives a `/clear` command or gets re-rolled
 
 ```bash
 # Disable persistence (get new persona on /clear)
-pnpm sidekick config set features.session-summary.settings.personas.persistThroughClear false --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.persistThroughClear false --scope=user
 
 # Re-enable (default behaviour)
-pnpm sidekick config set features.session-summary.settings.personas.persistThroughClear true --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.persistThroughClear true --scope=user
 ```
 
 **Note:** `pinnedPersona` always takes precedence — if a persona is pinned, it's used regardless of this setting.
@@ -150,10 +150,10 @@ Control whether the active persona's voice is injected into Claude's system prom
 
 ```bash
 # Disable persona voice injection (persona still shows in statusline)
-pnpm sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude false --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude false --scope=user
 
 # Re-enable (default)
-pnpm sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude true --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude true --scope=user
 ```
 
 When disabled, personas still appear in the statusline but Claude won't adopt the character's voice in responses.
@@ -174,13 +174,13 @@ When disabled, personas still appear in the statusline but Claude won't adopt th
 
 ```bash
 # allowList — comma-separated string, NOT JSON array
-pnpm sidekick config set features.session-summary.settings.personas.allowList "bones,scotty,mr-spock,emh,seven-of-nine,captain-kirk" --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.allowList "bones,scotty,mr-spock,emh,seven-of-nine,captain-kirk" --scope=user
 
 # blockList
-pnpm sidekick config set features.session-summary.settings.personas.blockList "marvin,c3po" --scope=project
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.blockList "marvin,c3po" --scope=project
 
 # Verify
-pnpm sidekick config get features.session-summary.settings.personas --format=json
+npx @scotthamilton77/sidekick config get features.session-summary.settings.personas --format=json
 ```
 
 **Available Star Trek personas:** `bones`, `scotty`, `mr-spock`, `emh`, `seven-of-nine`, `captain-kirk`, `q`, `quark`, `gowron`, `borg-queen`
@@ -203,11 +203,11 @@ See [resources/PERSONAS.md](resources/PERSONAS.md) for full persona catalogue wi
 **Weights are ratios:** Selection probability is `weight / sum(weights)`. A weight of 100 with N others at 1 means selection ~`100 / (100 + N)` of the time. Don't use extreme values — anything above 1000 is effectively "always". For "always this persona right now", use `persona set` instead.
 
 ```bash
-pnpm sidekick config set features.session-summary.settings.personas.weights.darth-vader 100 --scope=project
-pnpm sidekick config set features.session-summary.settings.personas.weights.sidekick 0.3 --scope=project
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.weights.darth-vader 100 --scope=project
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.weights.sidekick 0.3 --scope=project
 
 # Verify
-pnpm sidekick config get features.session-summary.settings.personas.weights --format=json
+npx @scotthamilton77/sidekick config get features.session-summary.settings.personas.weights --format=json
 ```
 
 ### Improve Voice Quality
@@ -224,10 +224,10 @@ Set a per-persona LLM profile override to get better output from the model.
 
 ```bash
 # Per-persona override
-pnpm sidekick config set features.session-summary.settings.personas.llmProfiles.skippy creative-long --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.llmProfiles.skippy creative-long --scope=user
 
 # Verify with a test
-pnpm sidekick persona test skippy --session-id=<session-id> --type=snarky
+npx @scotthamilton77/sidekick persona test skippy --session-id=<session-id> --type=snarky
 ```
 
 ### Create Custom Persona
@@ -264,8 +264,8 @@ snarky_welcome_examples:            # Max 8-10 words each
 
 ```bash
 # Verify it appears and test voice
-pnpm sidekick persona list
-pnpm sidekick persona test gordon-ramsay --session-id=<session-id> --type=snarky
+npx @scotthamilton77/sidekick persona list
+npx @scotthamilton77/sidekick persona test gordon-ramsay --session-id=<session-id> --type=snarky
 ```
 
 ### Bulk Configure
@@ -274,7 +274,7 @@ pnpm sidekick persona test gordon-ramsay --session-id=<session-id> --type=snarky
 
 **Flow:**
 
-1. Show available personas: `pnpm sidekick persona list --format=table`
+1. Show available personas: `npx @scotthamilton77/sidekick persona list --format=table`
 2. "Which do you want in rotation?" -> set allowList
 3. "Any favourites?" -> set weights
 4. "Want to test the voice quality?" -> `persona test`
@@ -283,14 +283,14 @@ Each step uses the corresponding recipe above (Curate → allowList, Weight → 
 
 ### Disable Personas
 
-**Session-only:** `pnpm sidekick persona set disabled --session-id=<session-id>` (no scope question)
+**Session-only:** `npx @scotthamilton77/sidekick persona set disabled --session-id=<session-id>` (no scope question)
 
 **Permanently** (scope question required — two commands needed):
 
 ```bash
 # Must clear blockList first — default blockList contains "disabled"
-pnpm sidekick config unset features.session-summary.settings.personas.blockList --scope=user
-pnpm sidekick config set features.session-summary.settings.personas.allowList "disabled" --scope=user
+npx @scotthamilton77/sidekick config unset features.session-summary.settings.personas.blockList --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.allowList "disabled" --scope=user
 ```
 
 The `disabled` persona turns off snarky messages, resume messages, and persona-specific empty messages. Clearing blockList is required because it takes precedence over allowList.

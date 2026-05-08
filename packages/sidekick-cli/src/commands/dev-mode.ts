@@ -95,9 +95,25 @@ interface HookEntry {
   }>
 }
 
+/** Recursively collect all .md file paths under a directory. */
+async function collectMdFiles(dir: string): Promise<string[]> {
+  const results: string[] = []
+  const entries = await readdir(dir, { withFileTypes: true })
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      results.push(...(await collectMdFiles(full)))
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      results.push(full)
+    }
+  }
+  return results
+}
+
 /**
  * Copy all plugin skills from packages/sidekick-plugin/skills/ to .claude/skills/,
- * transforming for dev use. Replaces "npx @scotthamilton77/sidekick" with "pnpm sidekick" in SKILL.md.
+ * transforming for dev use. Replaces "npx @scotthamilton77/sidekick" with "pnpm sidekick"
+ * in all .md files (SKILL.md and any resources/*.md).
  */
 async function copySkillsForDev(projectDir: string, stdout: NodeJS.WritableStream): Promise<void> {
   const srcSkillsRoot = path.join(projectDir, 'packages', 'sidekick-plugin', 'skills')
@@ -117,12 +133,12 @@ async function copySkillsForDev(projectDir: string, stdout: NodeJS.WritableStrea
     await rm(destDir, { recursive: true, force: true })
     await cp(srcDir, destDir, { recursive: true })
 
-    // Transform SKILL.md: npx @scotthamilton77/sidekick → pnpm sidekick
-    const skillMdPath = path.join(destDir, 'SKILL.md')
-    if (await fileExists(skillMdPath)) {
-      const content = await readFile(skillMdPath, 'utf-8')
+    // Transform all .md files: npx @scotthamilton77/sidekick → pnpm sidekick
+    const mdFiles = await collectMdFiles(destDir)
+    for (const mdFile of mdFiles) {
+      const content = await readFile(mdFile, 'utf-8')
       const transformed = content.replace(/npx @scotthamilton77\/sidekick/g, 'pnpm sidekick')
-      await writeFile(skillMdPath, transformed)
+      if (transformed !== content) await writeFile(mdFile, transformed)
     }
 
     log(stdout, 'info', `Copied ${skillDir.name} skill to ${destDir}`)

@@ -182,7 +182,7 @@ Run after EVERY edit, not just at the end.
 
 ### Validation Checklist
 
-- [ ] **YAML parses** — no syntax errors (test with `pnpm build` or a YAML linter)
+- [ ] **YAML parses** — no syntax errors (validate with a YAML linter or editor)
 - [ ] **Count targets met:**
   - personality_traits: 6-8
   - tone_traits: 5-6
@@ -196,21 +196,16 @@ Run after EVERY edit, not just at the end.
 - [ ] **Traits are compound-hyphenated** — not single generic adjectives
 - [ ] **tone_traits describe delivery** — not content
 - [ ] **llmProfile preserved** — if it existed before enrichment, it must still be there
-- [ ] **Build passes:** `pnpm build`
-- [ ] **Persona tests pass:** `pnpm --filter @sidekick/core test -- 'persona'`
+- [ ] **Voice test passes** — snarky output sounds like the character
 
 ### Verification Commands
 
 ```bash
-# Build
-pnpm build
-
-# Persona-specific tests
-pnpm --filter @sidekick/core test -- 'persona'
-
 # Test the voice
-pnpm sidekick persona test <id> --session-id=<session-id> --type=snarky
+npx @scotthamilton77/sidekick persona test <id> --session-id=<session-id> --type=snarky
 ```
+
+> **Bundled personas only** (in `assets/sidekick/personas/`): run the sidekick project's build and persona tests after adding or editing the file.
 
 ## Common Mistakes
 

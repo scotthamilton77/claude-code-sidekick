@@ -189,26 +189,26 @@ snarky_welcome_examples:                   # 8-10 words each
 ### Set Session Persona
 
 ```bash
-pnpm sidekick persona set <persona-id> --session-id=<id>
+npx @scotthamilton77/sidekick persona set <persona-id> --session-id=<id>
 ```
 
 ### Clear Session Persona
 
 ```bash
-pnpm sidekick persona clear --session-id=<id>
+npx @scotthamilton77/sidekick persona clear --session-id=<id>
 ```
 
 ### Test Persona Voice
 
 ```bash
-pnpm sidekick persona test <persona-id> --session-id=<id> --type=snarky
-pnpm sidekick persona test <persona-id> --session-id=<id> --type=resume
+npx @scotthamilton77/sidekick persona test <persona-id> --session-id=<id> --type=snarky
+npx @scotthamilton77/sidekick persona test <persona-id> --session-id=<id> --type=resume
 ```
 
 ### Restrict Available Personas
 
 ```bash
-pnpm sidekick config set features.session-summary.settings.personas.allowList "sidekick,marvin,pirate" --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.allowList "sidekick,marvin,pirate" --scope=user
 ```
 
 ### Weight Persona Selection
@@ -216,8 +216,8 @@ pnpm sidekick config set features.session-summary.settings.personas.allowList "s
 Control how often each persona is selected. Higher weight = more likely. Default weight is 1. Non-positive or non-finite values exclude a persona (like blockList).
 
 ```bash
-pnpm sidekick config set features.session-summary.settings.personas.weights.darth-vader 100 --scope=user
-pnpm sidekick config set features.session-summary.settings.personas.weights.emperor-palpatine 50 --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.weights.darth-vader 100 --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.weights.emperor-palpatine 50 --scope=user
 ```
 
 Weights are applied after allowList/blockList filtering.
@@ -229,9 +229,9 @@ Weights are applied after allowList/blockList filtering.
 Lock a specific persona for all new sessions:
 
 ```bash
-pnpm sidekick persona pin <id>               # Project scope
-pnpm sidekick persona pin <id> --scope=user   # User scope (all projects)
-pnpm sidekick persona unpin                   # Remove pin
+npx @scotthamilton77/sidekick persona pin <id>               # Project scope
+npx @scotthamilton77/sidekick persona pin <id> --scope=user   # User scope (all projects)
+npx @scotthamilton77/sidekick persona unpin                   # Remove pin
 ```
 
 Pinned persona overrides allowList, blockList, and weights.
@@ -241,7 +241,7 @@ Pinned persona overrides allowList, blockList, and weights.
 By default (`true`), the active persona is preserved when you run `/clear`. To get a new persona on each `/clear`:
 
 ```bash
-pnpm sidekick config set features.session-summary.settings.personas.persistThroughClear false --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.persistThroughClear false --scope=user
 ```
 
 ### Persona Injection
@@ -249,7 +249,7 @@ pnpm sidekick config set features.session-summary.settings.personas.persistThrou
 By default (`true`), the active persona's voice is injected into Claude's system prompt. To keep personas in the statusline only:
 
 ```bash
-pnpm sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude false --scope=user
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.injectPersonaIntoClaude false --scope=user
 ```
 
 ## Persona Cascade (Priority Order)
