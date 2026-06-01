@@ -16,7 +16,7 @@ settings:
   # between injections. Only applies to reminders with throttle: true in YAML.
   reminder_thresholds:
     user-prompt-submit: 10
-    remember-your-persona: 5
+    remember-your-persona: 20
 
   # Command runner prefixes that trigger unanchored pattern matching.
   # When a bash command starts with one of these prefixes, the tool pattern

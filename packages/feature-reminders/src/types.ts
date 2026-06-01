@@ -321,7 +321,7 @@ export const DEFAULT_REMINDERS_SETTINGS: RemindersSettings = {
   verification_tools: DEFAULT_VERIFICATION_TOOLS,
   reminder_thresholds: {
     'user-prompt-submit': 10,
-    'remember-your-persona': 5,
+    'remember-your-persona': 20,
   },
   command_runners: [
     // Python
