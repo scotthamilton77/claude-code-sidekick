@@ -78,6 +78,7 @@ export {
 
 export * from './assets'
 export { encodeProjectPath, reconstructTranscriptPath } from './claude-paths'
+export * from './sidekick-paths'
 export {
   createPersonaLoader,
   discoverPersonas,

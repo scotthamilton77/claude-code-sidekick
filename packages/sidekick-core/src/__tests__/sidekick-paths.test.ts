@@ -1,0 +1,21 @@
+import { describe, it, expect } from 'vitest'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { userSidekickRoot, projectStateDir } from '../sidekick-paths.js'
+
+describe('sidekick-paths', () => {
+  it('userSidekickRoot returns ~/.sidekick', () => {
+    expect(userSidekickRoot()).toBe(join(homedir(), '.sidekick'))
+  })
+
+  it('projectStateDir encodes the project path under ~/.sidekick/projects', () => {
+    const projectRoot = '/Users/scott/src/projects/claude-code-sidekick'
+    expect(projectStateDir(projectRoot)).toBe(
+      join(homedir(), '.sidekick', 'projects', '-Users-scott-src-projects-claude-code-sidekick')
+    )
+  })
+
+  it('projectStateDir reuses encodeProjectPath (slash -> dash)', () => {
+    expect(projectStateDir('/a/b')).toBe(join(homedir(), '.sidekick', 'projects', '-a-b'))
+  })
+})
