@@ -18,7 +18,7 @@ import {
   updateToolsPerTurn,
 } from '../transcript-metrics-engine'
 import { createDefaultMetrics } from '../transcript-helpers'
-import type { TranscriptEntry, TranscriptMetrics, TranscriptEventType } from '@sidekick/types'
+import type { TranscriptEntry, TranscriptEventType } from '@sidekick/types'
 
 // ============================================================================
 // Test Helpers
