@@ -493,6 +493,22 @@ State now shares the registry's per-project dir. (a) Collapse the two identical 
 
 ---
 
+### Task 4e: Repair cross-package chokepoint test fallout
+
+Task 2's `PathResolver` redirect changed where every `StateService` consumer reads/writes state, but only `@sidekick/core` test fixtures were updated. Other packages' fixtures still write to `<tmpDir>/.sidekick/{sessions,state,logs}` while production reads `projectStateDir(tmpDir)`. Failing: `@sidekick/daemon` (context-metrics-service, daemon-heartbeat, daemon-heartbeat-flow, reminder-consumed), `@sidekick/feature-statusline` (statusline.test.ts), `@sidekick/cli` (sessions.test.ts) — ~61 tests.
+
+**Fix pattern** (per the ipc-service/daemon-client precedent from Task 3): in each failing test, mock `os.homedir()` to a temp dir in `beforeEach`, and compute fixture paths via `projectStateDir(projectDir)` (so they resolve under the mocked temp home) instead of `join(projectDir, '.sidekick', ...)`. Also update `testing-fixtures/src/mocks/MockStateService.ts` to derive from `projectStateDir(projectRoot)` (this subsumes Task 10 Step 1b).
+
+**CRITICAL:** distinguish fixture fallout from a real production bug. If a test fails because PRODUCTION code still reads `<projectDir>/.sidekick/<state>` (a direct join not yet redirected), fix the SOURCE (redirect via `projectStateDir`), do NOT change the fixture to match the old path. Only adjust fixtures when production already reads the redirected location.
+
+- [ ] **Step 1** — update `MockStateService` to `projectStateDir` scheme; run `pnpm --filter @sidekick/testing-fixtures test`.
+- [ ] **Step 2** — repair daemon fixtures (4 files), `pnpm --filter @sidekick/daemon test` green (sandbox disabled).
+- [ ] **Step 3** — repair `feature-statusline` statusline.test.ts, `pnpm --filter @sidekick/feature-statusline test` green.
+- [ ] **Step 4** — repair `cli` sessions.test.ts, `pnpm --filter @sidekick/cli test` green.
+- [ ] **Step 5** — `pnpm -r test` (sandbox disabled) fully green; commit `test: repair cross-package fixtures for project state-dir redirect`.
+
+---
+
 ### Task 5: Decouple `RuntimePaths.projectConfigDir` from the state root
 
 `projectConfigDir` must stay config-scope (`<projectRoot>/.sidekick`). Add an explicit `projectStateDir` field for consumers that need state.
