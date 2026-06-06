@@ -78,6 +78,7 @@ vi.mock('@sidekick/core', async (importOriginal) => {
 })
 
 import { bootstrapRuntime } from '../runtime'
+import { createLogManager, projectStateDir, userSidekickRoot } from '@sidekick/core'
 
 describe('bootstrapRuntime', () => {
   let projectDir: string
@@ -194,7 +195,7 @@ describe('bootstrapRuntime', () => {
 
       // Create metrics file with all required fields
       const sessionId = 'test-session-123'
-      const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       mkdirSync(stateDir, { recursive: true })
       writeFileSync(
         join(stateDir, 'cli-log-metrics.json'),
@@ -226,7 +227,7 @@ describe('bootstrapRuntime', () => {
 
       // Create metrics file with additional counts (all required fields)
       const sessionId = 'accumulate-session'
-      const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       mkdirSync(stateDir, { recursive: true })
       writeFileSync(
         join(stateDir, 'cli-log-metrics.json'),
@@ -269,7 +270,7 @@ describe('bootstrapRuntime', () => {
 
       // Create invalid JSON file
       const sessionId = 'invalid-json-session'
-      const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       mkdirSync(stateDir, { recursive: true })
       writeFileSync(join(stateDir, 'cli-log-metrics.json'), 'not valid json')
 
@@ -293,7 +294,7 @@ describe('bootstrapRuntime', () => {
       })
 
       const sessionId = 'partial-data-session'
-      const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       mkdirSync(stateDir, { recursive: true })
       writeFileSync(
         join(stateDir, 'cli-log-metrics.json'),
@@ -320,7 +321,7 @@ describe('bootstrapRuntime', () => {
       })
 
       const sessionId = 'partial-error-session'
-      const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       mkdirSync(stateDir, { recursive: true })
       writeFileSync(
         join(stateDir, 'cli-log-metrics.json'),
@@ -369,6 +370,37 @@ describe('bootstrapRuntime', () => {
 
       // Should not throw
       expect(() => runtime.cleanup()).not.toThrow()
+    })
+  })
+
+  describe('state path redirection', () => {
+    test('log file path is redirected to the project state dir', () => {
+      bootstrapRuntime({
+        projectDir,
+        stderrSink: stderr,
+        enableFileLogging: true,
+      })
+
+      const expected = join(projectStateDir(projectDir), 'logs', 'sidekick.log')
+      const calledWithLogPath = (createLogManager as unknown as ReturnType<typeof vi.fn>).mock.calls.some(
+        (args: unknown[]) =>
+          (args[0] as { destinations?: { file?: { path?: string } } })?.destinations?.file?.path === expected
+      )
+      expect(calledWithLogPath).toBe(true)
+    })
+
+    test('no-project log file path falls back to ~/.sidekick', () => {
+      bootstrapRuntime({
+        stderrSink: stderr,
+        enableFileLogging: true,
+      })
+
+      const expected = join(userSidekickRoot(), 'logs', 'sidekick.log')
+      const calledWithLogPath = (createLogManager as unknown as ReturnType<typeof vi.fn>).mock.calls.some(
+        (args: unknown[]) =>
+          (args[0] as { destinations?: { file?: { path?: string } } })?.destinations?.file?.path === expected
+      )
+      expect(calledWithLogPath).toBe(true)
     })
   })
 

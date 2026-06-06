@@ -31,6 +31,7 @@ import {
   createLoggerFacade,
   createLogManager,
   getDefaultAssetsDir,
+  projectStateDir,
   resolveProjectRoot,
   SessionLogWriter,
   setSessionLogWriter,
@@ -39,6 +40,7 @@ import {
   type LogLevel,
   toErrorMessage,
   type ProjectRootInput,
+  userSidekickRoot,
 } from '@sidekick/core'
 import { LogMetricsStateSchema, type MinimalStateService } from '@sidekick/types'
 import { randomUUID } from 'node:crypto'
@@ -92,7 +94,7 @@ export interface RuntimeShell {
 
 function getLogFilePath(projectRoot: string | undefined): string {
   if (projectRoot) {
-    return join(projectRoot, '.sidekick', 'logs', 'sidekick.log')
+    return join(projectStateDir(projectRoot), 'logs', 'sidekick.log')
   }
   return join(homedir(), '.sidekick', 'logs', 'sidekick.log')
 }
@@ -208,7 +210,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   // Initialize per-session log writer (activated when sessionId is bound)
   const sessionsDir = projectRoot
-    ? join(projectRoot, '.sidekick', 'sessions')
+    ? join(projectStateDir(projectRoot), 'sessions')
     : join(homedir(), '.sidekick', 'sessions')
   const sessionLogWriter = new SessionLogWriter({
     sessionsDir,
@@ -231,10 +233,12 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   logger.debug('Asset resolver initialized', { cascadeLayers: assets.cascadeLayers })
 
-  // Create StateService for CLI state operations
-  // Use projectRoot if available, otherwise fall back to user home
-  const stateRoot = projectRoot ?? join(homedir(), '.claude')
-  const stateService = new StateService(stateRoot, { logger })
+  // Create StateService for CLI state operations.
+  // With a project: state is redirected to ~/.sidekick/projects/<id> via PathResolver.
+  // Without a project: user scope (base ~/.sidekick, stateDir '').
+  const stateService = projectRoot
+    ? new StateService(projectRoot, { logger })
+    : new StateService(userSidekickRoot(), { stateDir: '', logger })
 
   // Return the runtime shell
   // Use getter for logger so bindSessionId updates are reflected

@@ -10,6 +10,7 @@ import {
   IpcServer,
   Logger,
   LogManager,
+  projectStateDir,
   reconstructTranscriptPath,
   ServiceFactoryImpl,
   StateService,
@@ -161,7 +162,7 @@ export class Daemon {
     })
 
     // Initialize Logger with counting wrapper for statusline {logs} indicator
-    const logDir = path.join(projectDir, '.sidekick', 'logs')
+    const logDir = path.join(projectStateDir(projectDir), 'logs')
     this.logManager = createLogManager({
       name: 'sidekickd',
       level: this.configService.core.logging.level,
@@ -185,7 +186,7 @@ export class Daemon {
     this.logger = this.logMetrics.createCountingLogger()
 
     // Initialize per-session log writer for session-scoped log files
-    const sessionsDir = path.join(projectDir, '.sidekick', 'sessions')
+    const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
     this.sessionLogWriter = new SessionLogWriter({
       sessionsDir,
       maxHandles: 10,

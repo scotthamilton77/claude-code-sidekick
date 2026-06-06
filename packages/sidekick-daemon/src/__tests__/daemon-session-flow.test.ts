@@ -35,6 +35,7 @@ import type {
   TranscriptService,
 } from '@sidekick/types'
 import * as featureReminders from '@sidekick/feature-reminders'
+import { projectStateDir } from '@sidekick/core'
 
 let tmpDir: string
 
@@ -199,7 +200,7 @@ describe('Daemon session flow', () => {
       const sessionId = 'test-session-persona'
 
       // Write session-persona.json to disk (what the CLI would write)
-      const sessionStateDir = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       await fs.writeFile(
         join(sessionStateDir, 'session-persona.json'),
@@ -223,7 +224,7 @@ describe('Daemon session flow', () => {
       const sessionId = 'test-session-no-cache'
 
       // Write session-persona.json (persona exists but end reason is not clear)
-      const sessionStateDir = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       await fs.writeFile(
         join(sessionStateDir, 'session-persona.json'),
@@ -253,6 +254,27 @@ describe('Daemon session flow', () => {
 
       // Assert: shutdownSession called with the session ID
       expect(shutdownSpy).toHaveBeenCalledWith(sessionId)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // State path redirection
+  // -------------------------------------------------------------------------
+
+  describe('state path redirection', () => {
+    it('session log writer targets the redirected project state dir', async () => {
+      const { daemon } = await createTestDaemon(tmpDir)
+      const writerSessionsDir = (daemon as unknown as { sessionLogWriter: { sessionsDir: string } }).sessionLogWriter
+        .sessionsDir
+      expect(writerSessionsDir).toBe(join(projectStateDir(tmpDir), 'sessions'))
+    })
+
+    it('state service resolves sessions under the redirected project state dir', async () => {
+      const { daemon } = await createTestDaemon(tmpDir)
+      const stateSessionsDir = (
+        daemon as unknown as { stateService: { sessionsDir(): string } }
+      ).stateService.sessionsDir()
+      expect(stateSessionsDir).toBe(join(projectStateDir(tmpDir), 'sessions'))
     })
   })
 

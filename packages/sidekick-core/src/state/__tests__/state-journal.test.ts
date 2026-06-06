@@ -31,6 +31,8 @@ beforeEach(() => {
 
 // Import AFTER mocks
 import { StateJournal } from '../state-journal.js'
+import { projectStateDir } from '../../sidekick-paths.js'
+import { join } from 'node:path'
 
 // ============================================================================
 // Helpers
@@ -60,7 +62,7 @@ describe('StateJournal.appendIfChanged()', () => {
     expect(mockAppendFile).toHaveBeenCalledOnce()
 
     const [filePath, content] = mockAppendFile.mock.calls[0]
-    expect(filePath).toBe('/fake/project/.sidekick/sessions/sess-1/state-history.jsonl')
+    expect(filePath).toBe(join(projectStateDir('/fake/project'), 'sessions', 'sess-1', 'state-history.jsonl'))
     expect(content).toMatch(/\n$/)
 
     const entry = captureWrittenEntry()
