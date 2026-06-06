@@ -11,6 +11,27 @@ declare const __SIDEKICK_VERSION__: string | undefined
 const DEV_PREFIX = 'dev:'
 const NO_DIST_SENTINEL = 'nodist'
 
+/** List existing `dist` directories under `<repoRoot>/packages`. Never throws. */
+export function discoverDistDirs(repoRoot: string): string[] {
+  const packagesDir = path.join(repoRoot, 'packages')
+  let entries: string[]
+  try {
+    entries = readdirSync(packagesDir)
+  } catch {
+    return []
+  }
+  const dirs: string[] = []
+  for (const entry of entries) {
+    const distDir = path.join(packagesDir, entry, 'dist')
+    try {
+      if (statSync(distDir).isDirectory()) dirs.push(distDir)
+    } catch {
+      // package has no dist — skip
+    }
+  }
+  return dirs
+}
+
 /**
  * Max mtime (ms) across every file under the given dist directories, as a
  * compact base-36 string. Returns the `'nodist'` sentinel when no files are

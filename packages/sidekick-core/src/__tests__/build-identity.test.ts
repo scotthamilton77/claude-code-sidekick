@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from 'fs'
 import os from 'os'
 import path from 'path'
-import { fingerprintDistDirs } from '../build-identity.js'
+import { fingerprintDistDirs, discoverDistDirs } from '../build-identity.js'
 
 let tmp: string
 beforeEach(() => {
@@ -66,5 +66,19 @@ describe('fingerprintDistDirs', () => {
     const before = fingerprintDistDirs([dist])
     utimesSync(nested, 4_000_000, 4_000_000)
     expect(fingerprintDistDirs([dist])).not.toBe(before)
+  })
+})
+
+describe('discoverDistDirs', () => {
+  it('returns each packages/*/dist that exists and skips packages without dist', () => {
+    mkdirSync(path.join(tmp, 'packages', 'core', 'dist'), { recursive: true })
+    mkdirSync(path.join(tmp, 'packages', 'no-build'), { recursive: true })
+    const dirs = discoverDistDirs(tmp)
+    expect(dirs).toContain(path.join(tmp, 'packages', 'core', 'dist'))
+    expect(dirs).not.toContain(path.join(tmp, 'packages', 'no-build', 'dist'))
+  })
+
+  it('returns an empty array when there is no packages directory', () => {
+    expect(discoverDistDirs(path.join(tmp, 'does-not-exist'))).toEqual([])
   })
 })
