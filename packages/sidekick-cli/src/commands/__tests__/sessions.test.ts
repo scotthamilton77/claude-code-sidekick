@@ -18,7 +18,6 @@ import * as path from 'node:path'
 import { Writable } from 'node:stream'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { projectStateDir } from '@sidekick/core'
-import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import { handleSessionsCommand, type SessionInfo } from '../sessions'
 

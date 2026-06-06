@@ -18,11 +18,9 @@ interface SchemaLike<T> {
 
 export class MockStateService implements MinimalStateService {
   private storage = new Map<string, unknown>()
-  private projectRoot: string
   private stateBase: string
 
   constructor(projectRoot = '/mock/project') {
-    this.projectRoot = projectRoot
     // Match the real StateService project-scope scheme: runtime state lives under
     // ~/.sidekick/projects/<encoded-id>/, not <projectRoot>/.sidekick/.
     this.stateBase = projectStateDir(projectRoot)
