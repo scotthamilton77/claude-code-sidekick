@@ -33,8 +33,8 @@ import type {
   PostCompactHookEvent,
   PreCompactHookEvent,
   TranscriptService,
-  StagedReminder,
 } from '@sidekick/types'
+import * as featureReminders from '@sidekick/feature-reminders'
 
 let tmpDir: string
 
@@ -266,7 +266,7 @@ describe('Daemon session flow', () => {
         kind: 'hook',
         hook: 'PostCompact',
         context: { sessionId, timestamp: Date.now() },
-        payload: { compactionTrigger: trigger },
+        payload: { compactionTrigger: trigger, transcriptPath: '/tmp/fake.jsonl' },
       }
     }
 
@@ -312,7 +312,7 @@ describe('Daemon session flow', () => {
         kind: 'hook' as const,
         hook: 'PostCompact' as const,
         context: { sessionId: '', timestamp: Date.now() },
-        payload: { compactionTrigger: 'auto' as const },
+        payload: { compactionTrigger: 'auto' as const, transcriptPath: '/tmp/fake.jsonl' },
       }
 
       const result = await daemonSup.handlePostCompact(eventWithNoSession)
@@ -339,7 +339,7 @@ describe('Daemon session flow', () => {
         kind: 'hook',
         hook: 'PostCompact',
         context: { sessionId, timestamp: Date.now() },
-        payload: { compactionTrigger: 'auto' },
+        payload: { compactionTrigger: 'auto', transcriptPath: '/tmp/fake.jsonl' },
       }
     }
 
@@ -355,23 +355,12 @@ describe('Daemon session flow', () => {
       const { sup } = await createTestDaemon(tmpDir)
       const sessionId = 'snap-test-session'
 
-      // Mock staging service to return a reminder with additionalContext
-      const mockReminder: StagedReminder = {
-        name: 'remember-your-persona',
-        blocking: false,
-        priority: 50,
-        persistent: true,
-        additionalContext: 'You are Quark. Act accordingly.',
-      }
-      const stagingSpy = vi.spyOn(sup.serviceFactory, 'getStagingService').mockReturnValue({
-        listReminders: vi.fn().mockResolvedValue([mockReminder]),
-        stageReminder: vi.fn(),
-        readReminder: vi.fn(),
-        clearStaging: vi.fn(),
-        deleteReminder: vi.fn(),
-        listConsumedReminders: vi.fn(),
-        getLastConsumed: vi.fn(),
-      })
+      // Mock the resolve functions used by handlePreCompact (generated from durable state,
+      // not from the staging service which is empty after SessionStart consumption)
+      const personaSpy = vi
+        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
+        .mockResolvedValue('You are Quark. Act accordingly.')
+      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
 
       const daemonSup = sup as unknown as DaemonSup
 
@@ -383,7 +372,8 @@ describe('Daemon session flow', () => {
 
       expect(result.additionalContext).toContain('Context was compacted')
       expect(result.additionalContext).toContain('You are Quark')
-      stagingSpy.mockRestore()
+      personaSpy.mockRestore()
+      profileSpy.mockRestore()
     })
 
     it('returns empty response when no PreCompact snapshot exists', async () => {
@@ -401,22 +391,10 @@ describe('Daemon session flow', () => {
       const { sup } = await createTestDaemon(tmpDir)
       const sessionId = 'once-snap-session'
 
-      const mockReminder: StagedReminder = {
-        name: 'remember-your-persona',
-        blocking: false,
-        priority: 50,
-        persistent: true,
-        additionalContext: 'Persona context here.',
-      }
-      const stagingSpy = vi.spyOn(sup.serviceFactory, 'getStagingService').mockReturnValue({
-        listReminders: vi.fn().mockResolvedValue([mockReminder]),
-        stageReminder: vi.fn(),
-        readReminder: vi.fn(),
-        clearStaging: vi.fn(),
-        deleteReminder: vi.fn(),
-        listConsumedReminders: vi.fn(),
-        getLastConsumed: vi.fn(),
-      })
+      const personaSpy = vi
+        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
+        .mockResolvedValue('Persona context here.')
+      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
 
       const daemonSup = sup as unknown as DaemonSup
 
@@ -428,7 +406,8 @@ describe('Daemon session flow', () => {
       const second = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
       expect(second.additionalContext).toBeUndefined()
 
-      stagingSpy.mockRestore()
+      personaSpy.mockRestore()
+      profileSpy.mockRestore()
     })
   })
 })

@@ -31,6 +31,8 @@ import {
   ReminderOrchestrator,
   stagePersonaRemindersForSession,
   restagePersonaRemindersForActiveSessions,
+  resolvePersonaContextForSnapshot,
+  resolveUserProfileContextForSnapshot,
 } from '@sidekick/feature-reminders'
 import {
   registerHandlers as registerSessionSummaryHandlers,
@@ -797,15 +799,58 @@ export class Daemon {
     if (!sessionId) return
 
     try {
-      const stagingService = this.serviceFactory.getStagingService(sessionId)
-      const stagedReminders = await stagingService.listReminders('SessionStart')
+      // Build a minimal DaemonContext for the resolve functions.
+      // We generate content from durable state (persona config, user.yaml) rather than
+      // reading from the staging service, because SessionStart reminders are non-persistent
+      // and are consumed/removed by the time PreCompact fires.
+      const minimalCtx: DaemonContext = {
+        role: 'daemon',
+        config: {
+          core: {
+            logging: {
+              level: this.configService.core.logging.level,
+              components: this.configService.core.logging.components,
+            },
+            development: { enabled: this.configService.core.development.enabled },
+          },
+          llm: {
+            defaultProfile: this.configService.llm.defaultProfile,
+            defaultFallbackProfileId: this.configService.llm.defaultFallbackProfileId,
+            profiles: this.configService.llm.profiles,
+            fallbackProfiles: this.configService.llm.fallbackProfiles,
+          },
+          getAll: () => this.configService.getAll(),
+          getFeature: <T = Record<string, unknown>>(name: string) => this.configService.getFeature<T>(name),
+        },
+        logger: log,
+        assets: this.assetResolver,
+        paths: {
+          projectDir: this.projectDir,
+          userConfigDir: this.userStateService.rootDir(),
+          projectConfigDir: this.stateService.rootDir(),
+        },
+        stateService: this.stateService,
+        // Remaining DaemonContext fields are not needed by the resolve functions
+        handlers: this.handlerRegistry,
+        staging: this.serviceFactory.getStagingService(sessionId),
+        transcript: undefined as never,
+        llm: undefined as never,
+        profileFactory: undefined as never,
+        orchestrator: this.orchestrator,
+        personaClearCache: { consume: () => this.consumeCachedPersona() },
+      }
 
-      const contextParts = stagedReminders
-        .map((r) => r.additionalContext)
-        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      const [personaContext, userProfileContext] = await Promise.all([
+        resolvePersonaContextForSnapshot(minimalCtx, sessionId),
+        Promise.resolve(resolveUserProfileContextForSnapshot(minimalCtx)),
+      ])
+
+      const contextParts = [personaContext, userProfileContext].filter(
+        (c): c is string => typeof c === 'string' && c.trim().length > 0
+      )
 
       if (contextParts.length === 0) {
-        log.debug('PreCompact: no staged context to snapshot', { sessionId })
+        log.debug('PreCompact: no context to snapshot', { sessionId })
         return
       }
 
