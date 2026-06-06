@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from 'fs'
 import os from 'os'
 import path from 'path'
-import { fingerprintDistDirs, discoverDistDirs, computeBuildIdentity } from '../build-identity.js'
+import {
+  fingerprintDistDirs,
+  discoverDistDirs,
+  computeBuildIdentity,
+  computeDevFingerprint,
+} from '../build-identity.js'
 
 let tmp: string
 beforeEach(() => {
@@ -90,5 +95,19 @@ describe('computeBuildIdentity', () => {
 
   it('falls back to dev: + fingerprint when no version is injected', () => {
     expect(computeBuildIdentity(undefined, () => 'abc123')).toBe('dev:abc123')
+  })
+})
+
+describe('computeDevFingerprint', () => {
+  // Exercises the real __dirname anchor -> discoverDistDirs -> fingerprintDistDirs
+  // wiring against the live repo. Asserts the contract (a stable, non-empty
+  // string) rather than a specific value, so it is robust whether dist exists
+  // (a base36 mtime) or not (the 'nodist' sentinel).
+  it('returns a stable, non-empty string across consecutive calls', () => {
+    const first = computeDevFingerprint()
+    const second = computeDevFingerprint()
+    expect(typeof first).toBe('string')
+    expect(first.length).toBeGreaterThan(0)
+    expect(second).toBe(first)
   })
 })

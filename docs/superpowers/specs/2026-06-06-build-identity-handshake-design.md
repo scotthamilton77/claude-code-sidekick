@@ -98,9 +98,11 @@ Stop reading the frozen root `package.json`; read the already-injected
 and restarts. The misleading "single source of truth for monorepo" comment at
 `daemon-client.ts:53` is corrected.
 
-In prod the dev branch is statically dead: esbuild replaces the constant, so
-`typeof "0.1.25" !== 'undefined'` is `true` and dead-code elimination drops the
-`fs` path. **Zero filesystem cost in production.**
+In prod the dev branch is never reached: esbuild replaces the constant, so
+`typeof "0.1.25" !== 'undefined'` is `true` and `computeDevFingerprint()` is
+never invoked. The dev-branch code still exists in the bundle (its
+`devFingerprint` default-param keeps a reference, so it is not tree-shaken), but
+its `fs` walk never runs at runtime. **Zero filesystem cost in production.**
 
 ### Dev fingerprint
 

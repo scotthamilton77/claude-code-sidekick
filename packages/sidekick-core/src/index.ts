@@ -259,7 +259,7 @@ export { toErrorMessage } from './error-utils'
 export { getGitFileStatus, parseGitStatusOutput } from './git-status'
 export { loadUserProfile, type LoadUserProfileOptions } from './user-profile-loader'
 export { CoalescingGuard } from './coalescing-guard'
-export { computeBuildIdentity } from './build-identity.js'
+export { computeBuildIdentity } from './build-identity'
 
 // Note: LLMService should be imported directly from '@sidekick/shared-providers'
 // to avoid circular dependencies between packages
