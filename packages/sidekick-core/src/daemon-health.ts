@@ -17,10 +17,11 @@ import { join, dirname } from 'node:path'
 import { DaemonHealthSchema } from '@sidekick/types'
 import type { DaemonHealth, DaemonHealthStatus, Logger } from '@sidekick/types'
 import { toErrorMessage } from './error-utils.js'
+import { projectStateDir } from './sidekick-paths.js'
 
-/** Path to the daemon health state file within a project directory. */
+/** Path to the daemon health state file (project runtime state, user-scoped). */
 function healthFilePath(projectDir: string): string {
-  return join(projectDir, '.sidekick', 'state', 'daemon-health.json')
+  return join(projectStateDir(projectDir), 'state', 'daemon-health.json')
 }
 
 /** Create a default health object with status 'unknown'. */

@@ -3829,15 +3829,15 @@ describe('StatuslineService', () => {
   })
 
   describe('daemon health degraded display', () => {
-    // daemon-health.json is still read via <projectRoot>/.sidekick/state/ in
-    // production (its redirect is a separate task), so create that dir here.
+    // daemon-health.json is project runtime state, read from
+    // projectStateDir(projectRoot)/state/ (under the mocked temp home).
     beforeEach(async () => {
-      await fs.mkdir(path.join(projectRoot, '.sidekick', 'state'), { recursive: true })
+      await fs.mkdir(path.join(projectStateDir(projectRoot), 'state'), { recursive: true })
     })
 
     it('shows degraded warning when daemon health is failed', async () => {
       // Write daemon-health.json with failed status to the test project's state dir
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3866,7 +3866,7 @@ describe('StatuslineService', () => {
     })
 
     it('shows degraded warning without error detail when error is absent', async () => {
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3891,7 +3891,7 @@ describe('StatuslineService', () => {
     })
 
     it('renders normally when daemon health is healthy', async () => {
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3934,7 +3934,7 @@ describe('StatuslineService', () => {
 
     it('skips daemon health check when projectDir is not set', async () => {
       // Even if a daemon-health.json exists, without projectDir it cannot be read
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
