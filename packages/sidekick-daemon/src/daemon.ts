@@ -41,6 +41,7 @@ import {
 } from '@sidekick/feature-session-summary'
 import type {
   HandlerRegistry,
+  HookResponse,
   TranscriptService,
   TranscriptMetrics,
   StagingService,
@@ -113,6 +114,8 @@ export class Daemon {
   private registryService: ProjectRegistryService
   private timerManager: TimerManager
   private sessionLogWriter: SessionLogWriter
+  /** In-memory compaction snapshots keyed by sessionId. Populated by PreCompact, consumed by PostCompact. */
+  private readonly compactionSnapshots = new Map<string, string>()
 
   /** Cache persona for handoff on clear. */
   private cachePersonaForClear(personaId: string): void {
@@ -718,9 +721,15 @@ export class Daemon {
       await this.handleUserPromptSubmitCleanup(event, { logger: requestLogger })
     }
 
-    // Handle PostCompact: signal compaction to transcript metrics
+    // Handle PreCompact: capture session context snapshot before compaction
+    if (hook === 'PreCompact') {
+      await this.handlePreCompact(event, { logger: requestLogger })
+    }
+
+    // Handle PostCompact: signal compaction to transcript metrics + return snapshot
+    let postCompactResponse: HookResponse | undefined
     if (hook === 'PostCompact') {
-      await this.handlePostCompact(event, { logger: requestLogger })
+      postCompactResponse = await this.handlePostCompact(event, { logger: requestLogger })
     }
 
     // Ensure log counters exist for this session (daemon may have restarted)
@@ -732,14 +741,22 @@ export class Daemon {
     // Dispatch to registered handlers
     const response = await this.handlerRegistry.invokeHook(hook, event, { logger: requestLogger })
 
+    // Merge PostCompact snapshot into handler registry response
+    if (postCompactResponse?.additionalContext) {
+      const registryContext = (response as HookResponse).additionalContext
+      ;(response as HookResponse).additionalContext = registryContext
+        ? `${registryContext}\n\n${postCompactResponse.additionalContext}`
+        : postCompactResponse.additionalContext
+    }
+
     return response
   }
 
   /**
-   * Handle PostCompact: signal compaction to the session's TranscriptService.
-   * Replaces transcript-based compact_boundary detection with an explicit hook signal.
+   * Handle PostCompact: signal compaction to the session's TranscriptService (UC1)
+   * and return the pre-compact session context snapshot for re-injection (UC2).
    */
-  private async handlePostCompact(event: HookEvent, options?: { logger?: Logger }): Promise<Record<string, unknown>> {
+  private async handlePostCompact(event: HookEvent, options?: { logger?: Logger }): Promise<HookResponse> {
     const log = options?.logger ?? this.logger
     const sessionId = event.context?.sessionId
     if (!sessionId) {
@@ -747,16 +764,66 @@ export class Daemon {
       return {}
     }
 
+    // UC1: signal compaction to transcript metrics (replaces compact_boundary detection)
     const factoryImpl = this.serviceFactory as unknown as { getTranscriptServices?(): Map<string, TranscriptService> }
     const transcriptService = factoryImpl.getTranscriptServices?.()?.get(sessionId)
-    if (!transcriptService) {
+    if (transcriptService) {
+      await transcriptService.signalCompaction()
+      log.info('PostCompact: compaction signaled to transcript service', { sessionId })
+    } else {
       log.warn('PostCompact: no transcript service for session', { sessionId })
-      return {}
     }
 
-    await transcriptService.signalCompaction()
-    log.info('PostCompact: compaction signaled to transcript service', { sessionId })
+    // UC2: return compaction snapshot as additionalContext (consumed once)
+    const snapshot = this.compactionSnapshots.get(sessionId)
+    if (snapshot) {
+      this.compactionSnapshots.delete(sessionId)
+      log.info('PostCompact: re-injecting compaction snapshot', {
+        sessionId,
+        snapshotLength: snapshot.length,
+      })
+      return { additionalContext: snapshot }
+    }
+
     return {}
+  }
+
+  /**
+   * Handle PreCompact: capture staged SessionStart reminders as a compaction snapshot.
+   * The snapshot is returned by the next PostCompact call for context re-injection.
+   */
+  private async handlePreCompact(event: HookEvent, options?: { logger?: Logger }): Promise<void> {
+    const log = options?.logger ?? this.logger
+    const sessionId = event.context?.sessionId
+    if (!sessionId) return
+
+    try {
+      const stagingService = this.serviceFactory.getStagingService(sessionId)
+      const stagedReminders = await stagingService.listReminders('SessionStart')
+
+      const contextParts = stagedReminders
+        .map((r) => r.additionalContext)
+        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+
+      if (contextParts.length === 0) {
+        log.debug('PreCompact: no staged context to snapshot', { sessionId })
+        return
+      }
+
+      const snapshot = ['Context was compacted. Re-establishing session context:', '', ...contextParts].join('\n')
+
+      this.compactionSnapshots.set(sessionId, snapshot)
+      log.info('PreCompact: compaction snapshot captured', {
+        sessionId,
+        reminderCount: contextParts.length,
+        snapshotLength: snapshot.length,
+      })
+    } catch (err) {
+      log.warn('PreCompact: failed to capture snapshot', {
+        sessionId,
+        error: toErrorMessage(err),
+      })
+    }
   }
 
   /**

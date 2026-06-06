@@ -26,7 +26,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
-import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent, PostCompactHookEvent, TranscriptService } from '@sidekick/types'
+import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent, PostCompactHookEvent, PreCompactHookEvent, TranscriptService, StagedReminder } from '@sidekick/types'
 
 let tmpDir: string
 
@@ -309,6 +309,115 @@ describe('Daemon session flow', () => {
 
       const result = await daemonSup.handlePostCompact(eventWithNoSession)
       expect(result).toEqual({})
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // PreCompact snapshot + PostCompact re-injection
+  // -------------------------------------------------------------------------
+
+  describe('PreCompact snapshot and PostCompact re-injection', () => {
+    function makePreCompactEvent(sessionId: string): PreCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PreCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { transcriptPath: '/tmp/fake.jsonl', transcriptSnapshotPath: '/tmp/fake-snap.jsonl' },
+      }
+    }
+
+    function makePostCompactEvent(sessionId: string): PostCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PostCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { compactionTrigger: 'auto' },
+      }
+    }
+
+    type DaemonSup = {
+      handlePreCompact(event: PreCompactHookEvent, options?: { logger?: unknown }): Promise<void>
+      handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<{ additionalContext?: string }>
+    }
+
+    it('returns compaction snapshot as additionalContext when PreCompact ran first', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'snap-test-session'
+
+      // Mock staging service to return a reminder with additionalContext
+      const mockReminder: StagedReminder = {
+        name: 'remember-your-persona',
+        blocking: false,
+        priority: 50,
+        persistent: true,
+        additionalContext: 'You are Quark. Act accordingly.',
+      }
+      const stagingSpy = vi.spyOn(sup.serviceFactory, 'getStagingService').mockReturnValue({
+        listReminders: vi.fn().mockResolvedValue([mockReminder]),
+        stageReminder: vi.fn(),
+        readReminder: vi.fn(),
+        clearStaging: vi.fn(),
+        deleteReminder: vi.fn(),
+        listConsumedReminders: vi.fn(),
+        getLastConsumed: vi.fn(),
+      })
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      // Fire PreCompact → snapshot captured
+      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
+
+      // Fire PostCompact → snapshot returned
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+
+      expect(result.additionalContext).toContain('Context was compacted')
+      expect(result.additionalContext).toContain('You are Quark')
+      stagingSpy.mockRestore()
+    })
+
+    it('returns empty response when no PreCompact snapshot exists', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'no-snap-session'
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      // PostCompact without PreCompact → no snapshot
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(result.additionalContext).toBeUndefined()
+    })
+
+    it('consumes snapshot once — second PostCompact returns no additionalContext', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'once-snap-session'
+
+      const mockReminder: StagedReminder = {
+        name: 'remember-your-persona',
+        blocking: false,
+        priority: 50,
+        persistent: true,
+        additionalContext: 'Persona context here.',
+      }
+      const stagingSpy = vi.spyOn(sup.serviceFactory, 'getStagingService').mockReturnValue({
+        listReminders: vi.fn().mockResolvedValue([mockReminder]),
+        stageReminder: vi.fn(),
+        readReminder: vi.fn(),
+        clearStaging: vi.fn(),
+        deleteReminder: vi.fn(),
+        listConsumedReminders: vi.fn(),
+        getLastConsumed: vi.fn(),
+      })
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
+
+      const first = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(first.additionalContext).toBeDefined()
+
+      const second = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(second.additionalContext).toBeUndefined()
+
+      stagingSpy.mockRestore()
     })
   })
 })
