@@ -93,15 +93,9 @@ export async function processEntry(
       await processNestedToolUses(entry, lineNumber, metrics, toolUseIdToName, emitEvent)
       break
 
-    case 'system': {
-      // Check for compact_boundary entry (indicates compaction occurred)
-      const subtype = (entry as { subtype?: string }).subtype
-      if (subtype === 'compact_boundary') {
-        await handleCompactBoundary(entry, lineNumber, metrics, emitEvent)
-      }
-      // Skip other system entry types
+    case 'system':
+      // compact_boundary detection removed: PostCompact hook provides an explicit signal
       break
-    }
 
     // Skip other entry types (summary, file-history-snapshot, etc.)
   }
