@@ -466,6 +466,8 @@ describe('CleanupHandler', () => {
       await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext({ signal: abortController.signal }))
 
       expect(logger.wasLogged('Log cleanup cancelled mid-execution')).toBe(true)
+      // A cancelled phase must NOT claim completion (PR #190 review).
+      expect(logger.wasLogged('Log cleanup completed')).toBe(false)
       // The abort fires before the second file is processed, so at least one survives.
       const remaining = await fs.readdir(stateService.logsDir())
       expect(remaining.length).toBeGreaterThanOrEqual(1)

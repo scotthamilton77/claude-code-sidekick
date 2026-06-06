@@ -70,8 +70,10 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
         const logEntries = await fs.readdir(logsDir, { withFileTypes: true })
         for (const entry of logEntries) {
           if (ctx.signal.aborted) {
+            // Return (not break): a cancelled phase must not fall through to the
+            // "Log cleanup completed" log line / cleanup:log-completed event below.
             ctx.logger.info('Log cleanup cancelled mid-execution')
-            break
+            return
           }
           if (!entry.isFile()) continue
 
