@@ -1,9 +1,10 @@
 /**
  * Inject compaction snapshot into PostCompact hook (CLI-side)
  *
- * The daemon returns the compaction snapshot as additionalContext in its
- * PostCompact IPC response. This handler wires PostCompact into the CLI
- * consumption pipeline so that additionalContext is forwarded to Claude Code.
+ * NOTE: The primary PostCompact context re-injection is delivered via the
+ * daemon IPC path (daemon.handlePostCompact returns additionalContext directly).
+ * This handler is forward-wiring for any future features that stage PostCompact
+ * reminders via the standard staging pipeline.
  */
 import type { RuntimeContext } from '@sidekick/core'
 import { createConsumptionHandler } from './consumption-handler-factory.js'
