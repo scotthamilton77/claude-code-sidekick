@@ -13,9 +13,11 @@
  * @see sessions.ts handleSessionsCommand
  */
 import * as fs from 'node:fs/promises'
+import os from 'node:os'
 import * as path from 'node:path'
 import { Writable } from 'node:stream'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
+import { projectStateDir } from '@sidekick/core'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import { handleSessionsCommand, type SessionInfo } from '../sessions'
@@ -32,6 +34,7 @@ class CollectingWritable extends Writable {
 
 describe('handleSessionsCommand', () => {
   let tempDir: string
+  let tmpHome: string
   let stdout: CollectingWritable
   let logger: ReturnType<typeof createFakeLogger>
 
@@ -40,13 +43,18 @@ describe('handleSessionsCommand', () => {
     const tmpBase = process.env.TMPDIR ?? '/tmp/claude'
     await fs.mkdir(tmpBase, { recursive: true })
     tempDir = await fs.mkdtemp(path.join(tmpBase, 'sessions-test-'))
+    tmpHome = await fs.mkdtemp(path.join(tmpBase, 'sessions-home-'))
+    // Project sessions now live under ~/.sidekick/projects/<id>/sessions; mock home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     stdout = new CollectingWritable()
     logger = createFakeLogger()
   })
 
   afterEach(async () => {
-    // Clean up temp directory
+    vi.restoreAllMocks()
+    // Clean up temp directories
     await fs.rm(tempDir, { recursive: true, force: true })
+    await fs.rm(tmpHome, { recursive: true, force: true })
   })
 
   // Helper to create a session with metadata
@@ -59,7 +67,7 @@ describe('handleSessionsCommand', () => {
       timestamp?: string
     } = {}
   ): Promise<void> {
-    const sessionsDir = path.join(tempDir, '.sidekick', 'sessions')
+    const sessionsDir = path.join(projectStateDir(tempDir), 'sessions')
     const sessionStateDir = path.join(sessionsDir, sessionId, 'state')
     await fs.mkdir(sessionStateDir, { recursive: true })
 
@@ -96,7 +104,7 @@ describe('handleSessionsCommand', () => {
     })
 
     test('returns empty list when sessions directory is empty', async () => {
-      await fs.mkdir(path.join(tempDir, '.sidekick', 'sessions'), { recursive: true })
+      await fs.mkdir(path.join(projectStateDir(tempDir), 'sessions'), { recursive: true })
 
       const result = await handleSessionsCommand(tempDir, logger, stdout, { format: 'json' })
 
@@ -132,7 +140,7 @@ describe('handleSessionsCommand', () => {
 
     test('handles session without summary file', async () => {
       // Create session directory without any metadata files
-      const sessionDir = path.join(tempDir, '.sidekick', 'sessions', 'session-no-summary', 'state')
+      const sessionDir = path.join(projectStateDir(tempDir), 'sessions', 'session-no-summary', 'state')
       await fs.mkdir(sessionDir, { recursive: true })
 
       const result = await handleSessionsCommand(tempDir, logger, stdout, { format: 'json' })
@@ -185,8 +193,8 @@ describe('handleSessionsCommand', () => {
       await createSession('new-session', { title: 'New' })
 
       // Set different mtimes
-      const oldPath = path.join(tempDir, '.sidekick', 'sessions', 'old-session')
-      const newPath = path.join(tempDir, '.sidekick', 'sessions', 'new-session')
+      const oldPath = path.join(projectStateDir(tempDir), 'sessions', 'old-session')
+      const newPath = path.join(projectStateDir(tempDir), 'sessions', 'new-session')
 
       const oldTime = new Date('2026-01-01T00:00:00Z')
       const newTime = new Date('2026-01-18T00:00:00Z')
@@ -245,7 +253,7 @@ describe('handleSessionsCommand', () => {
     })
 
     test('table format shows no sessions message when empty', async () => {
-      await fs.mkdir(path.join(tempDir, '.sidekick', 'sessions'), { recursive: true })
+      await fs.mkdir(path.join(projectStateDir(tempDir), 'sessions'), { recursive: true })
 
       await handleSessionsCommand(tempDir, logger, stdout, { format: 'table' })
 
@@ -268,7 +276,7 @@ describe('handleSessionsCommand', () => {
   describe('error handling', () => {
     test('returns exit code 1 on file system error', async () => {
       // Create sessions dir, then make it unreadable
-      const sessionsDir = path.join(tempDir, '.sidekick', 'sessions')
+      const sessionsDir = path.join(projectStateDir(tempDir), 'sessions')
       await fs.mkdir(sessionsDir, { recursive: true })
       await fs.chmod(sessionsDir, 0o000)
 

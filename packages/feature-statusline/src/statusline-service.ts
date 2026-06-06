@@ -39,7 +39,8 @@ import {
   contextBarStatusToThresholdStatus,
 } from './formatter.js'
 import { GitProvider, createGitProvider } from './git-provider.js'
-import { StateReader, createStateReader, discoverPreviousResumeMessage } from './state-reader.js'
+import { StateReader, createStateReader } from './state-reader.js'
+import { discoverPreviousResumeMessage } from './resume-discovery.js'
 import { readContextOverhead, getDefaultOverhead, type ContextOverhead } from './context-overhead-reader.js'
 import { resolveEffectiveTokens } from './token-resolution.js'
 import type { ClaudeCodeStatusInput } from './hook-types.js'
@@ -177,6 +178,7 @@ export interface StatuslineServiceConfig {
  * uses those directly for model/tokens/cost instead of reading state files.
  */
 export class StatuslineService {
+  private readonly stateService: MinimalStateService
   private readonly stateReader: StateReader
   private readonly gitProvider: GitProvider
   private readonly formatter: Formatter
@@ -213,6 +215,7 @@ export class StatuslineService {
     this.assets = serviceConfig.assets
     this.resumeFreshnessHours = serviceConfig.personaConfig?.resumeFreshnessHours ?? 4
 
+    this.stateService = serviceConfig.stateService
     this.stateReader = createStateReader(serviceConfig.stateService, serviceConfig.sessionId)
     this.gitProvider = createGitProvider(serviceConfig.cwd)
     this.formatter = createFormatter({
@@ -494,7 +497,13 @@ export class StatuslineService {
       (summaryResult.data.session_title_confidence ?? 0) === 0
 
     if (hasNoMeaningfulSummary && !effectiveResumeData && this.sessionsDir && this.sessionId) {
-      const discovery = await discoverPreviousResumeMessage(this.sessionsDir, this.sessionId)
+      // Use the injected (correctly-rooted) StateService directly. The legacy
+      // string-arg wrapper reconstructs the project root from the sessions path,
+      // which is wrong now that state lives under ~/.sidekick/projects/<id>/.
+      const discovery = await discoverPreviousResumeMessage(
+        { sessionsDir: this.sessionsDir, currentSessionId: this.sessionId, logger: this.logger },
+        this.stateService
+      )
       if (discovery.source === 'discovered' && discovery.data) {
         effectiveResumeData = discovery.data
       }

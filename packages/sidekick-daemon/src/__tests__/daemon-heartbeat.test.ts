@@ -10,11 +10,13 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { projectStateDir } from '@sidekick/core'
 import type { DaemonContext } from '@sidekick/types'
 import type { ContextGetter } from '../task-engine.js'
 import type { DaemonStatus } from '../daemon.js'
 
 let tmpDir: string
+let tmpHome: string
 
 // Mock context getter for tests
 const createMockContextGetter =
@@ -155,7 +157,10 @@ describe('TaskEngine.getStatus()', () => {
 describe('Daemon heartbeat integration', () => {
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-heartbeat-test-'))
-    await fs.mkdir(path.join(tmpDir, '.sidekick'), { recursive: true })
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-heartbeat-home-'))
+    // Mock os.homedir() so projectStateDir resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -164,6 +169,7 @@ describe('Daemon heartbeat integration', () => {
     await new Promise((r) => setImmediate(r))
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }
@@ -180,7 +186,7 @@ describe('Daemon heartbeat integration', () => {
     }
     await sup.writeHeartbeat()
 
-    const statusPath = path.join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+    const statusPath = path.join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
     const content = await fs.readFile(statusPath, 'utf-8')
     const status = JSON.parse(content) as DaemonStatus
 
@@ -215,7 +221,7 @@ describe('Daemon heartbeat integration', () => {
 
     await sup.writeHeartbeat()
 
-    const statusPath = path.join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+    const statusPath = path.join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
     const content = await fs.readFile(statusPath, 'utf-8')
     const status = JSON.parse(content) as DaemonStatus
 
@@ -237,7 +243,10 @@ describe('Daemon heartbeat integration', () => {
 describe('Daemon log metrics persistence', () => {
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-log-metrics-test-'))
-    await fs.mkdir(path.join(tmpDir, '.sidekick'), { recursive: true })
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-log-metrics-home-'))
+    // Mock os.homedir() so projectStateDir resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -246,6 +255,7 @@ describe('Daemon log metrics persistence', () => {
     await new Promise((r) => setImmediate(r))
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }
@@ -267,7 +277,7 @@ describe('Daemon log metrics persistence', () => {
     sup.logCounters.set(sessionId, { warnings: 5, errors: 2 })
 
     // Create session state directory
-    const sessionStateDir = path.join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+    const sessionStateDir = path.join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
     await fs.mkdir(sessionStateDir, { recursive: true })
 
     // Trigger heartbeat which persists log metrics
@@ -304,7 +314,7 @@ describe('Daemon log metrics persistence', () => {
     await sup.writeHeartbeat()
 
     // Verify global log metrics were persisted
-    const globalMetricsPath = path.join(tmpDir, '.sidekick', 'state', 'daemon-global-log-metrics.json')
+    const globalMetricsPath = path.join(projectStateDir(tmpDir), 'state', 'daemon-global-log-metrics.json')
     const content = await fs.readFile(globalMetricsPath, 'utf-8')
     const globalMetrics = JSON.parse(content)
 
@@ -326,7 +336,7 @@ describe('Daemon log metrics persistence', () => {
 
     // Create session state directory with existing log metrics
     const sessionId = 'existing-session-456'
-    const sessionStateDir = path.join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+    const sessionStateDir = path.join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
     await fs.mkdir(sessionStateDir, { recursive: true })
 
     const existingMetrics = {
@@ -382,7 +392,7 @@ describe('Daemon log metrics persistence', () => {
 
     // Create session state directories
     for (const sessionId of [session1, session2]) {
-      await fs.mkdir(path.join(tmpDir, '.sidekick', 'sessions', sessionId, 'state'), { recursive: true })
+      await fs.mkdir(path.join(projectStateDir(tmpDir), 'sessions', sessionId, 'state'), { recursive: true })
     }
 
     // Trigger heartbeat
@@ -391,13 +401,13 @@ describe('Daemon log metrics persistence', () => {
     // Verify each session has its own metrics
     const metrics1 = JSON.parse(
       await fs.readFile(
-        path.join(tmpDir, '.sidekick', 'sessions', session1, 'state', 'daemon-log-metrics.json'),
+        path.join(projectStateDir(tmpDir), 'sessions', session1, 'state', 'daemon-log-metrics.json'),
         'utf-8'
       )
     )
     const metrics2 = JSON.parse(
       await fs.readFile(
-        path.join(tmpDir, '.sidekick', 'sessions', session2, 'state', 'daemon-log-metrics.json'),
+        path.join(projectStateDir(tmpDir), 'sessions', session2, 'state', 'daemon-log-metrics.json'),
         'utf-8'
       )
     )

@@ -15,15 +15,21 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
+import { projectStateDir } from '@sidekick/core'
 import type { PRBaselineState } from '@sidekick/types'
 
 let tmpDir: string
+let tmpHome: string
 
 describe('reminder.consumed IPC handler', () => {
   beforeEach(async () => {
-    vi.useFakeTimers()
     tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'reminder-consumed-test-'))
-    await fs.mkdir(join(tmpDir, '.sidekick'), { recursive: true })
+    tmpHome = await fs.mkdtemp(join(os.tmpdir(), 'reminder-consumed-home-'))
+    // Mock os.homedir() so projectStateDir resolves under the temp home.
+    // Spy before enabling fake timers so the real mkdtemp above is unaffected.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+    vi.useFakeTimers()
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(() => {
@@ -31,6 +37,9 @@ describe('reminder.consumed IPC handler', () => {
     vi.restoreAllMocks()
     if (existsSync(tmpDir)) {
       rmSync(tmpDir, { recursive: true })
+    }
+    if (existsSync(tmpHome)) {
+      rmSync(tmpHome, { recursive: true })
     }
   })
 
@@ -71,7 +80,7 @@ describe('reminder.consumed IPC handler', () => {
         metrics,
       })
 
-      const baselinePath = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state', 'pr-baseline.json')
+      const baselinePath = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state', 'pr-baseline.json')
       expect(existsSync(baselinePath)).toBe(true)
 
       const baselineData = JSON.parse(readFileSync(baselinePath, 'utf-8')) as PRBaselineState
@@ -82,7 +91,7 @@ describe('reminder.consumed IPC handler', () => {
 
     it('creates state directory if it does not exist', async () => {
       const sessionId = 'new-session'
-      const stateDir = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+      const stateDir = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
 
       expect(existsSync(stateDir)).toBe(false)
 
@@ -104,7 +113,7 @@ describe('reminder.consumed IPC handler', () => {
         metrics: { turnCount: 1, toolsThisTurn: 20 },
       })
 
-      const baselinePath = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state', 'pr-baseline.json')
+      const baselinePath = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state', 'pr-baseline.json')
       expect(existsSync(baselinePath)).toBe(false)
     })
 
@@ -118,7 +127,7 @@ describe('reminder.consumed IPC handler', () => {
         metrics: { turnCount: 1, toolsThisTurn: 5 },
       })
 
-      const baselinePath = join(tmpDir, '.sidekick', 'sessions', sessionId, 'state', 'pr-baseline.json')
+      const baselinePath = join(projectStateDir(tmpDir), 'sessions', sessionId, 'state', 'pr-baseline.json')
       let baseline = JSON.parse(readFileSync(baselinePath, 'utf-8')) as PRBaselineState
       expect(baseline.toolsThisTurn).toBe(5)
 
@@ -149,8 +158,8 @@ describe('reminder.consumed IPC handler', () => {
       })
 
       // Verify both sessions have separate baseline files
-      const baselineA = join(tmpDir, '.sidekick', 'sessions', 'session-a', 'state', 'pr-baseline.json')
-      const baselineB = join(tmpDir, '.sidekick', 'sessions', 'session-b', 'state', 'pr-baseline.json')
+      const baselineA = join(projectStateDir(tmpDir), 'sessions', 'session-a', 'state', 'pr-baseline.json')
+      const baselineB = join(projectStateDir(tmpDir), 'sessions', 'session-b', 'state', 'pr-baseline.json')
 
       expect(existsSync(baselineA)).toBe(true)
       expect(existsSync(baselineB)).toBe(true)

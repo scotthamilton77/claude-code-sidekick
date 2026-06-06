@@ -24,6 +24,7 @@ import {
   createRecordingFeature,
   createFakeLogger,
 } from '../index'
+import { projectStateDir } from '@sidekick/core'
 import type { SessionStartHookEvent, EventContext, StagedReminder } from '@sidekick/types'
 
 /** Helper to create valid StagedReminder test fixtures */
@@ -1483,36 +1484,38 @@ describe('MockStateService', () => {
   })
 
   describe('path helpers', () => {
+    // Project-scope runtime state is redirected under ~/.sidekick/projects/<encoded-id>/,
+    // matching the real StateService. Derive expectations from projectStateDir.
+    const base = projectStateDir('/mock/project')
+
     it('sessionStatePath returns correct path', () => {
-      expect(state.sessionStatePath('sess-1', 'summary.json')).toBe(
-        '/mock/project/.sidekick/sessions/sess-1/state/summary.json'
-      )
+      expect(state.sessionStatePath('sess-1', 'summary.json')).toBe(`${base}/sessions/sess-1/state/summary.json`)
     })
 
     it('globalStatePath returns correct path', () => {
-      expect(state.globalStatePath('registry.json')).toBe('/mock/project/.sidekick/state/registry.json')
+      expect(state.globalStatePath('registry.json')).toBe(`${base}/state/registry.json`)
     })
 
     it('rootDir returns correct path', () => {
-      expect(state.rootDir()).toBe('/mock/project/.sidekick')
+      expect(state.rootDir()).toBe(base)
     })
 
     it('sessionsDir returns correct path', () => {
-      expect(state.sessionsDir()).toBe('/mock/project/.sidekick/sessions')
+      expect(state.sessionsDir()).toBe(`${base}/sessions`)
     })
 
     it('sessionRootDir returns correct path', () => {
-      expect(state.sessionRootDir('sess-1')).toBe('/mock/project/.sidekick/sessions/sess-1')
+      expect(state.sessionRootDir('sess-1')).toBe(`${base}/sessions/sess-1`)
     })
 
     it('logsDir returns correct path', () => {
-      expect(state.logsDir()).toBe('/mock/project/.sidekick/logs')
+      expect(state.logsDir()).toBe(`${base}/logs`)
     })
 
     it('uses custom project root when provided', () => {
       const customState = new MockStateService('/custom/root')
 
-      expect(customState.rootDir()).toBe('/custom/root/.sidekick')
+      expect(customState.rootDir()).toBe(projectStateDir('/custom/root'))
     })
   })
 

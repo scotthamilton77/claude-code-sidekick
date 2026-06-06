@@ -11,9 +11,10 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogMetricsManager, type LogMetricsDeps } from '../daemon-log-metrics.js'
-import { StateService } from '@sidekick/core'
+import { StateService, projectStateDir } from '@sidekick/core'
 
 let tmpDir: string
+let tmpHome: string
 
 function createMockLogManager(): LogMetricsDeps['logManager'] {
   const baseLogger = {
@@ -72,7 +73,10 @@ function createDeps(overrides?: Partial<LogMetricsDeps>): LogMetricsDeps {
 describe('LogMetricsManager', () => {
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-log-metrics-test-'))
-    await fs.mkdir(path.join(tmpDir, '.sidekick'), { recursive: true })
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-log-metrics-home-'))
+    // Mock os.homedir() so projectStateDir resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -80,6 +84,7 @@ describe('LogMetricsManager', () => {
     await new Promise((r) => setImmediate(r))
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }
@@ -152,7 +157,7 @@ describe('LogMetricsManager', () => {
     it('should load from state file when reset=false and file exists', async () => {
       // Write existing metrics file
       const sessionId = 'existing-session'
-      const sessionStateDir = path.join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = path.join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       await fs.writeFile(
         path.join(sessionStateDir, 'daemon-log-metrics.json'),
@@ -234,7 +239,7 @@ describe('LogMetricsManager', () => {
 
       await lm.writeHeartbeat()
 
-      const statusPath = path.join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+      const statusPath = path.join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
       const content = await fs.readFile(statusPath, 'utf-8')
       const status = JSON.parse(content)
 
@@ -262,7 +267,7 @@ describe('LogMetricsManager', () => {
 
       // Set up session counters
       lm.logCounters.set('sess-1', { warnings: 4, errors: 2 })
-      const sessionDir = path.join(tmpDir, '.sidekick', 'sessions', 'sess-1', 'state')
+      const sessionDir = path.join(projectStateDir(tmpDir), 'sessions', 'sess-1', 'state')
       await fs.mkdir(sessionDir, { recursive: true })
 
       await lm.persistLogMetrics()
@@ -290,7 +295,7 @@ describe('LogMetricsManager', () => {
 
       await lm.persistLogMetrics()
 
-      const globalPath = path.join(tmpDir, '.sidekick', 'state', 'daemon-global-log-metrics.json')
+      const globalPath = path.join(projectStateDir(tmpDir), 'state', 'daemon-global-log-metrics.json')
       const content = await fs.readFile(globalPath, 'utf-8')
       const metrics = JSON.parse(content)
 
@@ -314,7 +319,7 @@ describe('LogMetricsManager', () => {
 
     it('should return stored values when file exists', async () => {
       const sessionId = 'existing-session'
-      const sessionDir = path.join(tmpDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionDir = path.join(projectStateDir(tmpDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionDir, { recursive: true })
       await fs.writeFile(
         path.join(sessionDir, 'daemon-log-metrics.json'),

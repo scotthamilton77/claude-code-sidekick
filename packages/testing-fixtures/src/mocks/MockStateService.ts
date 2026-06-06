@@ -7,6 +7,7 @@
  * @see docs/plans/2026-01-12-state-service-design.md
  */
 
+import { projectStateDir } from '@sidekick/core'
 import type { MinimalStateService, StateReadResult } from '@sidekick/types'
 
 /** Minimal schema interface matching Zod's safeParse/parse interface */
@@ -18,9 +19,13 @@ interface SchemaLike<T> {
 export class MockStateService implements MinimalStateService {
   private storage = new Map<string, unknown>()
   private projectRoot: string
+  private stateBase: string
 
   constructor(projectRoot = '/mock/project') {
     this.projectRoot = projectRoot
+    // Match the real StateService project-scope scheme: runtime state lives under
+    // ~/.sidekick/projects/<encoded-id>/, not <projectRoot>/.sidekick/.
+    this.stateBase = projectStateDir(projectRoot)
   }
 
   read<T>(
@@ -65,27 +70,27 @@ export class MockStateService implements MinimalStateService {
   }
 
   sessionStatePath(sessionId: string, filename: string): string {
-    return `${this.projectRoot}/.sidekick/sessions/${sessionId}/state/${filename}`
+    return `${this.stateBase}/sessions/${sessionId}/state/${filename}`
   }
 
   globalStatePath(filename: string): string {
-    return `${this.projectRoot}/.sidekick/state/${filename}`
+    return `${this.stateBase}/state/${filename}`
   }
 
   rootDir(): string {
-    return `${this.projectRoot}/.sidekick`
+    return this.stateBase
   }
 
   sessionsDir(): string {
-    return `${this.projectRoot}/.sidekick/sessions`
+    return `${this.stateBase}/sessions`
   }
 
   sessionRootDir(sessionId: string): string {
-    return `${this.projectRoot}/.sidekick/sessions/${sessionId}`
+    return `${this.stateBase}/sessions/${sessionId}`
   }
 
   logsDir(): string {
-    return `${this.projectRoot}/.sidekick/logs`
+    return `${this.stateBase}/logs`
   }
 
   // Test utilities

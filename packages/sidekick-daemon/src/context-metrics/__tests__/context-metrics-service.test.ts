@@ -9,27 +9,30 @@
  * Run with INTEGRATION_TESTS=1 outside sandbox for full coverage.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'node:fs/promises'
+import os from 'node:os'
 import * as path from 'node:path'
 import type { SidekickEvent } from '@sidekick/types'
 import { MockLogger, MockHandlerRegistry } from '@sidekick/testing-fixtures'
-import { StateService } from '@sidekick/core'
+import { StateService, projectStateDir } from '@sidekick/core'
 import { ContextMetricsService, createContextMetricsService } from '../context-metrics-service.js'
 import { DEFAULT_BASE_METRICS, DEFAULT_PROJECT_METRICS } from '../types.js'
 
 // Test helpers
 const TEST_BASE_DIR = '/tmp/claude/context-metrics-test'
 
-async function createTestDirs(): Promise<{ projectDir: string; userConfigDir: string }> {
+async function createTestDirs(): Promise<{ projectDir: string; userConfigDir: string; tmpHome: string }> {
   const testId = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const projectDir = path.join(TEST_BASE_DIR, testId, 'project')
   const userConfigDir = path.join(TEST_BASE_DIR, testId, 'user')
+  const tmpHome = path.join(TEST_BASE_DIR, testId, 'home')
 
   await fs.mkdir(projectDir, { recursive: true })
   await fs.mkdir(userConfigDir, { recursive: true })
+  await fs.mkdir(tmpHome, { recursive: true })
 
-  return { projectDir, userConfigDir }
+  return { projectDir, userConfigDir, tmpHome }
 }
 
 async function cleanupTestDirs(projectDir: string): Promise<void> {
@@ -52,6 +55,8 @@ describe('ContextMetricsService', () => {
     const dirs = await createTestDirs()
     projectDir = dirs.projectDir
     userConfigDir = dirs.userConfigDir
+    // Mock os.homedir() so project-scope StateService resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(dirs.tmpHome)
     logger = new MockLogger()
     // Create StateService instances for testing
     projectStateService = new StateService(projectDir)
@@ -59,6 +64,7 @@ describe('ContextMetricsService', () => {
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     await cleanupTestDirs(projectDir)
   })
 
@@ -301,7 +307,7 @@ describe('ContextMetricsService', () => {
       })
 
       // Write test project metrics
-      const stateDir = path.join(projectDir, '.sidekick', 'state')
+      const stateDir = path.join(projectStateDir(projectDir), 'state')
       await fs.mkdir(stateDir, { recursive: true })
       const testMetrics = {
         mcpToolsTokens: 1000,
@@ -349,7 +355,7 @@ describe('ContextMetricsService', () => {
       const sessionId = 'test-session-123'
 
       // Write test session metrics
-      const sessionStateDir = path.join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = path.join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       const testMetrics = {
         sessionId,
@@ -532,10 +538,10 @@ System prompt and System tools are here but the table is malformed
       )
 
       // Write project metrics
-      const projectStateDir = path.join(projectDir, '.sidekick', 'state')
-      await fs.mkdir(projectStateDir, { recursive: true })
+      const projectStateDirPath = path.join(projectStateDir(projectDir), 'state')
+      await fs.mkdir(projectStateDirPath, { recursive: true })
       await fs.writeFile(
-        path.join(projectStateDir, 'baseline-project-context-token-metrics.json'),
+        path.join(projectStateDirPath, 'baseline-project-context-token-metrics.json'),
         JSON.stringify({
           mcpToolsTokens: 1000,
           customAgentsTokens: 500,
@@ -601,10 +607,10 @@ System prompt and System tools are here but the table is malformed
         })
       )
 
-      const projectStateDir = path.join(projectDir, '.sidekick', 'state')
-      await fs.mkdir(projectStateDir, { recursive: true })
+      const projectStateDirPath = path.join(projectStateDir(projectDir), 'state')
+      await fs.mkdir(projectStateDirPath, { recursive: true })
       await fs.writeFile(
-        path.join(projectStateDir, 'baseline-project-context-token-metrics.json'),
+        path.join(projectStateDirPath, 'baseline-project-context-token-metrics.json'),
         JSON.stringify({
           mcpToolsTokens: 1000,
           customAgentsTokens: 500,
@@ -963,7 +969,7 @@ System prompt and System tools are here but the table is malformed
       })
 
       const sessionId = 'invalid-json-session'
-      const sessionStateDir = path.join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = path.join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       await fs.writeFile(path.join(sessionStateDir, 'context-metrics.json'), 'not valid json')
 
@@ -982,7 +988,7 @@ System prompt and System tools are here but the table is malformed
       })
 
       const sessionId = 'invalid-schema-session'
-      const sessionStateDir = path.join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+      const sessionStateDir = path.join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
       await fs.mkdir(sessionStateDir, { recursive: true })
       await fs.writeFile(path.join(sessionStateDir, 'context-metrics.json'), JSON.stringify({ foo: 'bar' }))
 
@@ -1003,7 +1009,7 @@ System prompt and System tools are here but the table is malformed
       })
 
       // Write invalid JSON
-      const stateDir = path.join(projectDir, '.sidekick', 'state')
+      const stateDir = path.join(projectStateDir(projectDir), 'state')
       await fs.mkdir(stateDir, { recursive: true })
       await fs.writeFile(path.join(stateDir, 'baseline-project-context-token-metrics.json'), 'not valid json')
 
@@ -1022,7 +1028,7 @@ System prompt and System tools are here but the table is malformed
       })
 
       // Write JSON that doesn't match schema
-      const stateDir = path.join(projectDir, '.sidekick', 'state')
+      const stateDir = path.join(projectStateDir(projectDir), 'state')
       await fs.mkdir(stateDir, { recursive: true })
       await fs.writeFile(
         path.join(stateDir, 'baseline-project-context-token-metrics.json'),
