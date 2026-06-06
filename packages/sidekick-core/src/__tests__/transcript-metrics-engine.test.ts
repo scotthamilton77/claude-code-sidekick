@@ -11,7 +11,6 @@ import {
   extractTokenUsage,
   processNestedToolUses,
   processNestedToolResults,
-  handleCompactBoundary,
   isToolResultOnlyMessage,
   isLocalCommandStdoutMessage,
   isExcludedBuiltinCommandInvocation,
@@ -445,30 +444,6 @@ describe('updateToolsPerTurn', () => {
     updateToolsPerTurn(metrics)
 
     expect(metrics.toolsPerTurn).toBe(0)
-  })
-})
-
-// ============================================================================
-// handleCompactBoundary
-// ============================================================================
-
-describe('handleCompactBoundary', () => {
-  it('sets indeterminate state and emits Compact event', async () => {
-    const metrics = createDefaultMetrics()
-    metrics.currentContextTokens = 50000
-    const { emitEvent, emitted } = createEmitSpy()
-
-    const entry: TranscriptEntry = {
-      type: 'system',
-      subtype: 'compact_boundary',
-    }
-
-    await handleCompactBoundary(entry, 10, metrics, emitEvent)
-
-    expect(metrics.currentContextTokens).toBeNull()
-    expect(metrics.isPostCompactIndeterminate).toBe(true)
-    expect(emitted).toHaveLength(1)
-    expect(emitted[0].eventType).toBe('Compact')
   })
 })
 

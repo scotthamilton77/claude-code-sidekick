@@ -241,28 +241,6 @@ export async function processNestedToolResults(
 }
 
 // ============================================================================
-// Compact Boundary Handling
-// ============================================================================
-
-/**
- * Handle compact_boundary entry detected in transcript.
- * Sets indeterminate state until next usage block arrives.
- */
-export async function handleCompactBoundary(
-  entry: TranscriptEntry,
-  lineNumber: number,
-  metrics: TranscriptMetrics,
-  emitEvent: TranscriptEventEmitter
-): Promise<void> {
-  // Set indeterminate state - context size unknown until next API response
-  metrics.currentContextTokens = null
-  metrics.isPostCompactIndeterminate = true
-
-  // Emit Compact event for handlers
-  await emitEvent('Compact', entry, lineNumber)
-}
-
-// ============================================================================
 // Message Classification
 // ============================================================================
 
