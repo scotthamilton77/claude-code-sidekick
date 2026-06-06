@@ -16,6 +16,7 @@ import {
   isPostToolUseEvent,
   isStopEvent,
   isPreCompactEvent,
+  isPostCompactEvent,
   isLoggingEvent,
   isCLILoggingEvent,
   isDaemonLoggingEvent,
@@ -107,6 +108,7 @@ describe('hook-specific type guards', () => {
     { guard: isPostToolUseEvent, hook: 'PostToolUse' },
     { guard: isStopEvent, hook: 'Stop' },
     { guard: isPreCompactEvent, hook: 'PreCompact' },
+    { guard: isPostCompactEvent, hook: 'PostCompact' },
   ] as const
 
   for (const { guard, hook } of guards) {

@@ -354,6 +354,8 @@ export function buildHookEvent(hookName: HookName, input: ParsedHookInput, corre
       return buildStopEvent(context, input)
     case 'PreCompact':
       return buildPreCompactEvent(context, input)
+    case 'PostCompact': // stub — replaced in Task 2
+      return { kind: 'hook', hook: 'PostCompact', context, payload: { compactionTrigger: 'auto' } }
     case 'SubagentStart': {
       const subagentContext: SubagentEventContext = {
         ...context,

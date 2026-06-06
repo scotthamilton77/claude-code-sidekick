@@ -213,6 +213,7 @@ const TRANSLATORS: Record<HookName, (internal: HookResponse) => ClaudeCodeHookRe
   PostToolUse: translatePostToolUse,
   Stop: translateStop,
   PreCompact: () => ({}),
+  PostCompact: () => ({}), // stub — replaced in Task 2
   SubagentStart: translateSubagentStart,
   // SubagentStop shares Stop's blocking semantics verbatim per Claude Code docs.
   SubagentStop: translateStop,

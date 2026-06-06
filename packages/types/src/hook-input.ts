@@ -108,6 +108,14 @@ export const PreCompactInputSchema = HookInputBaseSchema.extend({
 })
 
 /**
+ * PostCompact hook input.
+ */
+export const PostCompactInputSchema = HookInputBaseSchema.extend({
+  /** 'manual' (user ran /compact) or 'auto' (context window threshold) */
+  compaction_trigger: z.enum(['manual', 'auto']).optional(),
+})
+
+/**
  * Notification hook input.
  */
 export const NotificationInputSchema = HookInputBaseSchema.extend({
@@ -242,6 +250,7 @@ export const HookInputSchema = z.union([
   PostToolUseInputSchema,
   StopInputSchema,
   PreCompactInputSchema,
+  PostCompactInputSchema,
   SubagentStartInputSchema,
   SubagentStopInputSchema,
   NotificationInputSchema,
@@ -260,6 +269,7 @@ export type StopInput = z.infer<typeof StopInputSchema>
 export type SessionStartInput = z.infer<typeof SessionStartInputSchema>
 export type SessionEndInput = z.infer<typeof SessionEndInputSchema>
 export type PreCompactInput = z.infer<typeof PreCompactInputSchema>
+export type PostCompactInput = z.infer<typeof PostCompactInputSchema>
 export type NotificationInput = z.infer<typeof NotificationInputSchema>
 export type SubagentStartInput = z.infer<typeof SubagentStartInputSchema>
 export type SubagentStopInput = z.infer<typeof SubagentStopInputSchema>
