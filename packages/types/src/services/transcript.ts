@@ -255,6 +255,13 @@ export interface TranscriptService {
   // ---- Compaction Management ----
 
   /**
+   * Signal that context compaction occurred via the PostCompact hook.
+   * Sets isPostCompactIndeterminate = true and emits the Compact event,
+   * replacing transcript-based compact_boundary detection.
+   */
+  signalCompaction(): Promise<void>
+
+  /**
    * Capture pre-compaction state for timeline.
    * Called by PreCompact handler.
    */

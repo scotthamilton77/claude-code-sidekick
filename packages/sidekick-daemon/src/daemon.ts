@@ -718,6 +718,11 @@ export class Daemon {
       await this.handleUserPromptSubmitCleanup(event, { logger: requestLogger })
     }
 
+    // Handle PostCompact: signal compaction to transcript metrics
+    if (hook === 'PostCompact') {
+      await this.handlePostCompact(event, { logger: requestLogger })
+    }
+
     // Ensure log counters exist for this session (daemon may have restarted)
     if (sessionId && !this.logMetrics.hasSession(sessionId)) {
       await this.logMetrics.initSessionCounters(sessionId, false)
@@ -728,6 +733,30 @@ export class Daemon {
     const response = await this.handlerRegistry.invokeHook(hook, event, { logger: requestLogger })
 
     return response
+  }
+
+  /**
+   * Handle PostCompact: signal compaction to the session's TranscriptService.
+   * Replaces transcript-based compact_boundary detection with an explicit hook signal.
+   */
+  private async handlePostCompact(event: HookEvent, options?: { logger?: Logger }): Promise<Record<string, unknown>> {
+    const log = options?.logger ?? this.logger
+    const sessionId = event.context?.sessionId
+    if (!sessionId) {
+      log.warn('PostCompact event missing sessionId')
+      return {}
+    }
+
+    const factoryImpl = this.serviceFactory as unknown as { getTranscriptServices?(): Map<string, TranscriptService> }
+    const transcriptService = factoryImpl.getTranscriptServices?.()?.get(sessionId)
+    if (!transcriptService) {
+      log.warn('PostCompact: no transcript service for session', { sessionId })
+      return {}
+    }
+
+    await transcriptService.signalCompaction()
+    log.info('PostCompact: compaction signaled to transcript service', { sessionId })
+    return {}
   }
 
   /**
@@ -1139,6 +1168,7 @@ export class Daemon {
       getMetric: <K extends keyof TranscriptMetrics>(key: K) => defaultMetrics[key],
       onMetricsChange: () => () => {},
       onThreshold: () => () => {},
+      signalCompaction: async () => {},
       capturePreCompactState: async () => {},
       getCompactionHistory: () => [],
     }

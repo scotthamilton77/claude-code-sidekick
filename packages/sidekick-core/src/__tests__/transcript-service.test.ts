@@ -1507,6 +1507,67 @@ describe('TranscriptServiceImpl', () => {
   })
 
   // --------------------------------------------------------------------------
+  // signalCompaction Tests
+  // --------------------------------------------------------------------------
+
+  describe('signalCompaction', () => {
+    it('sets isPostCompactIndeterminate to true and clears currentContextTokens', async () => {
+      const initial = JSON.stringify({
+        type: 'assistant',
+        message: { role: 'assistant', content: 'Hi', usage: { input_tokens: 100, output_tokens: 50 } },
+      })
+      writeFileSync(transcriptPath, initial)
+
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+
+      let metrics = service.getMetrics()
+      expect(metrics.isPostCompactIndeterminate).toBe(false)
+      expect(metrics.currentContextTokens).toBe(100)
+
+      await service.signalCompaction()
+
+      metrics = service.getMetrics()
+      expect(metrics.isPostCompactIndeterminate).toBe(true)
+      expect(metrics.currentContextTokens).toBeNull()
+    })
+
+    it('emits Compact event', async () => {
+      writeFileSync(transcriptPath, '')
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+      handlers.emittedEvents.length = 0
+
+      await service.signalCompaction()
+
+      expect(handlers.emittedEvents).toContainEqual(
+        expect.objectContaining({ eventType: 'Compact' })
+      )
+    })
+
+    it('indeterminate state clears when usage block arrives after signalCompaction', async () => {
+      writeFileSync(transcriptPath, '')
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+
+      await service.signalCompaction()
+      expect(service.getMetrics().isPostCompactIndeterminate).toBe(true)
+
+      // Simulate a post-compact assistant message with usage
+      const withUsage = JSON.stringify({
+        type: 'assistant',
+        message: { role: 'assistant', content: 'Post-compact', usage: { input_tokens: 200, output_tokens: 60 } },
+      })
+      writeFileSync(transcriptPath, withUsage)
+      await getTestHelpers(service).processTranscriptFile()
+
+      const metrics = service.getMetrics()
+      expect(metrics.isPostCompactIndeterminate).toBe(false)
+      expect(metrics.currentContextTokens).toBe(200)
+    })
+  })
+
+  // --------------------------------------------------------------------------
   // Observable API Tests
   // --------------------------------------------------------------------------
 

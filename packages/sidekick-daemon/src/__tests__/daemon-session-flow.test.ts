@@ -26,7 +26,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
-import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent } from '@sidekick/types'
+import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent, PostCompactHookEvent, TranscriptService } from '@sidekick/types'
 
 let tmpDir: string
 
@@ -245,6 +245,70 @@ describe('Daemon session flow', () => {
 
       // Assert: shutdownSession called with the session ID
       expect(shutdownSpy).toHaveBeenCalledWith(sessionId)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // PostCompact: compaction signal
+  // -------------------------------------------------------------------------
+
+  describe('PostCompact', () => {
+    function makePostCompactEvent(sessionId: string, trigger: 'manual' | 'auto' = 'auto'): PostCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PostCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { compactionTrigger: trigger },
+      }
+    }
+
+    it('calls signalCompaction on the session transcript service', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'test-session-postcompact'
+
+      // Inject a mock transcript service into the serviceFactory's cache
+      const signalCompactionSpy = vi.fn().mockResolvedValue(undefined)
+      const mockTranscriptService: Partial<TranscriptService> = { signalCompaction: signalCompactionSpy }
+      const implFactory = sup.serviceFactory as unknown as { getTranscriptServices(): Map<string, TranscriptService> }
+      implFactory.getTranscriptServices().set(sessionId, mockTranscriptService as TranscriptService)
+
+      // Access handlePostCompact via type-cast (private method)
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      await daemonSup.handlePostCompact(makePostCompactEvent(sessionId, 'auto'))
+
+      expect(signalCompactionSpy).toHaveBeenCalledOnce()
+    })
+
+    it('returns empty response when no transcript service is found', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent('no-such-session'))
+      expect(result).toEqual({})
+    })
+
+    it('returns empty response when sessionId is missing', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      const eventWithNoSession = {
+        kind: 'hook' as const,
+        hook: 'PostCompact' as const,
+        context: { sessionId: '', timestamp: Date.now() },
+        payload: { compactionTrigger: 'auto' as const },
+      }
+
+      const result = await daemonSup.handlePostCompact(eventWithNoSession)
+      expect(result).toEqual({})
     })
   })
 })
