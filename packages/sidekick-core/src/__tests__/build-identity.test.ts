@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from 'fs'
 import os from 'os'
 import path from 'path'
-import { fingerprintDistDirs, discoverDistDirs } from '../build-identity.js'
+import { fingerprintDistDirs, discoverDistDirs, computeBuildIdentity } from '../build-identity.js'
 
 let tmp: string
 beforeEach(() => {
@@ -80,5 +80,15 @@ describe('discoverDistDirs', () => {
 
   it('returns an empty array when there is no packages directory', () => {
     expect(discoverDistDirs(path.join(tmp, 'does-not-exist'))).toEqual([])
+  })
+})
+
+describe('computeBuildIdentity', () => {
+  it('returns the injected version verbatim (prod path, no dev prefix)', () => {
+    expect(computeBuildIdentity('0.1.25', () => 'IGNORED')).toBe('0.1.25')
+  })
+
+  it('falls back to dev: + fingerprint when no version is injected', () => {
+    expect(computeBuildIdentity(undefined, () => 'abc123')).toBe('dev:abc123')
   })
 })

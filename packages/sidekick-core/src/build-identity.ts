@@ -11,6 +11,36 @@ declare const __SIDEKICK_VERSION__: string | undefined
 const DEV_PREFIX = 'dev:'
 const NO_DIST_SENTINEL = 'nodist'
 
+/**
+ * The identity both sides of the handshake compare. In a published bundle this
+ * is the real released version; in development it is a fingerprint of the
+ * on-disk build output, so a rebuild is detected even though the version string
+ * never changes.
+ *
+ * Parameters are injectable for testing; defaults read the injected constant and
+ * the real fingerprint.
+ */
+export function computeBuildIdentity(
+  injectedVersion: string | undefined = typeof __SIDEKICK_VERSION__ !== 'undefined'
+    ? __SIDEKICK_VERSION__
+    : undefined,
+  devFingerprint: () => string = computeDevFingerprint
+): string {
+  return injectedVersion !== undefined ? injectedVersion : DEV_PREFIX + devFingerprint()
+}
+
+/**
+ * Fingerprint the development build output. Anchors the repo root at the same
+ * `../../..`-from-dist location the existing handshake code uses, then walks
+ * every package's `dist` under `packages`. Only reached when unbundled
+ * (no injected version). NOTE: avoid writing the glob with a slash-star-slash
+ * sequence in this block comment — it would close the comment early.
+ */
+export function computeDevFingerprint(): string {
+  const repoRoot = path.resolve(__dirname, '../../..')
+  return fingerprintDistDirs(discoverDistDirs(repoRoot))
+}
+
 /** List existing `dist` directories under `<repoRoot>/packages`. Never throws. */
 export function discoverDistDirs(repoRoot: string): string[] {
   const packagesDir = path.join(repoRoot, 'packages')
