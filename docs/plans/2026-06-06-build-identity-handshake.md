@@ -345,7 +345,9 @@ export function computeBuildIdentity(
 /**
  * Fingerprint the development build output. Anchors the repo root at the same
  * `../../..`-from-dist location the existing handshake code uses, then walks
- * every `packages/*/dist`. Only reached when unbundled (no injected version).
+ * every package's `dist` under `packages`. Only reached when unbundled
+ * (no injected version). NOTE: avoid writing the glob with a slash-star-slash
+ * sequence in this block comment — it would close the comment early.
  */
 export function computeDevFingerprint(): string {
   const repoRoot = path.resolve(__dirname, '../../..')
