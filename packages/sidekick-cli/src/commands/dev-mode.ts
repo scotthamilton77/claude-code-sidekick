@@ -51,6 +51,7 @@ const HOOK_TYPES = [
   'PostToolUse',
   'Stop',
   'PreCompact',
+  'PostCompact',
 ] as const
 type HookType = (typeof HOOK_TYPES)[number]
 
@@ -63,6 +64,7 @@ const HOOK_SCRIPTS = [
   'post-tool-use',
   'stop',
   'pre-compact',
+  'post-compact',
   'statusline',
 ]
 
@@ -309,6 +311,7 @@ async function doEnable(projectDir: string, stdout: NodeJS.WritableStream): Prom
     { type: 'PostToolUse', script: 'post-tool-use', matcher: '*' },
     { type: 'Stop', script: 'stop' },
     { type: 'PreCompact', script: 'pre-compact' },
+    { type: 'PostCompact', script: 'post-compact' },
   ]
 
   for (const { type, script, matcher } of hookConfig) {
