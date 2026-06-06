@@ -103,6 +103,14 @@ export class ServiceFactoryImpl implements ServiceFactory {
    * The service is prepared but NOT started - call transcriptService.start() after
    * wiring up handler context to begin event emission.
    */
+  /**
+   * Get the cached TranscriptService for a session if it exists.
+   * Returns undefined if no service has been prepared for this session yet.
+   */
+  getTranscriptService(sessionId: string): TranscriptService | undefined {
+    return this.transcriptServices.get(sessionId)
+  }
+
   async prepareTranscriptService(sessionId: string, transcriptPath: string): Promise<TranscriptService> {
     this.touchSession(sessionId)
 

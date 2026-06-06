@@ -27,6 +27,12 @@ export interface ServiceFactory {
   getStagingService(sessionId: string): StagingService
 
   /**
+   * Get the cached TranscriptService for a session if it exists.
+   * Returns undefined if no service has been prepared for this session yet.
+   */
+  getTranscriptService(sessionId: string): TranscriptService | undefined
+
+  /**
    * Prepare a session-scoped TranscriptService without starting event emission.
    * Returns actual instance (created on demand, cached by sessionId).
    *
