@@ -50,6 +50,7 @@ import type {
   DaemonContext,
   RuntimePaths,
   ProfileProviderFactory as ProfileProviderFactoryInterface,
+  CleanupReason,
 } from '@sidekick/types'
 import type { LLMProvider } from '@sidekick/shared-providers'
 import { homedir } from 'os'
@@ -358,20 +359,16 @@ export class Daemon {
       const cleanupCfg = this.configService.core.daemon.cleanup
       const cleanupIntervalMs = cleanupCfg.intervalHours * 60 * 60 * 1000
       const registryState = await this.taskRegistry.getState()
-      if (shouldRunStartupCleanup(registryState.lastCleanupAt, cleanupIntervalMs, Date.now())) {
+      const lastCleanupAt = registryState.lastCleanupAt
+      if (shouldRunStartupCleanup(lastCleanupAt, cleanupIntervalMs, Date.now())) {
         await this.enqueueCleanup('startup')
-      } else {
+      } else if (lastCleanupAt !== undefined) {
+        // Only reachable when a prior cleanup ran, so lastCleanupAt is defined.
         this.logger.info('Cleanup skipped — ran recently', {
-          lastCleanupAt: registryState.lastCleanupAt,
+          lastCleanupAt,
           intervalMs: cleanupIntervalMs,
         })
-        logEvent(
-          this.logger,
-          LogEvents.cleanupSkippedRecent({
-            lastCleanupAt: registryState.lastCleanupAt as number,
-            intervalMs: cleanupIntervalMs,
-          })
-        )
+        logEvent(this.logger, LogEvents.cleanupSkippedRecent({ lastCleanupAt, intervalMs: cleanupIntervalMs }))
       }
 
       // 9–12. Start all periodic timers (idle, heartbeat, eviction, registry, cleanup)
@@ -1304,7 +1301,7 @@ export class Daemon {
   }
 
   /** Build the cleanup payload from config and enqueue a cleanup task. */
-  private enqueueCleanup(reason: 'startup' | 'timer'): Promise<void> {
+  private enqueueCleanup(reason: CleanupReason): Promise<void> {
     const cleanup = this.configService.core.daemon.cleanup
     const payload = {
       maxAgeMs: cleanup.sessionMaxAgeDays * 24 * 60 * 60 * 1000,

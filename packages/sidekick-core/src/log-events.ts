@@ -36,6 +36,7 @@ import type {
   IpcServerStartedEvent,
   ConfigWatcherStartedEvent,
   SessionEvictionStartedEvent,
+  CleanupReason,
   CleanupTimerStartedEvent,
   CleanupTaskEnqueuedEvent,
   CleanupSkippedRecentEvent,
@@ -306,7 +307,7 @@ export const LogEvents = {
   },
 
   /** Create a CleanupTaskEnqueued event (logged when a cleanup task is enqueued). */
-  cleanupTaskEnqueued(metadata: { reason: 'startup' | 'timer' }): CleanupTaskEnqueuedEvent {
+  cleanupTaskEnqueued(metadata: { reason: CleanupReason }): CleanupTaskEnqueuedEvent {
     return {
       type: 'cleanup:task-enqueued',
       time: Date.now(),

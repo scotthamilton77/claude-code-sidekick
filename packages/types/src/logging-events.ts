@@ -715,9 +715,12 @@ export interface CleanupTimerStartedPayload {
   intervalMs: number
 }
 
+/** Why a cleanup task was enqueued: at daemon startup or by the periodic timer. */
+export type CleanupReason = 'startup' | 'timer'
+
 /** Payload for `cleanup:task-enqueued` — a cleanup task was enqueued. */
 export interface CleanupTaskEnqueuedPayload {
-  reason: 'startup' | 'timer'
+  reason: CleanupReason
 }
 
 /** Payload for `cleanup:skipped-recent` — startup cleanup skipped (ran recently). */
