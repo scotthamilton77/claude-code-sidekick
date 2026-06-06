@@ -19,7 +19,7 @@ import {
 function createMockDeps(overrides?: Partial<TimerManagerDeps>): TimerManagerDeps {
   return {
     configService: {
-      core: { daemon: { idleTimeoutMs: 300_000 } },
+      core: { daemon: { idleTimeoutMs: 300_000, cleanup: { intervalHours: 4 } } },
     } as unknown as TimerManagerDeps['configService'],
     serviceFactory: {
       evictStaleSessions: vi.fn().mockResolvedValue(0),
@@ -40,6 +40,7 @@ function createMockDeps(overrides?: Partial<TimerManagerDeps>): TimerManagerDeps
     startTime: Date.now(),
     onIdle: vi.fn().mockResolvedValue(undefined),
     onHeartbeat: vi.fn().mockResolvedValue(undefined),
+    onCleanup: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   }
 }
@@ -156,6 +157,25 @@ describe('TimerManager', () => {
       expect(deps.serviceFactory.evictStaleSessions).toHaveBeenCalledTimes(2)
 
       tm.stopEvictionTimer()
+    })
+  })
+
+  // ── Cleanup timer ──────────────────────────────────────────────────────
+
+  describe('cleanup timer', () => {
+    it('startCleanupTimer fires onCleanup on the configured interval', async () => {
+      const deps = createMockDeps()
+      const tm = new TimerManager(deps)
+
+      tm.startCleanupTimer()
+      expect(deps.onCleanup).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+      expect(deps.onCleanup).toHaveBeenCalledTimes(1)
+
+      tm.stopCleanupTimer()
+      await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000)
+      expect(deps.onCleanup).toHaveBeenCalledTimes(1) // no further calls after stop
     })
   })
 
