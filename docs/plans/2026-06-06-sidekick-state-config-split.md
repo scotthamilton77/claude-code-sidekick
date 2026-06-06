@@ -380,6 +380,54 @@ git commit -m "refactor(cli,daemon): redirect direct sessions joins to project s
 
 ---
 
+### Task 4b: Redirect `daemon-health.ts` direct state join
+
+`daemon-health.ts` builds `join(projectDir, '.sidekick', 'state', 'daemon-health.json')` directly (a third bypass of `PathResolver`, not in the original dossier). `daemon-health.json` is runtime state and must move with `state/`; otherwise `.sidekick/` is not config-only and the file becomes un-ignored after Task 7's gitignore trim. Both reader (`readDaemonHealth`, used by `statusline-service.ts:434`) and writer (`updateDaemonHealth`) route through `healthFilePath`, so one change moves both.
+
+**Files:**
+- Modify: `packages/sidekick-core/src/daemon-health.ts:21-24`
+- Test: `packages/sidekick-core/src/__tests__/daemon-health.test.ts`
+
+- [ ] **Step 1: Update the failing test**
+
+In `daemon-health.test.ts`, change the expected health-file location from `<projectDir>/.sidekick/state/daemon-health.json` to the redirected path:
+
+```typescript
+import { projectStateDir } from '../sidekick-paths.js'
+// expected path:
+join(projectStateDir(projectDir), 'state', 'daemon-health.json')
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- daemon-health`
+Expected: FAIL — still resolves under `<projectDir>/.sidekick/state`.
+
+- [ ] **Step 3: Implement**
+
+In `daemon-health.ts` add `import { projectStateDir } from './sidekick-paths.js'` (match the file's existing import-extension style) and change only `healthFilePath`:
+
+```typescript
+/** Path to the daemon health state file (project runtime state, user-scoped). */
+function healthFilePath(projectDir: string): string {
+  return join(projectStateDir(projectDir), 'state', 'daemon-health.json')
+}
+```
+
+- [ ] **Step 4: Run to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- daemon-health statusline` (and the feature-statusline suite if it asserts health paths)
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-core/src/daemon-health.ts packages/sidekick-core/src/__tests__/daemon-health.test.ts
+git commit -m "refactor(core): move daemon-health.json to project state dir"
+```
+
+---
+
 ### Task 5: Decouple `RuntimePaths.projectConfigDir` from the state root
 
 `projectConfigDir` must stay config-scope (`<projectRoot>/.sidekick`). Add an explicit `projectStateDir` field for consumers that need state.
@@ -815,6 +863,10 @@ Run:
 grep -rn "'\.sidekick'\|\"\.sidekick\"\|\.sidekick/sessions\|\.sidekick/state\|\.sidekick/logs\|\.sidekick/sidekickd" packages --include="*.ts" | grep -v "/dist/" | grep -v "__tests__"
 ```
 Expected remaining hits are CONFIG-scope only: `setup-status-service.ts` user getter, `gitignore.ts` (`.sidekick/.gitignore`), `context.ts` `projectConfigDir`, `transport.ts` (now using helper — should not appear). Any **state** hit (sessions/state/logs/sidekickd) must be redirected via `projectStateDir`.
+
+- [ ] **Step 1b: Update `MockStateService` fake to match the real path scheme**
+
+`packages/testing-fixtures/src/mocks/MockStateService.ts` hardcodes `${projectRoot}/.sidekick/...` for `rootDir`/`sessionsDir`/`globalStatePath`/`sessionStatePath`/`sessionRootDir`/`logsDir`. After the redirect the real `StateService` returns `projectStateDir(projectRoot)/...` for project scope, so the fake is now unfaithful. Update the mock to derive its base from `projectStateDir(this.projectRoot)` (import from `@sidekick/core`), keeping the same sub-path structure (`sessions/`, `state/`, `logs/`). Run the suites that use the mock (`transcript-service`, `transcript-handler-integration`) and confirm still green.
 
 - [ ] **Step 2: Inspect dev-mode clean**
 
