@@ -743,8 +743,8 @@ export class Daemon {
 
     // Merge PostCompact snapshot into handler registry response
     if (postCompactResponse?.additionalContext) {
-      const registryContext = (response as HookResponse).additionalContext
-      ;(response as HookResponse).additionalContext = registryContext
+      const registryContext = response.additionalContext
+      response.additionalContext = registryContext
         ? `${registryContext}\n\n${postCompactResponse.additionalContext}`
         : postCompactResponse.additionalContext
     }
@@ -765,8 +765,7 @@ export class Daemon {
     }
 
     // UC1: signal compaction to transcript metrics (replaces compact_boundary detection)
-    const factoryImpl = this.serviceFactory as unknown as { getTranscriptServices?(): Map<string, TranscriptService> }
-    const transcriptService = factoryImpl.getTranscriptServices?.()?.get(sessionId)
+    const transcriptService = this.serviceFactory.getTranscriptService(sessionId)
     if (transcriptService) {
       await transcriptService.signalCompaction()
       log.info('PostCompact: compaction signaled to transcript service', { sessionId })
@@ -925,6 +924,9 @@ export class Daemon {
 
       // Clean up log counters for this session
       this.logMetrics.deleteSessionCounters(sessionId)
+
+      // Clean up compaction snapshot if PreCompact fired but PostCompact never did
+      this.compactionSnapshots.delete(sessionId)
 
       await this.serviceFactory.shutdownSession(sessionId)
 

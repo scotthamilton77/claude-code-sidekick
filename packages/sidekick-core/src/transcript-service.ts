@@ -449,7 +449,7 @@ export class TranscriptServiceImpl implements TranscriptService {
   async signalCompaction(): Promise<void> {
     this.metrics.currentContextTokens = null
     this.metrics.isPostCompactIndeterminate = true
-    await this.emitEvent('Compact', {} as TranscriptEntry, this.metrics.lastProcessedLine)
+    await this.emitEvent('Compact', {}, this.metrics.lastProcessedLine)
     this.notifyMetricsChange()
     this.schedulePersistence()
   }

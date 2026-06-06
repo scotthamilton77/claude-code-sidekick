@@ -26,7 +26,15 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
-import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent, PostCompactHookEvent, PreCompactHookEvent, TranscriptService, StagedReminder } from '@sidekick/types'
+import type {
+  ServiceFactory,
+  SessionStartHookEvent,
+  SessionEndHookEvent,
+  PostCompactHookEvent,
+  PreCompactHookEvent,
+  TranscriptService,
+  StagedReminder,
+} from '@sidekick/types'
 
 let tmpDir: string
 
@@ -337,7 +345,10 @@ describe('Daemon session flow', () => {
 
     type DaemonSup = {
       handlePreCompact(event: PreCompactHookEvent, options?: { logger?: unknown }): Promise<void>
-      handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<{ additionalContext?: string }>
+      handlePostCompact(
+        event: PostCompactHookEvent,
+        options?: { logger?: unknown }
+      ): Promise<{ additionalContext?: string }>
     }
 
     it('returns compaction snapshot as additionalContext when PreCompact ran first', async () => {

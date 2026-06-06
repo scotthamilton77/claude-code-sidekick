@@ -1461,9 +1461,7 @@ describe('TranscriptServiceImpl', () => {
 
     it('clears indeterminate state when usage block arrives after compaction', async () => {
       // Start with a basic transcript (compact_boundary entries no longer set the flag)
-      const initial = [
-        JSON.stringify({ type: 'user', message: { role: 'user', content: 'Pre-compact' } }),
-      ].join('\n')
+      const initial = [JSON.stringify({ type: 'user', message: { role: 'user', content: 'Pre-compact' } })].join('\n')
       writeFileSync(transcriptPath, initial)
 
       await service.prepare('test-session', transcriptPath)
@@ -1538,9 +1536,7 @@ describe('TranscriptServiceImpl', () => {
 
       await service.signalCompaction()
 
-      expect(handlers.emittedEvents).toContainEqual(
-        expect.objectContaining({ eventType: 'Compact' })
-      )
+      expect(handlers.emittedEvents).toContainEqual(expect.objectContaining({ eventType: 'Compact' }))
     })
 
     it('indeterminate state clears when usage block arrives after signalCompaction', async () => {
