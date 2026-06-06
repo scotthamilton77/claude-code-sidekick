@@ -131,7 +131,12 @@ const mockConfig: SidekickConfig = {
   core: {
     logging: { level: 'error', format: 'json', consoleEnabled: false, components: {} },
     paths: { state: '.sidekick' },
-    daemon: { idleTimeoutMs: 300000, shutdownTimeoutMs: 30000, projects: { retentionDays: 30 } },
+    daemon: {
+      idleTimeoutMs: 300000,
+      shutdownTimeoutMs: 30000,
+      projects: { retentionDays: 30 },
+      cleanup: { sessionMaxAgeDays: 7, logMaxAgeDays: 30, intervalHours: 4 },
+    },
     ipc: { connectTimeoutMs: 5000, requestTimeoutMs: 30000, maxRetries: 3, retryDelayMs: 100 },
     development: { enabled: false },
   },
