@@ -288,6 +288,7 @@ function buildPostCompactEvent(context: EventContext, input: ParsedHookInput): P
     context,
     payload: {
       compactionTrigger: trigger === 'manual' ? 'manual' : 'auto',
+      transcriptPath: input.transcriptPath,
     },
   } satisfies PostCompactHookEvent
 }

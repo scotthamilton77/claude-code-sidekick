@@ -335,7 +335,7 @@ describe('buildHookEvent', () => {
       const event = buildHookEvent('PostCompact', input, correlationId)
 
       expect(event.hook).toBe('PostCompact')
-      expect(event.payload).toEqual({ compactionTrigger: 'manual' })
+      expect(event.payload).toEqual({ compactionTrigger: 'manual', transcriptPath: '/path/to/transcript.jsonl' })
     })
 
     test('builds event with auto trigger when compaction_trigger is auto', () => {
@@ -346,7 +346,7 @@ describe('buildHookEvent', () => {
 
       const event = buildHookEvent('PostCompact', input, correlationId)
 
-      expect(event.payload).toEqual({ compactionTrigger: 'auto' })
+      expect(event.payload).toEqual({ compactionTrigger: 'auto', transcriptPath: '/path/to/transcript.jsonl' })
     })
 
     test('defaults compactionTrigger to auto when absent', () => {
@@ -357,7 +357,7 @@ describe('buildHookEvent', () => {
 
       const event = buildHookEvent('PostCompact', input, correlationId)
 
-      expect(event.payload).toEqual({ compactionTrigger: 'auto' })
+      expect(event.payload).toEqual({ compactionTrigger: 'auto', transcriptPath: '/path/to/transcript.jsonl' })
     })
   })
 

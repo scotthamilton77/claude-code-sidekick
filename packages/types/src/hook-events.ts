@@ -157,6 +157,8 @@ export interface PostCompactHookEvent {
   payload: {
     /** 'manual' (user ran /compact) or 'auto' (context window threshold) */
     compactionTrigger: 'manual' | 'auto'
+    /** Path to the session transcript file (hook-provided; must be used over reconstructed path) */
+    transcriptPath: string
   }
 }
 
