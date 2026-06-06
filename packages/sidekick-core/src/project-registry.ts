@@ -3,18 +3,20 @@ import fs from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { ProjectRegistryEntrySchema, type ProjectRegistryEntry } from '@sidekick/types'
+import { encodeProjectPath } from './claude-paths.js'
 
 /**
- * Encode an absolute project path to a directory name.
- * Mirrors Claude Code's ~/.claude/projects/ convention: replace '/' with '-'.
+ * Encode an absolute project path to a registry directory name.
+ *
+ * Alias for the canonical {@link encodeProjectPath} encoder so the registry dir
+ * and the per-project state dir (`projectStateDir`) always agree: both resolve
+ * to `~/.sidekick/projects/<encoded-path>`.
  *
  * Note: This encoding is lossy — paths containing literal dashes cannot be
  * decoded back. The canonical path is always read from registry.json, not
  * reconstructed from the directory name.
  */
-export function encodeProjectDir(absPath: string): string {
-  return absPath.replace(/\//g, '-')
-}
+export const encodeProjectDir = encodeProjectPath
 
 export interface PruneOptions {
   retentionDays: number
@@ -117,8 +119,11 @@ export class ProjectRegistryService {
         const raw = await fs.readFile(entryFile, 'utf-8')
         entry = ProjectRegistryEntrySchema.parse(JSON.parse(raw))
       } catch {
-        // Can't read entry — best-effort remove the directory
-        await fs.rm(entryDir, { recursive: true, force: true })
+        // Missing/corrupt registry.json — we cannot identify this as a stale
+        // registry entry. The dir is now shared with live runtime state
+        // (sessions/, state/, logs/, daemon files), which a CLI hook can create
+        // before the daemon writes registry.json. Skip it rather than risk
+        // deleting live state.
         continue
       }
 

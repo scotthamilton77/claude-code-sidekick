@@ -150,5 +150,33 @@ describe('ProjectRegistryService', () => {
 
       rmSync(realDir, { recursive: true })
     })
+
+    it('does not remove a dir holding state when registry.json is missing', async () => {
+      // Simulate a CLI hook that created state (sessions/) before the daemon
+      // wrote registry.json. prune() must not nuke live state it cannot
+      // identify as a stale registry entry.
+      const entryDir = join(registryRoot, '-Users-scott-state-only')
+      const sessionsDir = join(entryDir, 'sessions')
+      mkdirSync(sessionsDir, { recursive: true })
+      writeFileSync(join(sessionsDir, 'session-marker.txt'), 'live state')
+
+      const pruned = await service.prune({ retentionDays: 30 })
+
+      expect(pruned).toEqual([])
+      expect(existsSync(join(sessionsDir, 'session-marker.txt'))).toBe(true)
+    })
+
+    it('does not remove a dir holding state when registry.json is corrupt', async () => {
+      const entryDir = join(registryRoot, '-Users-scott-state-corrupt')
+      const sessionsDir = join(entryDir, 'sessions')
+      mkdirSync(sessionsDir, { recursive: true })
+      writeFileSync(join(sessionsDir, 'session-marker.txt'), 'live state')
+      writeFileSync(join(entryDir, 'registry.json'), 'not json')
+
+      const pruned = await service.prune({ retentionDays: 30 })
+
+      expect(pruned).toEqual([])
+      expect(existsSync(join(sessionsDir, 'session-marker.txt'))).toBe(true)
+    })
   })
 })
