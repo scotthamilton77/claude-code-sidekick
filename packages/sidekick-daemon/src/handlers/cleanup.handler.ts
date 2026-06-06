@@ -54,8 +54,12 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
     let cleaned = 0
     let skipped = 0
 
-    // Log file pruning phase — runs after the session phase regardless of whether
-    // the sessions directory existed; a missing logs directory is non-fatal.
+    // Log file pruning phase — runs after the session phase on both the normal
+    // and session-ENOENT completion paths (but NOT when the session loop is
+    // aborted mid-run); a missing logs directory is non-fatal. The active
+    // daemon log is protected by the age check: this task logs "Cleanup task
+    // started" to it immediately above, so its mtime is ~now and never crosses
+    // the retention threshold.
     const pruneLogs = async (): Promise<void> => {
       const logMaxAgeMs = p.logMaxAgeMs ?? DEFAULT_LOG_MAX_AGE_MS
       const logsDir = deps.stateService.logsDir()
@@ -159,8 +163,12 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
       ctx.logger.info('Cleanup task completed', { cleaned, skipped, dryRun })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        // Sessions directory doesn't exist yet - nothing to clean, but still prune logs
+        // Sessions directory doesn't exist yet — nothing to prune there, but logs
+        // still need pruning, and lastCleanupAt must be recorded so the daemon's
+        // startup skip-when-recent check works on projects that have logs but no
+        // sessions directory yet (otherwise startup cleanup re-runs every boot).
         ctx.logger.debug('Sessions directory does not exist, nothing to clean')
+        await deps.taskRegistry.updateLastCleanup()
         await pruneLogs()
         return
       }

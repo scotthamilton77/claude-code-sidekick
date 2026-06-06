@@ -33,6 +33,9 @@ describe('CleanupHandler', () => {
   })
 
   afterEach(async () => {
+    // Restore any fs spies so they don't leak into later tests. Without this a
+    // later `const original = fs.stat` captures a leaked spy and recurses forever.
+    vi.restoreAllMocks()
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
     } catch {
@@ -427,6 +430,92 @@ describe('CleanupHandler', () => {
       const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
       // no logs dir created
       await expect(handler({ logMaxAgeMs: 1000 }, createContext())).resolves.toBeUndefined()
+    })
+
+    it('does not delete the freshly-written active daemon log (realistic pino-roll names)', async () => {
+      // Mirrors the real .sidekick/logs/ layout: rotated files plus an active file
+      // whose mtime is ~now because the daemon (this very task) just logged to it.
+      await makeLog('sidekickd.1.log', 40 * 24 * 60 * 60 * 1000) // stale rotated
+      await makeLog('sidekickd.7.log', 0) // active, mtime ~now
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext())
+
+      const remaining = await fs.readdir(stateService.logsDir())
+      expect(remaining).not.toContain('sidekickd.1.log')
+      expect(remaining).toContain('sidekickd.7.log')
+    })
+
+    it('stops pruning logs when the signal is aborted mid-loop', async () => {
+      // Empty sessions dir so the session phase makes zero fs.stat calls; the
+      // first stat call therefore belongs to the log phase.
+      await fs.mkdir(sessionsDir, { recursive: true })
+      await makeLog('a.log', 40 * 24 * 60 * 60 * 1000)
+      await makeLog('b.log', 40 * 24 * 60 * 60 * 1000)
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      const abortController = new AbortController()
+      const originalStat = fs.stat
+      let statCalls = 0
+      vi.spyOn(fs, 'stat').mockImplementation(async (p) => {
+        statCalls++
+        if (statCalls === 1) abortController.abort() // abort after first log file
+        return originalStat(p)
+      })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext({ signal: abortController.signal }))
+
+      expect(logger.wasLogged('Log cleanup cancelled mid-execution')).toBe(true)
+      // The abort fires before the second file is processed, so at least one survives.
+      const remaining = await fs.readdir(stateService.logsDir())
+      expect(remaining.length).toBeGreaterThanOrEqual(1)
+    })
+
+    it('continues pruning other logs when stat fails for one file', async () => {
+      await fs.mkdir(sessionsDir, { recursive: true })
+      const keepDeleting = await makeLog('deletable.log', 40 * 24 * 60 * 60 * 1000)
+      const failing = await makeLog('failing.log', 40 * 24 * 60 * 60 * 1000)
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      const originalStat = fs.stat
+      vi.spyOn(fs, 'stat').mockImplementation(async (p) => {
+        if (p === failing) throw new Error('stat boom')
+        return originalStat(p)
+      })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext())
+
+      expect(logger.wasLogged('Failed to stat log file')).toBe(true)
+      const remaining = await fs.readdir(stateService.logsDir())
+      // The stat-failing file is left untouched; the healthy stale file is pruned.
+      expect(remaining).toContain('failing.log')
+      expect(remaining).not.toContain(path.basename(keepDeleting))
+    })
+
+    it('does not throw when the logs dir read fails with a non-ENOENT error', async () => {
+      await fs.mkdir(sessionsDir, { recursive: true })
+      // Make the logs "directory" a regular file so readdir fails with ENOTDIR
+      // (a non-ENOENT error) — exercises the log phase's catch-and-warn branch
+      // without mocking fs.
+      const logsDir = stateService.logsDir()
+      await fs.mkdir(path.dirname(logsDir), { recursive: true })
+      await fs.writeFile(logsDir, 'not a directory')
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      await expect(handler({ logMaxAgeMs: 1000 }, createContext())).resolves.toBeUndefined()
+      expect(logger.wasLogged('Log cleanup phase failed')).toBe(true)
+    })
+
+    it('records lastCleanupAt even when the sessions dir is absent but logs were pruned', async () => {
+      await makeLog('old.log', 40 * 24 * 60 * 60 * 1000) // creates logs dir; no sessions dir
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      const before = (await taskRegistry.getState()).lastCleanupAt ?? 0
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext())
+      const after = await taskRegistry.getState()
+
+      expect(after.lastCleanupAt).toBeDefined()
+      expect(after.lastCleanupAt!).toBeGreaterThan(before)
     })
   })
 
