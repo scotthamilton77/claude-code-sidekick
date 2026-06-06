@@ -1291,6 +1291,49 @@ describe('Structured Logging', () => {
       expect(event.payload.intervalMs).toBe(300000)
     })
 
+    describe('cleanup log events', () => {
+      it('cleanupTimerStarted carries intervalMs', async () => {
+        const { LogEvents } = await import('../structured-logging')
+
+        const e = LogEvents.cleanupTimerStarted({ intervalMs: 14400000 })
+        expect(e.type).toBe('cleanup:timer-started')
+        expect(e.source).toBe('daemon')
+        expect(e.time).toBeGreaterThan(0)
+        expect(e.context.sessionId).toBe('')
+        expect(e.payload.intervalMs).toBe(14400000)
+      })
+
+      it('cleanupTaskEnqueued carries reason', async () => {
+        const { LogEvents } = await import('../structured-logging')
+
+        const e = LogEvents.cleanupTaskEnqueued({ reason: 'startup' })
+        expect(e.type).toBe('cleanup:task-enqueued')
+        expect(e.source).toBe('daemon')
+        expect(e.payload.reason).toBe('startup')
+      })
+
+      it('cleanupSkippedRecent carries timing', async () => {
+        const { LogEvents } = await import('../structured-logging')
+
+        const e = LogEvents.cleanupSkippedRecent({ lastCleanupAt: 1000, intervalMs: 14400000 })
+        expect(e.type).toBe('cleanup:skipped-recent')
+        expect(e.source).toBe('daemon')
+        expect(e.payload.lastCleanupAt).toBe(1000)
+        expect(e.payload.intervalMs).toBe(14400000)
+      })
+
+      it('cleanupLogCompleted carries counts', async () => {
+        const { LogEvents } = await import('../structured-logging')
+
+        const e = LogEvents.cleanupLogCompleted({ cleaned: 3, skipped: 5, dryRun: false })
+        expect(e.type).toBe('cleanup:log-completed')
+        expect(e.source).toBe('daemon')
+        expect(e.payload.cleaned).toBe(3)
+        expect(e.payload.skipped).toBe(5)
+        expect(e.payload.dryRun).toBe(false)
+      })
+    })
+
     it('should create StatuslineRendered events with display mode and metrics', async () => {
       const { LogEvents } = await import('../structured-logging')
 
