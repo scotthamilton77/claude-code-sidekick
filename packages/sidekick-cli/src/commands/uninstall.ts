@@ -19,6 +19,7 @@ import {
   SetupStatusService,
   USER_STATUS_FILENAME,
   PROJECT_STATUS_FILENAME,
+  projectStateDir,
 } from '@sidekick/core'
 import type { KillResult } from '@sidekick/core'
 import { promptConfirm } from '../utils/prompt.js'
@@ -66,7 +67,7 @@ export async function handleUninstallCommand(
   const actions: UninstallAction[] = []
 
   // Detect what's installed
-  const projectDetected = scope !== 'user' && (await detectProjectScope(projectDir))
+  const projectDetected = scope !== 'user' && (await detectProjectScope(projectDir, userHome))
   const userDetected = scope !== 'project' && (await detectUserScope(userHome))
 
   if (!projectDetected && !userDetected) {
@@ -77,7 +78,7 @@ export async function handleUninstallCommand(
   // Detect dev-mode status for project scope
   let devModeActive = false
   if (projectDetected) {
-    const setupService = new SetupStatusService(projectDir)
+    const setupService = new SetupStatusService(projectDir, { homeDir: userHome })
     devModeActive = await setupService.getDevMode()
     if (devModeActive) {
       logger.info('Dev-mode active — skipping dev-mode-managed artifacts')
@@ -151,23 +152,20 @@ export async function handleUninstallCommand(
 
   // Step 4: Remove config files
   if (projectDetected) {
+    // setup-status.json is per-machine runtime state — it lives in the user-scoped
+    // project state dir (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
+    const projectStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
     if (devModeActive) {
       actions.push({
         scope: 'project',
         artifact: PROJECT_STATUS_FILENAME,
-        path: path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME),
+        path: projectStatusPath,
         action: 'skipped',
       })
     } else {
-      await removeFile(
-        path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        'project',
-        PROJECT_STATUS_FILENAME,
-        actions,
-        {
-          dryRun,
-        }
-      )
+      await removeFile(projectStatusPath, 'project', PROJECT_STATUS_FILENAME, actions, {
+        dryRun,
+      })
     }
   }
   if (userDetected) {
@@ -266,9 +264,10 @@ export async function handleUninstallCommand(
 
 // --- Detection ---
 
-async function detectProjectScope(projectDir: string): Promise<boolean> {
+async function detectProjectScope(projectDir: string, userHome: string): Promise<boolean> {
   try {
-    await fs.access(path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME))
+    // setup-status.json now lives in the user-scoped project state dir.
+    await fs.access(path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME))
     return true
   } catch {
     // Also check for sidekick entries in settings.local.json or settings.json
@@ -366,11 +365,11 @@ async function collectDetectionSummary(
       summary.project.push({ label: 'Daemon', details: 'pid file found' })
     }
 
-    // Config
+    // Config — setup-status.json lives in the user-scoped project state dir.
     if (!devModeActive) {
-      const configFiles = await detectExistingItems(projectDir, [PROJECT_STATUS_FILENAME])
-      if (configFiles.length > 0) {
-        summary.project.push({ label: 'Config', details: configFiles.join(', ') })
+      const setupStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
+      if (await fileExists(setupStatusPath)) {
+        summary.project.push({ label: 'Config', details: PROJECT_STATUS_FILENAME })
       }
     }
 

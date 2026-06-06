@@ -28,6 +28,7 @@ import {
   killZombieDaemons,
   PROJECT_STATUS_FILENAME,
   ProjectRegistryService,
+  projectStateDir,
 } from '@sidekick/core'
 import { fileExists } from '../utils/fs.js'
 import { promptConfirm } from '../utils/prompt.js'
@@ -649,8 +650,9 @@ async function doCleanAll(
 
   await removeDirectory(path.join(sidekickDir, 'state'), 'state', stdout)
 
-  // Remove setup-status.json (created by dev-mode enable)
-  const setupStatusPath = path.join(sidekickDir, PROJECT_STATUS_FILENAME)
+  // Remove setup-status.json (created by dev-mode enable). It lives in the
+  // user-scoped project state dir (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
+  const setupStatusPath = path.join(projectStateDir(projectDir), PROJECT_STATUS_FILENAME)
   if (await fileExists(setupStatusPath)) {
     await unlink(setupStatusPath)
     log(stdout, 'info', `Removed ${setupStatusPath}`)

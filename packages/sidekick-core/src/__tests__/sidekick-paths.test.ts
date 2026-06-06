@@ -18,4 +18,12 @@ describe('sidekick-paths', () => {
   it('projectStateDir reuses encodeProjectPath (slash -> dash)', () => {
     expect(projectStateDir('/a/b')).toBe(join(homedir(), '.sidekick', 'projects', '-a-b'))
   })
+
+  it('userSidekickRoot accepts an explicit home', () => {
+    expect(userSidekickRoot('/tmp/home')).toBe('/tmp/home/.sidekick')
+  })
+
+  it('projectStateDir accepts an explicit home', () => {
+    expect(projectStateDir('/a/b', '/tmp/home')).toBe(join('/tmp/home', '.sidekick', 'projects', '-a-b'))
+  })
 })

@@ -17,8 +17,18 @@ import path from 'node:path'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
+import os from 'node:os'
 import { handleDevModeCommand } from '../dev-mode'
-import { DaemonClient, PROJECT_STATUS_FILENAME } from '@sidekick/core'
+import { DaemonClient, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
+
+// Project setup-status now lives in the user-scoped state dir (~/.sidekick/projects/<id>),
+// so the tests mock os.homedir() to a per-test temp home. This keeps the redirected path
+// under the temp tree (no real ~/.sidekick pollution) and lets fixtures resolve it via
+// projectStateDir(projectDir), which reads the mocked homedir.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  return { ...actual, default: { ...actual, homedir: vi.fn(actual.homedir) }, homedir: vi.fn(actual.homedir) }
+})
 
 // CollectingWritable to capture stdout output
 class CollectingWritable extends Writable {
@@ -51,12 +61,21 @@ describe('handleDevModeCommand', () => {
   let stdout: CollectingWritable
   let logger: Logger
   let tempDir: string
+  let homeDir: string
+
+  // Resolve the project setup-status file in its redirected, user-scoped location.
+  const setupStatusPathFor = (projectDir: string): string =>
+    path.join(projectStateDir(projectDir), PROJECT_STATUS_FILENAME)
 
   beforeEach(async () => {
     stdout = new CollectingWritable()
     logger = createFakeLogger()
     // Use /tmp/claude for sandbox compatibility
     tempDir = `/tmp/claude/dev-mode-test-${Date.now()}`
+    // Isolated temp home so the redirected project state dir stays under /tmp/claude.
+    homeDir = `/tmp/claude/dev-mode-home-${Date.now()}`
+    vi.mocked(os.homedir).mockReturnValue(homeDir)
+    await mkdir(homeDir, { recursive: true })
     await mkdir(tempDir, { recursive: true })
     // Create minimal project structure
     await mkdir(path.join(tempDir, '.claude'), { recursive: true })
@@ -108,6 +127,8 @@ describe('handleDevModeCommand', () => {
 
   afterEach(async () => {
     await rm(tempDir, { recursive: true, force: true })
+    await rm(homeDir, { recursive: true, force: true })
+    vi.mocked(os.homedir).mockReset()
   })
 
   describe('unknown subcommand', () => {
@@ -189,7 +210,7 @@ describe('handleDevModeCommand', () => {
       expect(result.exitCode).toBe(0)
 
       // Check that devMode was set in .sidekick/setup-status.json
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
       const content = await readFile(setupStatusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.devMode).toBe(true)
@@ -224,7 +245,7 @@ describe('handleDevModeCommand', () => {
 
       expect(result.exitCode).toBe(0)
 
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
       const content = await readFile(setupStatusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.devMode).toBe(true)
@@ -286,7 +307,8 @@ describe('handleDevModeCommand', () => {
 
     test('updates existing setup-status.json to local statusline and installed gitignore', async () => {
       // Create an existing setup-status.json with different values
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
+      await mkdir(path.dirname(setupStatusPath), { recursive: true })
       await writeFile(
         setupStatusPath,
         JSON.stringify({
@@ -384,7 +406,7 @@ describe('handleDevModeCommand', () => {
       expect(result.exitCode).toBe(0)
 
       // Check that devMode was set to false in .sidekick/setup-status.json
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
       const content = await readFile(setupStatusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.devMode).toBe(false)
@@ -416,7 +438,7 @@ describe('handleDevModeCommand', () => {
       stdout.data = ''
 
       // Simulate plugin being detected by setting pluginDetected flag
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
       const status = JSON.parse(await readFile(setupStatusPath, 'utf-8'))
       status.pluginDetected = true
       await writeFile(setupStatusPath, JSON.stringify(status, null, 2))
@@ -585,7 +607,7 @@ describe('handleDevModeCommand', () => {
       stdout.data = ''
 
       // Verify setup-status.json exists
-      const setupStatusPath = path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const setupStatusPath = setupStatusPathFor(tempDir)
       await access(setupStatusPath, constants.F_OK) // throws if not exists
 
       // Run clean-all

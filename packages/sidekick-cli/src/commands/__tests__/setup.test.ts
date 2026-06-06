@@ -19,7 +19,7 @@ import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest'
 import { handleSetupCommand } from '../setup'
 import { detectInstalledScope } from '../setup/plugin-installer.js'
 import type { Logger } from '@sidekick/types'
-import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME } from '@sidekick/core'
+import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
 
 // Mock plugin scope detection so tests don't call real CLI
 vi.mock('../setup/plugin-installer.js', async (importOriginal) => {
@@ -118,6 +118,10 @@ describe('handleSetupCommand', () => {
   let logger: Logger
   let savedOpenRouterKey: string | undefined
   let savedOpenAIKey: string | undefined
+
+  // Project setup-status now lives in the user-scoped state dir (~/.sidekick/projects/<id>).
+  // handleSetupCommand threads the injected homeDir, so resolve it the same way.
+  const projectStatusFile = (): string => path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
 
   beforeEach(async () => {
     // Isolate from real environment API keys
@@ -438,9 +442,8 @@ describe('handleSetupCommand', () => {
 
     test('preserves devMode flag in project setup-status.json during force mode', async () => {
       // Pre-populate project setup-status.json with devMode: true
-      const projectSidekickDir = path.join(projectDir, '.sidekick')
-      await mkdir(projectSidekickDir, { recursive: true })
-      const statusPath = path.join(projectSidekickDir, PROJECT_STATUS_FILENAME)
+      const statusPath = projectStatusFile()
+      await mkdir(path.dirname(statusPath), { recursive: true })
       const existingStatus = {
         version: 1,
         lastUpdatedAt: new Date().toISOString(),
@@ -514,7 +517,7 @@ describe('handleSetupCommand', () => {
 
       expect(result.exitCode).toBe(0)
       // setup-status.json should exist
-      const statusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const statusPath = projectStatusFile()
       const content = await readFile(statusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.version).toBe(1)
@@ -523,10 +526,10 @@ describe('handleSetupCommand', () => {
 
     test('preserves devMode when writing setup-status.json in scripted mode', async () => {
       // Pre-populate with a valid project status including devMode: true
-      const sidekickDir = path.join(projectDir, '.sidekick')
-      await mkdir(sidekickDir, { recursive: true })
+      const statusPath = projectStatusFile()
+      await mkdir(path.dirname(statusPath), { recursive: true })
       await writeFile(
-        path.join(sidekickDir, PROJECT_STATUS_FILENAME),
+        statusPath,
         JSON.stringify({
           version: 1,
           lastUpdatedAt: new Date().toISOString(),
@@ -545,7 +548,7 @@ describe('handleSetupCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      const content = await readFile(path.join(sidekickDir, PROJECT_STATUS_FILENAME), 'utf-8')
+      const content = await readFile(statusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.devMode).toBe(true)
       expect(status.statusline).toBe('user')
@@ -565,7 +568,7 @@ describe('handleSetupCommand', () => {
       // Disabling personas should NOT write API key status to user setup-status.
       // API keys are independent of persona choice — they power all LLM features.
       // The project status should not mark the key as not-required either.
-      const projectStatusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const projectStatusPath = projectStatusFile()
       const content = await readFile(projectStatusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.apiKeys.OPENROUTER_API_KEY.status).not.toBe('not-required')
@@ -573,10 +576,10 @@ describe('handleSetupCommand', () => {
 
     test('preserves existing API key status when personas disabled', async () => {
       // Pre-populate with healthy API key status (from previous setup)
-      const sidekickDir = path.join(projectDir, '.sidekick')
-      await mkdir(sidekickDir, { recursive: true })
+      const statusPath = projectStatusFile()
+      await mkdir(path.dirname(statusPath), { recursive: true })
       await writeFile(
-        path.join(sidekickDir, PROJECT_STATUS_FILENAME),
+        statusPath,
         JSON.stringify({
           version: 1,
           lastUpdatedAt: new Date().toISOString(),
@@ -602,7 +605,7 @@ describe('handleSetupCommand', () => {
       expect(result.exitCode).toBe(0)
 
       // Existing healthy API key status should be preserved, not downgraded
-      const content = await readFile(path.join(sidekickDir, PROJECT_STATUS_FILENAME), 'utf-8')
+      const content = await readFile(statusPath, 'utf-8')
       const status = JSON.parse(content)
       expect(status.apiKeys.OPENROUTER_API_KEY.status).toBe('healthy')
     })
@@ -610,10 +613,10 @@ describe('handleSetupCommand', () => {
 
   describe('scripted mode - dev-mode scope guard', () => {
     async function enableDevMode(): Promise<void> {
-      const sidekickDir = path.join(projectDir, '.sidekick')
-      await mkdir(sidekickDir, { recursive: true })
+      const statusPath = projectStatusFile()
+      await mkdir(path.dirname(statusPath), { recursive: true })
       await writeFile(
-        path.join(sidekickDir, PROJECT_STATUS_FILENAME),
+        statusPath,
         JSON.stringify({
           version: 1,
           lastUpdatedAt: new Date().toISOString(),
@@ -731,9 +734,8 @@ describe('handleSetupCommand', () => {
       await writeFile(userStatusPath, JSON.stringify(userStatus, null, 2))
 
       // Create project-level status (healthy, references user key)
-      const projectSidekickDir = path.join(projectDir, '.sidekick')
-      await mkdir(projectSidekickDir, { recursive: true })
-      const projectStatusPath = path.join(projectSidekickDir, PROJECT_STATUS_FILENAME)
+      const projectStatusPath = projectStatusFile()
+      await mkdir(path.dirname(projectStatusPath), { recursive: true })
       const projectStatus = {
         version: 1,
         lastUpdatedAt: new Date().toISOString(),

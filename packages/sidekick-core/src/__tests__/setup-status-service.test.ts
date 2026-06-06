@@ -37,6 +37,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { SetupStatusService, USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME } from '../setup-status-service.js'
+import { projectStateDir } from '../sidekick-paths.js'
 import type { UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 
@@ -113,7 +114,7 @@ describe('SetupStatusService', () => {
   }
 
   const writeProjectStatus = async (status: ProjectSetupStatus): Promise<void> => {
-    const projectStatusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+    const projectStatusPath = path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
     await fs.mkdir(path.dirname(projectStatusPath), { recursive: true })
     await fs.writeFile(projectStatusPath, JSON.stringify(status, null, 2))
   }
@@ -197,9 +198,17 @@ describe('SetupStatusService', () => {
       const status = createProjectStatus()
       await service.writeProjectStatus(status)
 
-      const projectPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const projectPath = path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
       const content = await fs.readFile(projectPath, 'utf-8')
       expect(JSON.parse(content).version).toBe(1)
+    })
+
+    it('resolves the project status path to the project state dir (threading homeDir)', () => {
+      // Inject the temp home so user + project paths share the same home —
+      // the state dir is keyed off the injected homeDir, not the real os.homedir().
+      expect(service['projectStatusPath']).toBe(
+        path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
+      )
     })
   })
 
@@ -218,7 +227,7 @@ describe('SetupStatusService', () => {
     })
 
     it('returns null when project status file contains corrupt JSON', async () => {
-      const projectStatusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const projectStatusPath = path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
       await fs.mkdir(path.dirname(projectStatusPath), { recursive: true })
       await fs.writeFile(projectStatusPath, '{invalid json}')
 
@@ -227,7 +236,7 @@ describe('SetupStatusService', () => {
     })
 
     it('returns null when project status file contains invalid schema', async () => {
-      const projectStatusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const projectStatusPath = path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
       await fs.mkdir(path.dirname(projectStatusPath), { recursive: true })
       await fs.writeFile(projectStatusPath, JSON.stringify({ version: 2 }))
 
@@ -655,7 +664,7 @@ describe('SetupStatusService', () => {
       const status = createProjectStatus()
       await service.writeProjectStatus(status)
 
-      const projectStatusPath = path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+      const projectStatusPath = path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
       const stat = await fs.stat(projectStatusPath)
       expect(stat.mode & 0o777).toBe(0o600)
     })
