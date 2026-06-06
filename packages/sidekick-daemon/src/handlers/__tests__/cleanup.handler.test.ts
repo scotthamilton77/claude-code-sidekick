@@ -468,6 +468,10 @@ describe('CleanupHandler', () => {
       expect(logger.wasLogged('Log cleanup cancelled mid-execution')).toBe(true)
       // A cancelled phase must NOT claim completion (PR #190 review).
       expect(logger.wasLogged('Log cleanup completed')).toBe(false)
+      // ...and a cancellation during log pruning must not record lastCleanupAt or
+      // claim task completion (PR #190 review, round 3).
+      expect(logger.wasLogged('Cleanup task completed')).toBe(false)
+      expect((await taskRegistry.getState()).lastCleanupAt).toBeUndefined()
       // The abort fires before the second file is processed, so at least one survives.
       const remaining = await fs.readdir(stateService.logsDir())
       expect(remaining.length).toBeGreaterThanOrEqual(1)

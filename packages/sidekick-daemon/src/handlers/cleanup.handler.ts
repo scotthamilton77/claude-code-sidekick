@@ -151,17 +151,21 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
         }
       }
 
-      // Only update lastCleanup if cleanup completed fully (not cancelled mid-execution)
+      // Cancellation during the session loop: stop without recording completion.
       if (ctx.signal.aborted) {
         ctx.logger.info('Cleanup task cancelled mid-execution, not updating lastCleanup')
         return
       }
 
-      // Update last cleanup timestamp
-      await deps.taskRegistry.updateLastCleanup()
-
+      // Prune logs BEFORE recording completion, so a cancellation during log
+      // pruning records neither lastCleanupAt nor a "completed" claim.
       await pruneLogs()
+      if (ctx.signal.aborted) {
+        ctx.logger.info('Cleanup task cancelled mid-execution, not updating lastCleanup')
+        return
+      }
 
+      await deps.taskRegistry.updateLastCleanup()
       ctx.logger.info('Cleanup task completed', { cleaned, skipped, dryRun })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -170,8 +174,12 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
         // startup skip-when-recent check works on projects that have logs but no
         // sessions directory yet (otherwise startup cleanup re-runs every boot).
         ctx.logger.debug('Sessions directory does not exist, nothing to clean')
-        await deps.taskRegistry.updateLastCleanup()
         await pruneLogs()
+        if (ctx.signal.aborted) {
+          ctx.logger.info('Cleanup task cancelled mid-execution, not updating lastCleanup')
+          return
+        }
+        await deps.taskRegistry.updateLastCleanup()
         return
       }
       ctx.logger.error('Cleanup task failed', {
