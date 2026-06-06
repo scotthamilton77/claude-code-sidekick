@@ -79,7 +79,7 @@ used for `~/.claude/projects/`, e.g.
 | `core.yaml`, `llm.yaml`, `transcript.yaml`, `features.yaml` | stays (committed) | Shareable project config — the entire motivation |
 | `.env`, `.env.local`, `*.local.yaml` | stays (gitignored) | Per-machine secrets / overrides, still *project* config |
 | `assets/` | stays (committed) | Project-persistent assets in the cascade |
-| `assets.local/` | stays (gitignored) | Project-local assets, highest cascade priority |
+| `assets.local/` | stays (local, untracked by convention) | Project-local assets, highest cascade priority; not in the managed gitignore section (unchanged) |
 | `sessions/`, `state/`, `logs/` | moves | Pure runtime; regenerates |
 | `sidekickd.pid`, `sidekickd.token`, `sidekickd.lock` | moves | Daemon runtime |
 | `setup-status.json` | moves | Per-machine setup *progress*, not shareable config |
@@ -148,8 +148,11 @@ directory; the dual-scope contract is preserved unchanged.
      uncertain, do **not** delete.
    - Detect leftover runtime entries in `<project>/.sidekick/` (`sessions/`,
      `state/`, `logs/`, `sidekickd.*`, `setup-status.json`) and remove them.
-   - Trim the managed `.gitignore` section to only the files that remain and must
-     stay untracked: `.env`, `.env.local`, `*.local.yaml`, `assets.local/`.
+   - Trim the managed `.gitignore` section to only the entries that remain and must
+     stay untracked: `.env`, `.env.local`, `*.local.yaml`. (The managed section's
+     pre-split entries `logs/`, `sessions/`, `state/`, `setup-status.json`,
+     `sidekick*.pid`, `sidekick*.token` all move out and are dropped.
+     `assets.local/` is not part of the managed section today and is out of scope.)
    - Report what was removed/trimmed; with `--fix`, apply (still subject to the gate).
 
 After cleanup, `<project>/.sidekick/` contains only committable config plus a small

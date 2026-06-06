@@ -1,0 +1,895 @@
+# Sidekick State/Config Split Implementation Plan
+
+> **For agentic workers:** Implement this plan task-by-task using the `test-driven-development` skill (red-green-refactor per task). For subagent dispatch, invoke one fresh subagent per task. Steps use checkbox (`- [ ]`) syntax for tracking. This is a fresh worktree — run `pnpm install && pnpm build` once before Task 1, or ~14 test files fail.
+
+**Goal:** Move per-project runtime state from `<projectRoot>/.sidekick/` to `~/.sidekick/projects/<encoded-id>/`, leaving `<projectRoot>/.sidekick/` as committable config only.
+
+**Architecture:** Introduce one path helper (`projectStateDir`) and redirect state at a single chokepoint — `PathResolver`'s constructor — so all 9 project-scope `StateService` sites follow automatically. Repoint the 3 direct state-path producers that bypass `PathResolver` (`transport.ts` pid/token/lock, `runtime.ts` sessions, `daemon.ts` session logs) and `setup-status-service.ts`. Decouple the daemon's `RuntimePaths.projectConfigDir` (which must stay config-scope) from `stateService.rootDir()` (now state-scope). Trim the gitignore managed section and add a `sidekick doctor` legacy-state cleanup gated on no live legacy daemon.
+
+**Tech Stack:** TypeScript (ESM, `.js` import specifiers), pnpm workspaces, vitest 4.x. Path helpers in `@sidekick/core`.
+
+---
+
+## Spec
+
+See `docs/superpowers/specs/2026-06-06-sidekick-state-config-split-design.md`.
+
+## File Structure
+
+**Create:**
+- `packages/sidekick-core/src/sidekick-paths.ts` — `userSidekickRoot()`, `projectStateDir(projectRoot)`. Single source of truth for the user-scoped state root.
+- `packages/sidekick-core/src/__tests__/sidekick-paths.test.ts` — unit tests for the helper.
+- `packages/sidekick-cli/src/commands/setup/legacy-state-cleanup.ts` — detect leftover legacy state, live-daemon safety gate, removal, gitignore trim.
+- `packages/sidekick-cli/src/commands/setup/__tests__/legacy-state-cleanup.test.ts` — tests for the cleanup + gate.
+
+**Modify:**
+- `packages/sidekick-core/src/state/path-resolver.ts` — redirect project-scope base to `projectStateDir`.
+- `packages/sidekick-core/src/ipc/transport.ts` — `getTokenPath`/`getPidPath`/`getLockPath` → `projectStateDir`.
+- `packages/sidekick-core/src/setup-status-service.ts` — `projectStatusPath` → `projectStateDir`.
+- `packages/sidekick-core/src/gitignore.ts` — trim `GITIGNORE_ENTRIES` to config-only.
+- `packages/sidekick-core/src/index.ts` — export `sidekick-paths`.
+- `packages/types/src/paths.ts` — add `projectStateDir?` to `RuntimePaths`.
+- `packages/sidekick-cli/src/context.ts` — populate `projectStateDir`.
+- `packages/sidekick-cli/src/runtime.ts` — redirect the direct `sessions` join; no-project → user scope.
+- `packages/sidekick-daemon/src/daemon.ts` — redirect `sessionLogWriter` sessions join; decouple `projectConfigDir` in the 5 `RuntimePaths` builds.
+- `packages/sidekick-cli/src/commands/setup/doctor.ts` — register `legacy-state-cleanup` check (detect + fix).
+- Docs: `docs/design/CONFIG-SYSTEM.md`, `docs/design/DAEMON.md` — document the split.
+- Affected tests across the packages above.
+
+## Conventions for every task
+
+- Run package tests scoped: `pnpm --filter <pkg> test -- <file>`.
+- IPC-touching tests (`transport`, `daemon-client`, anything opening sockets) require `dangerouslyDisableSandbox: true`.
+- Commit messages: `feat(scope): …` / `refactor(scope): …` / `test(scope): …`, plus the `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>` trailer.
+
+---
+
+### Task 1: `projectStateDir` path helper
+
+**Files:**
+- Create: `packages/sidekick-core/src/sidekick-paths.ts`
+- Create: `packages/sidekick-core/src/__tests__/sidekick-paths.test.ts`
+- Modify: `packages/sidekick-core/src/index.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+```typescript
+// packages/sidekick-core/src/__tests__/sidekick-paths.test.ts
+import { describe, it, expect } from 'vitest'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { userSidekickRoot, projectStateDir } from '../sidekick-paths.js'
+
+describe('sidekick-paths', () => {
+  it('userSidekickRoot returns ~/.sidekick', () => {
+    expect(userSidekickRoot()).toBe(join(homedir(), '.sidekick'))
+  })
+
+  it('projectStateDir encodes the project path under ~/.sidekick/projects', () => {
+    const projectRoot = '/Users/scott/src/projects/claude-code-sidekick'
+    expect(projectStateDir(projectRoot)).toBe(
+      join(homedir(), '.sidekick', 'projects', '-Users-scott-src-projects-claude-code-sidekick')
+    )
+  })
+
+  it('projectStateDir reuses encodeProjectPath (slash → dash)', () => {
+    expect(projectStateDir('/a/b')).toBe(join(homedir(), '.sidekick', 'projects', '-a-b'))
+  })
+})
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- sidekick-paths`
+Expected: FAIL — `Cannot find module '../sidekick-paths.js'`.
+
+- [ ] **Step 3: Write minimal implementation**
+
+```typescript
+// packages/sidekick-core/src/sidekick-paths.ts
+/**
+ * Sidekick user-scoped path helpers.
+ *
+ * Project *config* lives in <projectRoot>/.sidekick/ (committable).
+ * Project *runtime state* lives under the user home, keyed by encoded project path.
+ */
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { encodeProjectPath } from './claude-paths.js'
+
+/** User-scoped Sidekick root: ~/.sidekick */
+export function userSidekickRoot(): string {
+  return join(homedir(), '.sidekick')
+}
+
+/**
+ * Per-project runtime-state root: ~/.sidekick/projects/<encoded-project-path>
+ * Reuses the same path encoder Claude Code uses for ~/.claude/projects/.
+ */
+export function projectStateDir(projectRoot: string): string {
+  return join(userSidekickRoot(), 'projects', encodeProjectPath(projectRoot))
+}
+```
+
+- [ ] **Step 4: Export from the package index**
+
+In `packages/sidekick-core/src/index.ts`, add (next to the other path/util exports):
+
+```typescript
+export * from './sidekick-paths.js'
+```
+
+- [ ] **Step 5: Run test to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- sidekick-paths`
+Expected: PASS (3 tests).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add packages/sidekick-core/src/sidekick-paths.ts packages/sidekick-core/src/__tests__/sidekick-paths.test.ts packages/sidekick-core/src/index.ts
+git commit -m "feat(core): add projectStateDir/userSidekickRoot path helpers"
+```
+
+---
+
+### Task 2: Redirect `PathResolver` project-scope base (the chokepoint)
+
+This is the tracer bullet: it redirects all 9 project-scope `StateService` sites at once. User scope (`stateDir: ''`) is untouched.
+
+**Files:**
+- Modify: `packages/sidekick-core/src/state/path-resolver.ts:18-20`
+- Test: `packages/sidekick-core/src/__tests__/sidekick-paths.test.ts` (extend) or a new `path-resolver.test.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+Append to `packages/sidekick-core/src/__tests__/sidekick-paths.test.ts`:
+
+```typescript
+import { PathResolver } from '../state/path-resolver.js'
+
+describe('PathResolver state redirect', () => {
+  const projectRoot = '/Users/scott/proj'
+  const stateRoot = projectStateDir(projectRoot)
+
+  it('project scope (default stateDir) redirects to ~/.sidekick/projects/<id>', () => {
+    const r = new PathResolver(projectRoot)
+    expect(r.rootDir()).toBe(stateRoot)
+    expect(r.sessionsDir()).toBe(join(stateRoot, 'sessions'))
+    expect(r.globalStateDir()).toBe(join(stateRoot, 'state'))
+    expect(r.logsDir()).toBe(join(stateRoot, 'logs'))
+  })
+
+  it("user scope (stateDir '') keeps the absolute base unchanged", () => {
+    const userRoot = userSidekickRoot()
+    const r = new PathResolver(userRoot, '')
+    expect(r.rootDir()).toBe(userRoot)
+    expect(r.sessionsDir()).toBe(join(userRoot, 'sessions'))
+  })
+})
+```
+
+> Note: `PathResolver` is not exported from the package index (internal). Import it by relative path as shown.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- sidekick-paths`
+Expected: FAIL — `rootDir()` returns `/Users/scott/proj/.sidekick`, not the redirected root.
+
+- [ ] **Step 3: Implement the redirect**
+
+In `packages/sidekick-core/src/state/path-resolver.ts`, add the import and change the constructor:
+
+```typescript
+import { join } from 'node:path'
+import { projectStateDir } from '../sidekick-paths.js'
+```
+
+```typescript
+  constructor(projectRoot: string, stateDir = '.sidekick') {
+    // stateDir '' is the user-scope sentinel: projectRoot is already an absolute
+    // state root (e.g. ~/.sidekick), so use it as-is. Otherwise (project scope)
+    // runtime state lives under the user home, keyed by encoded project path.
+    this.stateBase = stateDir === '' ? projectRoot : projectStateDir(projectRoot)
+  }
+```
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- sidekick-paths`
+Expected: PASS.
+
+- [ ] **Step 5: Fix fallout in existing core tests**
+
+Find tests that hardcoded the old location:
+
+Run: `grep -rn "\.sidekick/sessions\|\.sidekick/state\|\.sidekick/logs\|'\.sidekick'" packages/sidekick-core/src/__tests__ packages/sidekick-core/src/state`
+For each assertion that expected `<projectRoot>/.sidekick/...` for **project-scope** state, update it to `projectStateDir(projectRoot)/...`. Leave **user-scope** (`stateDir: ''`) assertions alone.
+
+Run: `pnpm --filter @sidekick/core test -- state-service path-resolver`
+Expected: PASS after updates.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add packages/sidekick-core/src/state/path-resolver.ts packages/sidekick-core/src/__tests__/sidekick-paths.test.ts packages/sidekick-core/src/**/__tests__
+git commit -m "refactor(core): redirect project-scope state to ~/.sidekick/projects/<id>"
+```
+
+---
+
+### Task 3: Redirect daemon pid/token/lock in `transport.ts`
+
+The Unix socket (`getSocketPath`) and the user registry (`getUserPidPath`, `getUserDaemonsDir`) do **not** change.
+
+**Files:**
+- Modify: `packages/sidekick-core/src/ipc/transport.ts:72-86`
+- Test: `packages/sidekick-core/src/ipc/__tests__/transport.test.ts` (create if absent)
+
+- [ ] **Step 1: Write the failing test** (`dangerouslyDisableSandbox: true` to run)
+
+```typescript
+// packages/sidekick-core/src/ipc/__tests__/transport.test.ts
+import { describe, it, expect } from 'vitest'
+import { join } from 'node:path'
+import os from 'node:os'
+import { getTokenPath, getPidPath, getLockPath, getSocketPath } from '../transport.js'
+import { projectStateDir } from '../../sidekick-paths.js'
+
+describe('transport paths after state split', () => {
+  const projectDir = '/Users/scott/proj'
+  const stateRoot = projectStateDir(projectDir)
+
+  it('token/pid/lock live in the project state dir', () => {
+    expect(getTokenPath(projectDir)).toBe(join(stateRoot, 'sidekickd.token'))
+    expect(getPidPath(projectDir)).toBe(join(stateRoot, 'sidekickd.pid'))
+    expect(getLockPath(projectDir)).toBe(join(stateRoot, 'sidekickd.lock'))
+  })
+
+  it('socket path is unchanged (still hashed, under tmp/xdg, never .sidekick)', () => {
+    const sock = getSocketPath(projectDir)
+    expect(sock).not.toContain('.sidekick')
+    if (os.platform() !== 'win32') expect(sock.startsWith(os.tmpdir()) || sock.includes('sidekick-')).toBe(true)
+  })
+})
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- transport` (sandbox disabled)
+Expected: FAIL — token/pid/lock still resolve under `<projectDir>/.sidekick`.
+
+- [ ] **Step 3: Implement**
+
+In `packages/sidekick-core/src/ipc/transport.ts`, add the import and repoint the three functions:
+
+```typescript
+import { projectStateDir } from '../sidekick-paths.js'
+```
+
+```typescript
+export function getTokenPath(projectDir: string): string {
+  return path.join(projectStateDir(projectDir), 'sidekickd.token')
+}
+
+export function getPidPath(projectDir: string): string {
+  return path.join(projectStateDir(projectDir), 'sidekickd.pid')
+}
+
+export function getLockPath(projectDir: string): string {
+  return path.join(projectStateDir(projectDir), 'sidekickd.lock')
+}
+```
+
+Also update the stale doc-comment above `getTokenPath` (drop the `.sidekick/sidekick*.token` gitignore reference; the token now lives under the user-scoped state dir and is never in the project tree).
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- transport daemon-client` (sandbox disabled)
+Expected: PASS. Fix any daemon-client test that hardcoded the old pid/token location.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-core/src/ipc/transport.ts packages/sidekick-core/src/ipc/__tests__/transport.test.ts
+git commit -m "refactor(core): move daemon pid/token/lock to project state dir"
+```
+
+---
+
+### Task 4: Redirect the two direct-join bypass sites
+
+`runtime.ts` and `daemon.ts` build `sessions` paths without `PathResolver`. Redirect both, and make the CLI no-project case user-scoped.
+
+**Files:**
+- Modify: `packages/sidekick-cli/src/runtime.ts:210-212,234-237`
+- Modify: `packages/sidekick-daemon/src/daemon.ts:187-194`
+
+- [ ] **Step 1: Write the failing test (daemon session-log path)**
+
+Add to `packages/sidekick-daemon/src/__tests__/daemon-session-flow.test.ts` (or a focused new test) an assertion that the session log writer targets the redirected sessions dir. If the writer's `sessionsDir` is not observable, assert via `stateService.sessionsDir()` equality instead:
+
+```typescript
+import { projectStateDir } from '@sidekick/core'
+// ...
+it('daemon session logs use the redirected state dir', () => {
+  expect(daemon['sessionLogWriter']['sessionsDir'] ?? daemon['stateService'].sessionsDir())
+    .toBe(`${projectStateDir(projectDir)}/sessions`)
+})
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/daemon test -- daemon-session-flow` (sandbox disabled)
+Expected: FAIL — points at `<projectDir>/.sidekick/sessions`.
+
+- [ ] **Step 3: Implement — daemon.ts:187-194**
+
+```typescript
+import { projectStateDir } from '@sidekick/core'
+```
+
+```typescript
+    // Initialize per-session log writer for session-scoped log files
+    const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
+    this.sessionLogWriter = new SessionLogWriter({
+      sessionsDir,
+      maxHandles: 10,
+      idleTimeoutMs: 30 * 60 * 1000,
+    })
+```
+
+- [ ] **Step 4: Implement — runtime.ts:210-212 and 234-237**
+
+```typescript
+import { projectStateDir, userSidekickRoot } from '@sidekick/core'
+```
+
+Sessions direct join (210-212):
+
+```typescript
+  const sessionsDir = projectRoot
+    ? join(projectStateDir(projectRoot), 'sessions')
+    : join(userSidekickRoot(), 'sessions')
+```
+
+No-project StateService (234-237) — use user scope so no-project state lands at `~/.sidekick`, matching spec §4:
+
+```typescript
+  // Create StateService for CLI state operations.
+  // With a project: state is redirected to ~/.sidekick/projects/<id> via PathResolver.
+  // Without a project: user scope (base ~/.sidekick, stateDir '').
+  const stateService = projectRoot
+    ? new StateService(projectRoot, { logger })
+    : new StateService(userSidekickRoot(), { stateDir: '', logger })
+```
+
+(Removes the `~/.claude` fallback base; the `homedir`/`join` imports remain used by other code — verify with the typecheck in Step 6.)
+
+- [ ] **Step 5: Run tests**
+
+Run: `pnpm --filter @sidekick/daemon test -- daemon-session-flow` and `pnpm --filter @sidekick/cli test -- runtime` (sandbox disabled)
+Expected: PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add packages/sidekick-cli/src/runtime.ts packages/sidekick-daemon/src/daemon.ts packages/sidekick-daemon/src/__tests__/daemon-session-flow.test.ts
+git commit -m "refactor(cli,daemon): redirect direct sessions joins to project state dir"
+```
+
+---
+
+### Task 5: Decouple `RuntimePaths.projectConfigDir` from the state root
+
+`projectConfigDir` must stay config-scope (`<projectRoot>/.sidekick`). Add an explicit `projectStateDir` field for consumers that need state.
+
+**Files:**
+- Modify: `packages/types/src/paths.ts:12-19`
+- Modify: `packages/sidekick-cli/src/context.ts:41-45`
+- Modify: `packages/sidekick-daemon/src/daemon.ts` (RuntimePaths builds at :829, :1133, :1216, :1348, :1513)
+
+- [ ] **Step 1: Extend the type**
+
+`packages/types/src/paths.ts`:
+
+```typescript
+export interface RuntimePaths {
+  /** Project root directory (if in project context) */
+  projectDir?: string
+  /** User config directory (~/.sidekick) */
+  userConfigDir: string
+  /** Project config directory (<projectRoot>/.sidekick) — committable config */
+  projectConfigDir?: string
+  /** Project runtime-state directory (~/.sidekick/projects/<id>) */
+  projectStateDir?: string
+}
+```
+
+- [ ] **Step 2: Verify no consumer relied on `projectConfigDir` meaning the state dir**
+
+Run: `grep -rn "\.projectConfigDir\|paths\.projectConfigDir" packages --include="*.ts" | grep -v "/dist/"`
+For each read site, confirm it wants config (yaml/assets), not state. If any wants state, switch it to `paths.projectStateDir`. Record findings in the commit body.
+
+- [ ] **Step 3: Update CLI context.ts:41-45**
+
+```typescript
+  const paths: RuntimePaths = {
+    projectDir: projectRoot,
+    userConfigDir: join(homedir(), '.sidekick'),
+    projectConfigDir: join(projectRoot, '.sidekick'),
+    projectStateDir: projectStateDir(projectRoot),
+  }
+```
+
+Add `import { projectStateDir } from '@sidekick/core'` (the `join`/`homedir` imports already exist).
+
+- [ ] **Step 4: Update the 5 daemon RuntimePaths builds**
+
+At each site (:829, :1133, :1216, :1348, :1513), change `projectConfigDir` from `this.stateService.rootDir()` to the config literal, and add `projectStateDir`:
+
+```typescript
+    const paths: RuntimePaths = {
+      // ...existing projectDir/userConfigDir lines...
+      userConfigDir: this.userStateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
+    }
+```
+
+> `this.projectDir` is the daemon's stored project root. Confirm the field name with `grep -n "this.projectDir\|private.*projectDir" packages/sidekick-daemon/src/daemon.ts` and use the actual identifier.
+
+- [ ] **Step 5: Run tests + typecheck**
+
+Run: `pnpm --filter @sidekick/types build && pnpm --filter @sidekick/daemon test && pnpm --filter @sidekick/cli test` (sandbox disabled for daemon)
+Expected: PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add packages/types/src/paths.ts packages/sidekick-cli/src/context.ts packages/sidekick-daemon/src/daemon.ts
+git commit -m "refactor: decouple RuntimePaths.projectConfigDir from state root; add projectStateDir"
+```
+
+---
+
+### Task 6: Move project `setup-status.json` to the state dir
+
+**Files:**
+- Modify: `packages/sidekick-core/src/setup-status-service.ts:81-89`
+- Test: `packages/sidekick-core/src/__tests__/setup-status-service.test.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+```typescript
+import { projectStateDir } from '../sidekick-paths.js'
+// ...
+it('project status file lives in the project state dir, not .sidekick', () => {
+  const svc = new SetupStatusService('/Users/scott/proj', { homeDir: os.homedir() })
+  // projectStatusPath is private; assert via a public read/write target or expose a getter for the test.
+  expect(svc['projectStatusPath']).toBe(join(projectStateDir('/Users/scott/proj'), 'setup-status.json'))
+})
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- setup-status-service`
+Expected: FAIL — still `<projectDir>/.sidekick/setup-status.json`.
+
+- [ ] **Step 3: Implement**
+
+In `setup-status-service.ts` add `import { projectStateDir } from './sidekick-paths.js'` and change only the project getter (the user getter stays):
+
+```typescript
+  private get projectStatusPath(): string {
+    return path.join(projectStateDir(this.projectDir), PROJECT_STATUS_FILENAME)
+  }
+```
+
+- [ ] **Step 4: Run to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- setup-status-service`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-core/src/setup-status-service.ts packages/sidekick-core/src/__tests__/setup-status-service.test.ts
+git commit -m "refactor(core): move project setup-status.json to project state dir"
+```
+
+---
+
+### Task 7: Trim the gitignore managed section
+
+After the move, `logs/`, `sessions/`, `state/`, `setup-status.json`, `sidekick*.pid`, `sidekick*.token` no longer exist under `<projectRoot>/.sidekick/`. Keep only secrets/overrides.
+
+**Files:**
+- Modify: `packages/sidekick-core/src/gitignore.ts:20-31`
+- Test: gitignore test file (find with `grep -rln "GITIGNORE_ENTRIES\|installGitignoreSection" packages/sidekick-core/src/__tests__`)
+
+- [ ] **Step 1: Update the failing test**
+
+Change the expected entries assertion to the trimmed set:
+
+```typescript
+expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml'])
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/core test -- gitignore`
+Expected: FAIL — list still contains the moved-out entries.
+
+- [ ] **Step 3: Implement**
+
+```typescript
+// Entries written to .sidekick/.gitignore (relative paths — apply within .sidekick/)
+// Runtime state (logs/, sessions/, state/, setup-status.json, pid/token) now lives
+// under ~/.sidekick/projects/<id>/, so only secrets/local overrides remain ignored.
+export const GITIGNORE_ENTRIES = [
+  '.env',
+  '.env.local',
+  '*.local.yaml',
+]
+```
+
+- [ ] **Step 4: Run to verify it passes**
+
+Run: `pnpm --filter @sidekick/core test -- gitignore`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-core/src/gitignore.ts packages/sidekick-core/src/__tests__
+git commit -m "refactor(core): trim .sidekick gitignore to config-only after state move"
+```
+
+---
+
+### Task 8: Doctor legacy-state cleanup module (with live-daemon safety gate)
+
+Pure logic module, fully unit-testable. Wired into `doctor.ts` in Task 9.
+
+**Files:**
+- Create: `packages/sidekick-cli/src/commands/setup/legacy-state-cleanup.ts`
+- Create: `packages/sidekick-cli/src/commands/setup/__tests__/legacy-state-cleanup.test.ts`
+
+- [ ] **Step 1: Write failing tests**
+
+```typescript
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { detectLegacyState, cleanLegacyState, isLegacyDaemonAlive } from '../legacy-state-cleanup.js'
+
+async function seedLegacy(root: string) {
+  const sk = join(root, '.sidekick')
+  await mkdir(join(sk, 'sessions'), { recursive: true })
+  await mkdir(join(sk, 'state'), { recursive: true })
+  await mkdir(join(sk, 'logs'), { recursive: true })
+  await writeFile(join(sk, 'core.yaml'), 'logging: {}\n') // config — must NOT be removed
+  await writeFile(join(sk, 'setup-status.json'), '{}')
+  return sk
+}
+
+describe('legacy-state-cleanup', () => {
+  let root: string
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'sk-legacy-')) })
+  afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+
+  it('detects leftover legacy state entries (not config)', async () => {
+    await seedLegacy(root)
+    const found = await detectLegacyState(root)
+    expect(found.sort()).toEqual(['logs', 'sessions', 'setup-status.json', 'state'].sort())
+  })
+
+  it('cleanLegacyState removes state, preserves config (gate passes: no pid)', async () => {
+    const sk = await seedLegacy(root)
+    const res = await cleanLegacyState(root)
+    expect(res.refused).toBe(false)
+    const left = await readdir(sk)
+    expect(left).toContain('core.yaml')
+    expect(left).not.toContain('sessions')
+    expect(left).not.toContain('setup-status.json')
+  })
+
+  it('REFUSES removal when a legacy daemon is alive', async () => {
+    const sk = await seedLegacy(root)
+    await writeFile(join(sk, 'sidekickd.pid'), String(process.pid)) // this process IS alive
+    const res = await cleanLegacyState(root)
+    expect(res.refused).toBe(true)
+    expect(res.reason).toMatch(/daemon/i)
+    expect(await readdir(sk)).toContain('sessions') // nothing deleted
+  })
+
+  it('proceeds when legacy pid is stale (dead process)', async () => {
+    const sk = await seedLegacy(root)
+    await writeFile(join(sk, 'sidekickd.pid'), '999999') // not a live pid
+    const res = await cleanLegacyState(root)
+    expect(res.refused).toBe(false)
+    expect(await readdir(sk)).not.toContain('sessions')
+  })
+
+  it('is idempotent — second run finds nothing and removes nothing', async () => {
+    await seedLegacy(root)
+    await cleanLegacyState(root)
+    const res2 = await cleanLegacyState(root)
+    expect(res2.removed).toEqual([])
+    expect(res2.refused).toBe(false)
+  })
+})
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/cli test -- legacy-state-cleanup`
+Expected: FAIL — module missing.
+
+- [ ] **Step 3: Implement**
+
+```typescript
+// packages/sidekick-cli/src/commands/setup/legacy-state-cleanup.ts
+/**
+ * Detect and remove pre-split runtime state left under <projectRoot>/.sidekick/.
+ * Runtime state now lives in ~/.sidekick/projects/<id>/; only config remains here.
+ *
+ * Safety gate: never delete while a pre-upgrade daemon may still be using the
+ * legacy pid/lock/token under <projectRoot>/.sidekick/.
+ */
+import { join } from 'node:path'
+import { readFile, rm, stat } from 'node:fs/promises'
+
+/** State entries that the split moves out of <projectRoot>/.sidekick/. */
+const LEGACY_STATE_ENTRIES = [
+  'sessions',
+  'state',
+  'logs',
+  'setup-status.json',
+  'sidekickd.pid',
+  'sidekickd.token',
+  'sidekickd.lock',
+] as const
+
+async function exists(p: string): Promise<boolean> {
+  try { await stat(p); return true } catch { return false }
+}
+
+/** Check whether the LEGACY (<projectRoot>/.sidekick) daemon pid is a live process. */
+export async function isLegacyDaemonAlive(projectDir: string): Promise<boolean> {
+  const legacyPid = join(projectDir, '.sidekick', 'sidekickd.pid')
+  try {
+    const pid = parseInt(await readFile(legacyPid, 'utf-8'), 10)
+    if (!Number.isInteger(pid) || pid <= 0) return false
+    process.kill(pid, 0) // throws if the process does not exist
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Return the legacy state entries present under <projectRoot>/.sidekick/. */
+export async function detectLegacyState(projectDir: string): Promise<string[]> {
+  const sk = join(projectDir, '.sidekick')
+  const present: string[] = []
+  for (const entry of LEGACY_STATE_ENTRIES) {
+    if (await exists(join(sk, entry))) present.push(entry)
+  }
+  return present
+}
+
+export interface CleanLegacyStateResult {
+  removed: string[]
+  refused: boolean
+  reason?: string
+}
+
+/**
+ * Remove legacy state entries. Refuses (removes nothing) if a legacy daemon is alive.
+ * Idempotent: returns removed: [] when nothing is present.
+ */
+export async function cleanLegacyState(projectDir: string): Promise<CleanLegacyStateResult> {
+  const present = await detectLegacyState(projectDir)
+  if (present.length === 0) return { removed: [], refused: false }
+
+  if (await isLegacyDaemonAlive(projectDir)) {
+    return {
+      removed: [],
+      refused: true,
+      reason:
+        'A pre-upgrade Sidekick daemon is still running against the old paths. ' +
+        "Stop it first ('sidekick daemon stop' or 'sidekick daemon kill'), then re-run.",
+    }
+  }
+
+  const sk = join(projectDir, '.sidekick')
+  const removed: string[] = []
+  for (const entry of present) {
+    await rm(join(sk, entry), { recursive: true, force: true })
+    removed.push(entry)
+  }
+  return { removed, refused: false }
+}
+```
+
+- [ ] **Step 4: Run to verify it passes**
+
+Run: `pnpm --filter @sidekick/cli test -- legacy-state-cleanup`
+Expected: PASS (6 tests).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-cli/src/commands/setup/legacy-state-cleanup.ts packages/sidekick-cli/src/commands/setup/__tests__/legacy-state-cleanup.test.ts
+git commit -m "feat(cli): legacy .sidekick state cleanup with live-daemon safety gate"
+```
+
+---
+
+### Task 9: Wire cleanup into `sidekick doctor`
+
+Mirror the existing check pattern (dossier §7): add the name, a `shouldRun` report block, and a `shouldFix` block; thread one result var through `runDoctorFixes`.
+
+**Files:**
+- Modify: `packages/sidekick-cli/src/commands/setup/doctor.ts` (`DOCTOR_CHECK_NAMES` :49, `runDoctor` report, fixes dispatch :560/:578, `runDoctorFixes` :188 + context object)
+- Test: `packages/sidekick-cli/src/commands/setup/__tests__/doctor.test.ts` (find the real test path with `grep -rln "runDoctor" packages/sidekick-cli/src`)
+
+- [ ] **Step 1: Write failing test**
+
+Add a doctor test that seeds legacy state in a temp project, runs `runDoctor(projectDir, logger, stdout, { only: 'legacy-state', fix: true })`, and asserts the state dirs are gone but `core.yaml` remains, and that with a live pid it reports refusal.
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `pnpm --filter @sidekick/cli test -- doctor` → FAIL (`legacy-state` not a valid `--only` value / no cleanup performed).
+
+- [ ] **Step 3: Implement**
+
+Add `'legacy-state'` to `DOCTOR_CHECK_NAMES`. In `runDoctor`, add a report block mirroring the zombies/gitignore pattern:
+
+```typescript
+  // Legacy state cleanup check
+  let legacyState: string[] = []
+  if (shouldRun('legacy-state')) {
+    promises.push(
+      detectLegacyState(projectDir)
+        .then((found) => {
+          legacyState = found
+          const icon = found.length === 0 ? '✓' : '⚠'
+          const label =
+            found.length === 0
+              ? 'none — .sidekick is config-only'
+              : `${found.length} legacy state entr${found.length === 1 ? 'y' : 'ies'} in .sidekick (run sidekick doctor --fix --only=legacy-state)`
+          stdout.write(`${icon} Legacy State: ${label}\n`)
+        })
+        .catch((err: unknown) => {
+          stdout.write(`⚠ Legacy State: could not read — ${(err as Error).message}\n`)
+        })
+    )
+  }
+```
+
+Thread `legacyState` into both `runDoctorFixes` call-sites (full + filtered) via the `context` object, extend the `context` type in `runDoctorFixes`, and add the fix block:
+
+```typescript
+  // Fix: Legacy state cleanup (gated on no live legacy daemon)
+  if (shouldFix('legacy-state')) {
+    const res = await cleanLegacyState(projectDir)
+    if (res.refused) {
+      stdout.write(`Fixing: Legacy State\n  ⚠ Skipped — ${res.reason}\n`)
+      unfixable.push('legacy-state')
+    } else if (res.removed.length > 0) {
+      stdout.write(`Fixing: Legacy State\n  ✓ Removed ${res.removed.join(', ')}\n`)
+      fixedCount++
+    }
+  }
+```
+
+Add the import: `import { detectLegacyState, cleanLegacyState } from './legacy-state-cleanup.js'`. Include `legacy-state` in the "healthy" determination so `--fix` triggers when entries are present (mirror how `gitignore`/`zombies` feed `isHealthy`).
+
+- [ ] **Step 4: Run to verify it passes**
+
+Run: `pnpm --filter @sidekick/cli test -- doctor` → PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/sidekick-cli/src/commands/setup/doctor.ts packages/sidekick-cli/src/commands/setup/__tests__
+git commit -m "feat(cli): doctor --fix --only=legacy-state removes pre-split .sidekick state"
+```
+
+---
+
+### Task 10: Sweep for remaining `.sidekick` state joins + dev-mode clean
+
+Catch any state-path literal not covered above (e.g. dev-mode clean at `dev-mode.ts:187`).
+
+**Files:**
+- Inspect/Modify: `packages/sidekick-cli/src/commands/dev-mode.ts` and any grep hits.
+
+- [ ] **Step 1: Grep for state-path literals**
+
+Run:
+```bash
+grep -rn "'\.sidekick'\|\"\.sidekick\"\|\.sidekick/sessions\|\.sidekick/state\|\.sidekick/logs\|\.sidekick/sidekickd" packages --include="*.ts" | grep -v "/dist/" | grep -v "__tests__"
+```
+Expected remaining hits are CONFIG-scope only: `setup-status-service.ts` user getter, `gitignore.ts` (`.sidekick/.gitignore`), `context.ts` `projectConfigDir`, `transport.ts` (now using helper — should not appear). Any **state** hit (sessions/state/logs/sidekickd) must be redirected via `projectStateDir`.
+
+- [ ] **Step 2: Inspect dev-mode clean**
+
+Run: `grep -n "cleanStateFolder\|stateDir\|\.sidekick" packages/sidekick-cli/src/commands/dev-mode.ts`
+Determine where `dev-mode clean`/`clean-all` derives its target dir. If it cleans `<projectRoot>/.sidekick/<state>`, redirect it to `projectStateDir(projectRoot)` (or have it call `StateService(...).rootDir()`). If it already routes through `StateService`, no change.
+
+- [ ] **Step 3: Fix + test any hits**
+
+For each redirect, add/adjust a focused test asserting the new target, then implement.
+
+Run: `pnpm --filter @sidekick/cli test -- dev-mode`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add packages/sidekick-cli/src/commands/dev-mode.ts packages/sidekick-cli/src/commands/__tests__
+git commit -m "refactor(cli): redirect dev-mode clean + residual state joins to project state dir"
+```
+
+---
+
+### Task 11: Documentation
+
+**Files:**
+- Modify: `docs/design/CONFIG-SYSTEM.md`, `docs/design/DAEMON.md`
+
+- [ ] **Step 1: Update docs**
+
+In `CONFIG-SYSTEM.md`, document the two-location model: `<projectRoot>/.sidekick/` = committable config; `~/.sidekick/projects/<encoded-id>/` = runtime state (sessions, state, logs, daemon pid/token/lock, setup-status). In `DAEMON.md`, update the pid/token/lock location and note the socket stays in tmp. State the current decision only — no change-log narration in the doc body.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add docs/design/CONFIG-SYSTEM.md docs/design/DAEMON.md
+git commit -m "docs(design): document .sidekick config/state split"
+```
+
+---
+
+### Task 12: Full verification gate
+
+- [ ] **Step 1: Build, typecheck, lint**
+
+Run: `pnpm build && pnpm typecheck && pnpm lint`
+Expected: all clean. Fix any cross-package type fallout (RuntimePaths consumers, removed `~/.claude` fallback).
+
+- [ ] **Step 2: Full test pass (sandbox disabled for IPC)**
+
+Run: `pnpm --filter @sidekick/core test` and `pnpm --filter @sidekick/cli test` and `pnpm --filter @sidekick/daemon test` (IPC/daemon with `dangerouslyDisableSandbox: true`).
+Expected: PASS.
+
+- [ ] **Step 3: Manual smoke (optional, outside sandbox)**
+
+`pnpm build && pnpm sidekick dev-mode enable`, run a session, confirm `~/.sidekick/projects/<encoded-id>/sessions/...` is created and `<projectRoot>/.sidekick/` holds only config. Then `pnpm sidekick doctor` shows "Legacy State: none" on a clean tree, and `--fix --only=legacy-state` refuses while the daemon is running.
+
+- [ ] **Step 4: Completion gate** — run `quality-reviewer`, address findings, `simplify`, `verify-checklist` per the project's completion gate before delivery.
+
+---
+
+## Self-Review
+
+**Spec coverage:**
+- Two-location layout → Tasks 2,3,4,6 (state moves), config stays (untouched). ✓
+- `projectStateDir` via `encodeProjectPath` reuse → Task 1. ✓
+- Resolver split (config vs state) → Tasks 2 (PathResolver) + 5 (RuntimePaths). ✓
+- Socket unchanged → Task 3 asserts it. ✓
+- No-project/user scope → Task 4 Step 4. ✓
+- setup-status moves → Task 6. ✓
+- Lazy cutover → implicit (redirect = new location used immediately; no migration code). ✓
+- Doctor cleanup + live-daemon gate → Tasks 8,9. ✓
+- Gitignore trim → Task 7. ✓
+- Testing strategy (gate cases live/stale/idempotent) → Task 8. ✓
+- Docs → Task 11. ✓
+
+**Placeholder scan:** Tasks 5 (daemon RuntimePaths field name), 9 (doctor test path), 10 (dev-mode target) carry explicit `grep` verification steps rather than guessed identifiers — intentional, because the exact site must be confirmed in-tree, and the command to confirm is given. No silent TBDs.
+
+**Type consistency:** `projectStateDir(projectRoot: string): string`, `userSidekickRoot(): string`, `RuntimePaths.projectStateDir?`, `CleanLegacyStateResult { removed, refused, reason? }`, `detectLegacyState`/`cleanLegacyState`/`isLegacyDaemonAlive` names are used identically across Tasks 1, 5, 8, 9.
