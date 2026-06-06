@@ -6,7 +6,7 @@
  * @see docs/design/DAEMON.md §4.3
  */
 
-import { CleanupPayloadSchema, Logger, toErrorMessage } from '@sidekick/core'
+import { CleanupPayloadSchema, LogEvents, Logger, logEvent, toErrorMessage } from '@sidekick/core'
 import type { MinimalStateService, TaskContext } from '@sidekick/types'
 import fs from 'fs/promises'
 import path from 'path'
@@ -15,6 +15,9 @@ import { TaskRegistry } from '../task-registry.js'
 
 /** Default max age for session cleanup: 7 days */
 const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Default max age for log file cleanup: 30 days */
+const DEFAULT_LOG_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
 export interface CleanupHandlerDeps {
   taskRegistry: TaskRegistry
@@ -50,6 +53,59 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
     const now = Date.now()
     let cleaned = 0
     let skipped = 0
+
+    // Log file pruning phase — runs after the session phase regardless of whether
+    // the sessions directory existed; a missing logs directory is non-fatal.
+    const pruneLogs = async (): Promise<void> => {
+      const logMaxAgeMs = p.logMaxAgeMs ?? DEFAULT_LOG_MAX_AGE_MS
+      const logsDir = deps.stateService.logsDir()
+      let logsCleaned = 0
+      let logsSkipped = 0
+
+      try {
+        const logEntries = await fs.readdir(logsDir, { withFileTypes: true })
+        for (const entry of logEntries) {
+          if (ctx.signal.aborted) {
+            ctx.logger.info('Log cleanup cancelled mid-execution')
+            break
+          }
+          if (!entry.isFile()) continue
+
+          const filePath = path.join(logsDir, entry.name)
+          try {
+            const stats = await fs.stat(filePath)
+            const age = now - stats.mtimeMs
+            if (age > logMaxAgeMs) {
+              if (dryRun) {
+                ctx.logger.debug('Would clean log file (dry-run)', { file: entry.name, ageMs: age })
+              } else {
+                await fs.rm(filePath, { force: true })
+                ctx.logger.debug('Cleaned log file', { file: entry.name, ageMs: age })
+              }
+              logsCleaned++
+            } else {
+              logsSkipped++
+            }
+          } catch (statErr) {
+            ctx.logger.warn('Failed to stat log file', {
+              file: entry.name,
+              error: toErrorMessage(statErr),
+            })
+          }
+        }
+        if (logsCleaned === 0 && logsSkipped === 0) {
+          ctx.logger.debug('No log files eligible for cleanup')
+        }
+        ctx.logger.info('Log cleanup completed', { cleaned: logsCleaned, skipped: logsSkipped, dryRun })
+        logEvent(ctx.logger, LogEvents.cleanupLogCompleted({ cleaned: logsCleaned, skipped: logsSkipped, dryRun }))
+      } catch (logErr) {
+        if ((logErr as NodeJS.ErrnoException).code === 'ENOENT') {
+          ctx.logger.debug('Logs directory does not exist, nothing to clean')
+        } else {
+          ctx.logger.warn('Log cleanup phase failed', { error: toErrorMessage(logErr) })
+        }
+      }
+    }
 
     try {
       const entries = await fs.readdir(sessionsDir, { withFileTypes: true })
@@ -98,11 +154,14 @@ export function createCleanupHandler(deps: CleanupHandlerDeps): TaskHandler {
       // Update last cleanup timestamp
       await deps.taskRegistry.updateLastCleanup()
 
+      await pruneLogs()
+
       ctx.logger.info('Cleanup task completed', { cleaned, skipped, dryRun })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        // Sessions directory doesn't exist yet - nothing to clean
+        // Sessions directory doesn't exist yet - nothing to clean, but still prune logs
         ctx.logger.debug('Sessions directory does not exist, nothing to clean')
+        await pruneLogs()
         return
       }
       ctx.logger.error('Cleanup task failed', {

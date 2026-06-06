@@ -377,6 +377,59 @@ describe('CleanupHandler', () => {
     })
   })
 
+  describe('log pruning', () => {
+    async function makeLog(name: string, ageMs: number): Promise<string> {
+      const logsDir = stateService.logsDir()
+      await fs.mkdir(logsDir, { recursive: true })
+      const filePath = path.join(logsDir, name)
+      await fs.writeFile(filePath, 'log line\n')
+      const when = new Date(Date.now() - ageMs)
+      await fs.utimes(filePath, when, when)
+      return filePath
+    }
+
+    it('deletes log files older than logMaxAgeMs', async () => {
+      await makeLog('old.log', 40 * 24 * 60 * 60 * 1000) // 40 days
+      await makeLog('fresh.log', 1 * 24 * 60 * 60 * 1000) // 1 day
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext())
+
+      const remaining = await fs.readdir(stateService.logsDir())
+      expect(remaining).toContain('fresh.log')
+      expect(remaining).not.toContain('old.log')
+    })
+
+    it('does not delete in dry-run mode', async () => {
+      await makeLog('old.log', 40 * 24 * 60 * 60 * 1000)
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000, dryRun: true }, createContext())
+
+      const remaining = await fs.readdir(stateService.logsDir())
+      expect(remaining).toContain('old.log')
+    })
+
+    it('skips subdirectories in the logs dir', async () => {
+      const logsDir = stateService.logsDir()
+      await fs.mkdir(path.join(logsDir, 'subdir'), { recursive: true })
+      const when = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000)
+      await fs.utimes(path.join(logsDir, 'subdir'), when, when)
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+
+      await handler({ logMaxAgeMs: 30 * 24 * 60 * 60 * 1000 }, createContext())
+
+      const remaining = await fs.readdir(stateService.logsDir())
+      expect(remaining).toContain('subdir')
+    })
+
+    it('tolerates a missing logs directory', async () => {
+      const handler = createCleanupHandler({ taskRegistry, stateService, projectDir, logger })
+      // no logs dir created
+      await expect(handler({ logMaxAgeMs: 1000 }, createContext())).resolves.toBeUndefined()
+    })
+  })
+
   describe('taskRegistry integration', () => {
     it('should mark task as started via taskRegistry', async () => {
       await fs.mkdir(sessionsDir, { recursive: true })
