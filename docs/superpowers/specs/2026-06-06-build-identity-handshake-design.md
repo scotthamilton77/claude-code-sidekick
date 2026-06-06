@@ -51,8 +51,9 @@ bumps, and without adding meaningful per-invocation cost.
   PR-triggered version churn.
 - **Approach: unified layered identity** through the existing handshake — one
   comparison site, one mental model.
-- **Dev fingerprint: max mtime**, self-discovering over the daemon's `dist` plus
-  each `@sidekick/*` workspace-dependency `dist`.
+- **Dev fingerprint: max mtime** across every workspace package's `dist`
+  (globbed from `<repo-root>/packages/*/dist`) — self-discovering and unable to
+  silently miss a package the daemon loads.
 
 ## Architecture
 
@@ -105,19 +106,27 @@ In prod the dev branch is statically dead: esbuild replaces the constant, so
 
 `computeDevFingerprint()`:
 
-1. Resolve the daemon package: `require.resolve('@sidekick/daemon/package.json')`
-   (already proven to resolve from both the CLI and the daemon —
-   `daemon-client.ts:226` uses it).
-2. Read its `@sidekick/*` workspace dependencies from `package.json`; resolve
-   each dependency's package root the same way. **Self-maintaining** — a newly
-   added workspace dependency is automatically included, so the fingerprint
-   cannot silently miss a package.
-3. Compute the **max mtime** across each package's `dist/**/*.js`. Return it as a
-   compact string.
+1. Anchor the repo root from the module's own location:
+   `path.resolve(__dirname, '../../..')` — the same anchor the existing handshake
+   code already uses (`daemon-client.ts` reads `../../../package.json` from
+   `dist`). Core compiles to CommonJS, so `__dirname` is available.
+2. Discover every workspace package's build output by listing
+   `<repo-root>/packages/*/dist` (skipping packages with no `dist`).
+   Self-discovering — a newly added package is automatically included, so the
+   fingerprint cannot silently miss code the daemon loads. It may also include
+   packages the daemon does not load, but in dev `pnpm build` rebuilds everything
+   at once, so this only ever causes a harmless extra restart, never a miss.
+3. Compute the **max mtime** across all files under those `dist` directories and
+   return it as a compact string. Missing/unreadable ⇒ the `'nodist'` sentinel.
 
-Both processes resolve the identical path set (shared pnpm workspace symlinks),
-so they agree. Cost is a handful of `stat` calls — negligible next to the IPC
-round-trip `checkVersion()` already performs every hook.
+`@sidekick/core` does not depend on `@sidekick/daemon` (the dependency runs the
+other way), so resolving the daemon package from core to walk its declared deps
+is not reliable; anchoring at the repo root sidesteps that entirely. Both
+processes anchor at the same resolved core location (pnpm symlinks resolve to the
+real path, so `__dirname` matches in each), so they walk the identical set and
+agree. The cost is a recursive mtime walk of `packages/*/dist` — filesystem
+metadata only, no content reads — dominated by the IPC round-trip
+`checkVersion()` already performs every hook.
 
 **No restart loop:** after a restart the new daemon freezes `F1`, the CLI reads
 `F1` → match → stable. mtime is stable for unchanged files, so an idle session
@@ -140,10 +149,10 @@ Unit coverage for:
 
 - `computeBuildIdentity()`: prod branch returns the injected version (fingerprint
   code is not reached); dev branch returns `dev:<fingerprint>`.
-- `computeDevFingerprint()`: changes when a dependency `dist` mtime advances; is
-  stable across repeated reads of unchanged files; covers a change in a
-  `@sidekick/*` dependency (not just the daemon's own dist); returns the
-  `'nodist'` sentinel and never throws on missing/unresolvable dist.
+- The fingerprint: changes when any tracked `dist` file's mtime advances; is
+  stable across repeated reads of unchanged files; reflects a change in any one
+  of several `dist` directories (not just the first); returns the `'nodist'`
+  sentinel and never throws on missing/unreadable dist.
 - `checkVersion()`/`start()`: equal identities ⇒ no restart; a simulated dev
   rebuild (changed fingerprint) ⇒ restart path invoked.
 
