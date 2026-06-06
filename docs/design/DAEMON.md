@@ -44,8 +44,8 @@ All daemon-related files live in `<project-root>/.sidekick/`:
     - If file exists: Check if process is running (`kill -0 <pid>`).
     - If process dead: Remove stale `.pid`, `.sock`, `.token` files.
 2.  **Connect**: Attempt to connect to `sidekickd.sock`.
-    - **Handshake**: Send `{ jsonrpc: "2.0", method: "handshake", params: { version: "<cli-version>", token: "<read-from-file>" } }`.
-    - **Version Mismatch**: If daemon version differs from CLI, send `shutdown` command, wait, then proceed to spawn.
+    - **Handshake**: Send `{ jsonrpc: "2.0", method: "handshake", params: { version: "<build-identity>", token: "<read-from-file>" } }`. The `version` field carries the **build identity**: the published release version in a bundle, or a fingerprint of the on-disk build output in development (see `build-identity.ts`).
+    - **Identity Mismatch**: If the daemon's build identity differs from the CLI's, send `shutdown`, wait, then spawn. This fires when local code is rebuilt (development) or the released version changes (production).
 3.  **Spawn (if needed)**:
     - Launch new Node.js process: `node dist/sidekickd.js`.
     - **Detached**: `spawn(..., { detached: true, stdio: 'ignore' }).unref()`.

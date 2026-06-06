@@ -1,7 +1,13 @@
-import { reconstructTranscriptPath, type ConfigService, type SidekickConfig, type Logger } from '@sidekick/core'
+import {
+  computeBuildIdentity,
+  reconstructTranscriptPath,
+  type ConfigService,
+  type SidekickConfig,
+  type Logger,
+} from '@sidekick/core'
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-export const VERSION: string = require('../../../package.json').version
+// Frozen at daemon startup and reported in the handshake. See build-identity.ts.
+export const VERSION: string = computeBuildIdentity()
 
 export const IDLE_CHECK_INTERVAL_MS = 30 * 1000
 export const HEARTBEAT_INTERVAL_MS = 5 * 1000

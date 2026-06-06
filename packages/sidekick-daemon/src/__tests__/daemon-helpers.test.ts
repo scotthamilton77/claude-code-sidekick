@@ -19,9 +19,10 @@ import type { SidekickConfig, ConfigService, Logger } from '@sidekick/core'
 // ── Constants ───────────────────────────────────────────────────────────────
 
 describe('Constants', () => {
-  it('VERSION should be a semver-like string', () => {
+  it('VERSION should be a build-identity string (semver in a bundle, dev: fingerprint unbundled)', () => {
     expect(typeof VERSION).toBe('string')
-    expect(VERSION).toMatch(/^\d+\.\d+\.\d+/)
+    expect(VERSION.length).toBeGreaterThan(0)
+    expect(VERSION).toMatch(/^(\d+\.\d+\.\d+|dev:)/)
   })
 
   it('IDLE_CHECK_INTERVAL_MS should be 30 seconds', () => {
