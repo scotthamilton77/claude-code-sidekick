@@ -159,12 +159,7 @@ export class TimerManager {
   }
 
   private clearTimer(
-    field:
-      | 'idleCheckInterval'
-      | 'heartbeatInterval'
-      | 'evictionTimer'
-      | 'registryHeartbeatInterval'
-      | 'cleanupTimer'
+    field: 'idleCheckInterval' | 'heartbeatInterval' | 'evictionTimer' | 'registryHeartbeatInterval' | 'cleanupTimer'
   ): void {
     if (this[field]) {
       clearInterval(this[field])
