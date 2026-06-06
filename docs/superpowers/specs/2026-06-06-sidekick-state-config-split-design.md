@@ -72,6 +72,25 @@ used for `~/.claude/projects/`, e.g.
 `/Users/scott/src/projects/claude-code-sidekick` →
 `-Users-scott-src-projects-claude-code-sidekick`.
 
+## Project registry alignment
+
+`~/.sidekick/projects/<encoded-id>/` is **not new** — the project registry
+(`ProjectRegistryService`, for UI project discovery) already owns this directory and
+already keys it by the same encoder (`encodeProjectDir` ≡ `encodeProjectPath`,
+`/`→`-`). Today each entry holds only `registry.json`. This refactor **unifies**
+runtime state into that same per-project directory: `registry.json` coexists with
+`sessions/`, `state/`, `logs/`, and the daemon files. There is exactly one
+per-project user directory and one path encoder (the two duplicate encoders are
+collapsed to one).
+
+Consequence — the registry's `prune()` (run on UI startup) currently does
+`rm -rf <entryDir>` on path-missing, `lastActive` age-exceeded, or unreadable
+`registry.json`. Because that directory now holds live state, `prune()` is
+**hardened**: it never deletes a directory that lacks a valid `registry.json`
+(closing the race where a CLI hook writes state before the daemon registers).
+Path-missing and age-exceeded removal are retained as intentional cleanup (state is
+ephemeral; the daemon heartbeat refreshes `lastActive` for active projects).
+
 ## File classification
 
 | File / dir | Disposition | Rationale |
@@ -109,14 +128,29 @@ where `userRoot = ~/.sidekick` and `encodeProjectPath` is the **existing exporte
 function** in `claude-paths.ts` (`/Users/x/y` → `-Users-x-y`) — reused directly, so
 there is exactly one path encoder (DRY). No extraction needed.
 
-Call-sites repointed from `projectConfigDir` to `projectStateDir`:
+Call-sites repointed to `projectStateDir`. The chokepoint (`PathResolver`) covers
+every `StateService` consumer; the remainder are **direct joins** that bypass
+`StateService` and must be repointed individually:
 
-- `state/path-resolver.ts`: `rootDir()`, `sessionsDir()`, `globalStateDir()`,
-  `logsDir()` (and anything derived from `rootDir()`).
-- `ipc/transport.ts`: `getTokenPath()`, `getPidPath()`, `getLockPath()`.
-  `getSocketPath()` is **not** changed.
-- `setup-status.ts`: the project setup-status file.
-- The dev-mode `.bak` writer follows `state/` automatically.
+- **Chokepoint** — `state/path-resolver.ts`: `rootDir()`/`sessionsDir()`/
+  `globalStateDir()`/`logsDir()` and everything derived from `rootDir()`. This alone
+  redirects all 9 project-scope `StateService` sites; the dev-mode `.bak` writer
+  follows `state/` automatically.
+- **Direct joins (core)** — `ipc/transport.ts` (`getTokenPath`/`getPidPath`/
+  `getLockPath`; `getSocketPath` unchanged), `daemon-health.ts` (`daemon-health.json`),
+  `state/state-journal.ts` (`state-history.jsonl`), `setup-status-service.ts`
+  (project status file).
+- **Direct joins (cli)** — `runtime.ts` (CLI log path + sessions dir; no-project →
+  user scope), `commands/uninstall.ts` (logs/sessions/state + pid/token/lock +
+  project setup-status detection/removal), `commands/dev-mode.ts` (clean targets).
+- **Direct joins (daemon)** — `daemon.ts` (log dir + sessions dir; plus the 5
+  `RuntimePaths` builds, which keep `projectConfigDir` config-scope and add
+  `projectStateDir`).
+- **Direct joins (ui server)** — `sidekick-ui/server/` reads project state for the
+  monitoring UI: `utils.ts`, `sessions-api.ts`, `state-snapshots-api.ts`,
+  `transcript-api.ts`, `timeline-api.ts`. All must read from `projectStateDir`
+  (the UI already resolves the real project path via the registry).
+- **Fakes** — `testing-fixtures` `MockStateService` mirrors the real path scheme.
 
 `context.ts` `RuntimePaths` gains a `projectStateDir` field alongside the existing
 `projectConfigDir`.
@@ -169,6 +203,13 @@ gitignore section for secrets/overrides.
 - **Encoded path over hash/UUID.** Matches the existing `~/.claude/projects/`
   convention, is human-readable/debuggable, and reuses one encoder. Move-fragility
   is acceptable for a single-user tool (state regenerates).
+- **Unify state into the registry dir, one encoder.** State shares the existing
+  per-project registry directory rather than a parallel root; the two duplicate
+  encoders (`encodeProjectPath`, `encodeProjectDir`) collapse to one. DRY, and the
+  encoding already matches.
+- **Harden `prune()` instead of separating roots.** `prune()` never deletes a
+  directory lacking a valid `registry.json` (race-safe); path-missing/age-exceeded
+  removal is retained as deliberate cleanup of ephemeral state.
 
 ## Testing strategy
 
@@ -186,8 +227,12 @@ gitignore section for secrets/overrides.
 ## Risks
 
 - **Stale references on project move/rename** orphan a `projects/<id>/` directory.
-  Accepted: state regenerates; doctor could later offer to prune orphans (out of
-  scope here).
+  Accepted: state regenerates; path-missing `prune()` cleans these on next UI start.
+- **Age-based prune now clears idle state.** A project untouched for
+  `projects.retentionDays` (default 30) loses its whole state dir (history, logs) on
+  the next UI startup, not just `registry.json`. Accepted: state is ephemeral and the
+  daemon heartbeat refreshes `lastActive` for any active project. Retention is
+  configurable if 30 days proves too aggressive.
 - **Socket vs. state divergence.** Keeping the socket in `tmp/` while pid/token/lock
   move means the daemon-client must read them from `projectStateDir`, not next to
   the socket. The resolver split makes this explicit; tests assert it.

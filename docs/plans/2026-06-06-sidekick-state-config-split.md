@@ -33,6 +33,13 @@ See `docs/superpowers/specs/2026-06-06-sidekick-state-config-split-design.md`.
 - `packages/sidekick-cli/src/runtime.ts` — redirect the direct `sessions` join; no-project → user scope.
 - `packages/sidekick-daemon/src/daemon.ts` — redirect `sessionLogWriter` sessions join; decouple `projectConfigDir` in the 5 `RuntimePaths` builds.
 - `packages/sidekick-cli/src/commands/setup/doctor.ts` — register `legacy-state-cleanup` check (detect + fix).
+- `packages/sidekick-core/src/daemon-health.ts` — redirect health file (Task 4b).
+- `packages/sidekick-core/src/state/state-journal.ts` — redirect `state-history.jsonl` (Task 4).
+- `packages/sidekick-core/src/project-registry.ts` — unify encoder + harden `prune()` (Task 4d).
+- `packages/sidekick-cli/src/commands/uninstall.ts` — redirect transient-data + daemon/setup-status detection (Task 3b).
+- `packages/sidekick-cli/src/commands/dev-mode.ts` — redirect clean targets (Task 10).
+- `packages/sidekick-ui/server/{utils,sessions-api,state-snapshots-api,transcript-api,timeline-api}.ts` — redirect UI state reads (Task 4c).
+- `packages/testing-fixtures/src/mocks/MockStateService.ts` — match real path scheme (Task 10).
 - Docs: `docs/design/CONFIG-SYSTEM.md`, `docs/design/DAEMON.md` — document the split.
 - Affected tests across the packages above.
 
@@ -297,13 +304,39 @@ git commit -m "refactor(core): move daemon pid/token/lock to project state dir"
 
 ---
 
-### Task 4: Redirect the two direct-join bypass sites
+### Task 3b: Fix `uninstall.ts` hardcoded state/daemon paths
 
-`runtime.ts` and `daemon.ts` build `sessions` paths without `PathResolver`. Redirect both, and make the CLI no-project case user-scoped.
+`uninstall.ts` removes project transient data and detects daemon/config from `<projectDir>/.sidekick/...`. After the move it would miss all of it. Redirect every project STATE path; user-scope paths and config paths (`.env`, gitignore) stay.
 
 **Files:**
-- Modify: `packages/sidekick-cli/src/runtime.ts:210-212,234-237`
-- Modify: `packages/sidekick-daemon/src/daemon.ts:187-194`
+- Modify: `packages/sidekick-cli/src/commands/uninstall.ts`
+- Test: `packages/sidekick-cli/src/commands/__tests__/uninstall.test.ts`
+
+- [ ] **Step 1: RED** — update uninstall tests to expect the redirected locations (import `projectStateDir`, `getPidPath`/`getTokenPath`/`getLockPath` from `@sidekick/core`).
+- [ ] **Step 2: Implement** — in Step-6 "Remove transient data":
+  - `:195-197` logs/sessions/state → `join(projectStateDir(projectDir), 'logs'|'sessions'|'state')`
+  - `:199-207` pid/token/lock → `getPidPath(projectDir)` / `getTokenPath(projectDir)` / `getLockPath(projectDir)`
+  - add removal of `join(projectStateDir(projectDir), PROJECT_STATUS_FILENAME)` (setup-status moved in Task 6; `removeFile` no-ops if absent)
+  - `:365` daemon detection → `getPidPath(projectDir)`
+  - `:158,163,271` project setup-status detection → `join(projectStateDir(projectDir), PROJECT_STATUS_FILENAME)`
+  Leave `userHome/.sidekick/...` (`:175,178,210,211`) and config/.env/gitignore paths unchanged. Preserve per-artifact reporting labels (tests assert them).
+- [ ] **Step 3: GREEN** — `pnpm --filter @sidekick/cli test -- uninstall`; fix assertions, do not weaken.
+- [ ] **Step 4: Commit** — `refactor(cli): redirect uninstall to project state dir for transient data`
+
+---
+
+### Task 4: Redirect the direct-join bypass sites (core + cli + daemon)
+
+Multiple sites build state paths via literal `join(projectRoot, '.sidekick', ...)`, bypassing `PathResolver`. The sweep (Task 2 review) found **more than the original two**. Redirect all of them, and make the CLI no-project case user-scoped.
+
+**Files:**
+- Modify: `packages/sidekick-cli/src/runtime.ts:95` (CLI **log** path), `:211` (sessions), `:234-237` (no-project StateService)
+- Modify: `packages/sidekick-daemon/src/daemon.ts:164` (daemon **log dir**), `:188` (sessions)
+- Modify: `packages/sidekick-core/src/state/state-journal.ts:100` (`state-history.jsonl`)
+
+Each: `join(projectRoot, '.sidekick', X)` → `join(projectStateDir(projectRoot), X)`. The user-scope fallbacks (`join(homedir(), '.sidekick', ...)`) STAY. Import `projectStateDir`/`userSidekickRoot` from `@sidekick/core` (cli/daemon) or `../sidekick-paths.js` (core). Add/adjust focused tests asserting each redirected path (e.g. `getLogFilePath`, `state-journal` path, session-log-writer sessionsDir). Run `pnpm --filter @sidekick/cli test -- runtime`, `pnpm --filter @sidekick/daemon test -- daemon-session-flow` (sandbox disabled), `pnpm --filter @sidekick/core test -- state-journal`. Commit: `refactor(cli,daemon,core): redirect direct .sidekick state joins to project state dir`.
+
+The detailed session/no-project steps below remain; apply the same redirect to the log paths and state-journal.
 
 - [ ] **Step 1: Write the failing test (daemon session-log path)**
 
@@ -425,6 +458,38 @@ Expected: PASS.
 git add packages/sidekick-core/src/daemon-health.ts packages/sidekick-core/src/__tests__/daemon-health.test.ts
 git commit -m "refactor(core): move daemon-health.json to project state dir"
 ```
+
+---
+
+### Task 4c: Redirect the UI server state reads
+
+The monitoring UI server reads project state from `<projectDir>/.sidekick/{sessions,logs,state}`. After the move it reads an empty location and the UI goes blind. The UI already resolves the real project path (via the registry `entry.path`), so redirect each read to `projectStateDir(projectDir)`.
+
+**Files:**
+- Modify: `packages/sidekick-ui/server/utils.ts:53`, `sessions-api.ts:168`, `state-snapshots-api.ts:52,148`, `transcript-api.ts:501`, `timeline-api.ts:258-259`
+- Test: the server's existing API tests / handlers tests
+
+- [ ] **Step 1: RED** — update/add tests asserting the server resolves `projectStateDir(projectDir)/...` for sessions/logs/state.
+- [ ] **Step 2: Implement** — `join(projectDir, '.sidekick', X)` → `join(projectStateDir(projectDir), X)` at each site; import `projectStateDir` from `@sidekick/core` (confirm sidekick-ui depends on @sidekick/core; it consumes the registry from there already). The aggregate-logs vs per-session-logs split in `timeline-api.ts` is preserved, just rebased onto `projectStateDir`.
+- [ ] **Step 3: GREEN** — `pnpm --filter @sidekick/ui test` (and `pnpm --filter @sidekick/ui build`).
+- [ ] **Step 4: Commit** — `refactor(ui): read project state from project state dir`
+
+---
+
+### Task 4d: Unify the path encoder + harden registry `prune()`
+
+State now shares the registry's per-project dir. (a) Collapse the two identical encoders to one. (b) Harden `prune()` so it never deletes a directory that holds state but lacks a valid `registry.json`.
+
+**Files:**
+- Modify: `packages/sidekick-core/src/project-registry.ts` (encoder + `prune()`)
+- Modify: `packages/sidekick-core/src/sidekick-paths.ts` (ensure one shared encoder)
+- Test: `packages/sidekick-core/src/__tests__/project-registry.test.ts`
+
+- [ ] **Step 1: Unify the encoder** — `encodeProjectDir` and `encodeProjectPath` are byte-identical. Keep ONE canonical (`encodeProjectPath` in `claude-paths.ts`); make `project-registry.ts` import it (alias `export const encodeProjectDir = encodeProjectPath` if other modules import that name — grep first: `grep -rn "encodeProjectDir" packages --include="*.ts" | grep -v /dist/`). Confirm `projectStateDir(path)` equals `join(registryRoot, encodeProjectDir(path))` when `registryRoot = userSidekickRoot()/projects`.
+- [ ] **Step 2: RED — harden prune** — add a test: a dir containing `sessions/` (state) with a MISSING or CORRUPT `registry.json` is NOT removed by `prune()`. Keep existing tests for valid-entry path-missing / age-exceeded removal (those still delete).
+- [ ] **Step 3: GREEN** — in `prune()`, change the unreadable-`registry.json` branch from `await fs.rm(entryDir, …)` to skip (leave the dir; it may hold live state). Path-missing and age-exceeded removal (with a valid parsed entry) are retained.
+- [ ] **Step 4: Run** — `pnpm --filter @sidekick/core test -- project-registry`; PASS.
+- [ ] **Step 5: Commit** — `refactor(core): unify project-path encoder; harden registry prune against state loss`
 
 ---
 
@@ -862,7 +927,9 @@ Run:
 ```bash
 grep -rn "'\.sidekick'\|\"\.sidekick\"\|\.sidekick/sessions\|\.sidekick/state\|\.sidekick/logs\|\.sidekick/sidekickd" packages --include="*.ts" | grep -v "/dist/" | grep -v "__tests__"
 ```
-Expected remaining hits are CONFIG-scope only: `setup-status-service.ts` user getter, `gitignore.ts` (`.sidekick/.gitignore`), `context.ts` `projectConfigDir`, `transport.ts` (now using helper — should not appear). Any **state** hit (sessions/state/logs/sidekickd) must be redirected via `projectStateDir`.
+Expected remaining hits are CONFIG-scope only: `setup-status-service.ts` user getter, `gitignore.ts` (`.sidekick/.gitignore`), `context.ts` `projectConfigDir`, `assets.ts`/`persona-loader.ts`/`config*.ts` (assets/personas/yaml/.env), `transport.ts` `getUserDaemonsDir`. Any **state** hit (sessions/state/logs/sidekickd/daemon-health/state-history) must be redirected via `projectStateDir`.
+
+Also check the config-value vector (not a `.sidekick` literal): `grep -rn "paths\.state\|core\.paths" packages --include="*.ts" | grep -v /dist/`. If any production code builds a state path from `config.core.paths.state` (default `.sidekick`) by joining it under `projectRoot`, it bypasses the chokepoint and must be redirected too. The test fixtures (`MockConfigService`, `config.factory`) that set `paths: { state: '.sidekick' }` are config defaults — leave them unless they feed a project-scope state join.
 
 - [ ] **Step 1b: Update `MockStateService` fake to match the real path scheme**
 
