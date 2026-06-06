@@ -26,7 +26,7 @@ daemon:
     intervalHours: 4         # how often the cleanup timer fires (default: 4)
 ```
 
-All three fields are optional. The Zod schema uses `.optional()` with defaults applied at config-read time. These live in `CoreConfig` alongside the existing `idleTimeoutMs` and `shutdownTimeoutMs` — cleanup is an operational/runtime concern.
+All three fields are optional. Each carries a Zod `.default()` (7 / 30 / 4) and the `cleanup` object itself defaults, so any subset of keys is valid and missing keys are filled at parse time. These live in `CoreConfig` alongside the existing `idleTimeoutMs` and `shutdownTimeoutMs` — cleanup is an operational/runtime concern.
 
 ## CleanupPayload Extension
 

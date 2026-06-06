@@ -36,6 +36,18 @@ describe('daemon.cleanup config', () => {
     expect(parsed.daemon.cleanup.intervalHours).toBe(2)
   })
 
+  it('fills missing keys from per-field defaults on a partial cleanup override', () => {
+    const parsed = CoreConfigSchema.parse({
+      ...base,
+      daemon: { ...base.daemon, cleanup: { intervalHours: 2 } },
+    })
+    expect(parsed.daemon.cleanup).toEqual({
+      sessionMaxAgeDays: 7, // default
+      logMaxAgeDays: 30, // default
+      intervalHours: 2, // overridden
+    })
+  })
+
   it('rejects zero or negative thresholds', () => {
     expect(() =>
       CoreConfigSchema.parse({
