@@ -205,6 +205,7 @@ See docs/DEVELOPER-GUIDE.md "Distribution and Publishing" section for full instr
 
 - **Monorepo dep upgrades**: When changing a dependency version in root `package.json`, update ALL workspace `package.json` files referencing the same dep. Run `pnpm install` and verify `pnpm-lock.yaml` reflects one version.
 - **Beads workflow**: Always `bd update <id> --status=in_progress` BEFORE starting work on an issue. Do not begin implementation while the bead is still `open`.
+- **Stale artifacts after cross-package/merge changes**: The editor's TS server and the compiled `dist/` are caches that can lag `src`. Symptoms: (a) editor shows phantom "Cannot find module" / "is of type unknown" errors that `pnpm typecheck` does not — trust `tsc`, restart the TS server to clear; (b) runtime bootstrap fails (e.g. `Unrecognized key` from a `.strict()` schema) because `dist/` is gitignored and was never rebuilt on this branch/tree. **Rule**: after any cross-package type change or merge that touches `src` or `assets/`, run `pnpm build` before trusting the editor or running the CLI/daemon, then restart the daemon so it loads fresh code.
 </lessons_learned>
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
