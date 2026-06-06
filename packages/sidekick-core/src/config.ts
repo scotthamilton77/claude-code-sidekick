@@ -123,11 +123,20 @@ const ProjectsSchema = z
   })
   .strict()
 
+const CleanupSchema = z
+  .object({
+    sessionMaxAgeDays: z.number().min(1),
+    logMaxAgeDays: z.number().min(1),
+    intervalHours: z.number().min(1),
+  })
+  .strict()
+
 const DaemonSchema = z
   .object({
     idleTimeoutMs: z.number().min(0),
     shutdownTimeoutMs: z.number().min(0),
     projects: ProjectsSchema.default({ retentionDays: 30 }),
+    cleanup: CleanupSchema.default({ sessionMaxAgeDays: 7, logMaxAgeDays: 30, intervalHours: 4 }),
   })
   .strict()
 

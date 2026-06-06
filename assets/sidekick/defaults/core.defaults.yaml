@@ -36,6 +36,14 @@ daemon:
   projects:
     # Auto-prune projects inactive for more than this many days
     retentionDays: 30
+  # Periodic cleanup of old session data and log files
+  cleanup:
+    # Prune session directories older than this many days
+    sessionMaxAgeDays: 7
+    # Prune log files older than this many days
+    logMaxAgeDays: 30
+    # How often the cleanup task runs (also runs once at daemon startup)
+    intervalHours: 4
 
 # IPC (Inter-Process Communication) configuration
 ipc:
