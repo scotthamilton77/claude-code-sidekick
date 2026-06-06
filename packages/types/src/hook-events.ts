@@ -57,6 +57,7 @@ export const HOOK_NAMES = [
   'PostToolUse',
   'Stop',
   'PreCompact',
+  'PostCompact',
   'SubagentStart',
   'SubagentStop',
 ] as const
@@ -149,6 +150,18 @@ export interface PreCompactHookEvent {
   }
 }
 
+export interface PostCompactHookEvent {
+  kind: 'hook'
+  hook: 'PostCompact'
+  context: EventContext
+  payload: {
+    /** 'manual' (user ran /compact) or 'auto' (context window threshold) */
+    compactionTrigger: 'manual' | 'auto'
+    /** Path to the session transcript file (hook-provided; must be used over reconstructed path) */
+    transcriptPath: string
+  }
+}
+
 export interface SubagentStartHookEvent {
   kind: 'hook'
   hook: 'SubagentStart'
@@ -197,6 +210,7 @@ export type HookEvent =
   | PostToolUseHookEvent
   | StopHookEvent
   | PreCompactHookEvent
+  | PostCompactHookEvent
   | SubagentStartHookEvent
   | SubagentStopHookEvent
 
@@ -230,6 +244,10 @@ export function isStopEvent(event: HookEvent): event is StopHookEvent {
 
 export function isPreCompactEvent(event: HookEvent): event is PreCompactHookEvent {
   return event.hook === 'PreCompact'
+}
+
+export function isPostCompactEvent(event: HookEvent): event is PostCompactHookEvent {
+  return event.hook === 'PostCompact'
 }
 
 export function isSubagentStartEvent(event: HookEvent): event is SubagentStartHookEvent {

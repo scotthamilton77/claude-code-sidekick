@@ -17,6 +17,7 @@ describe('parseHookArg', () => {
     expect(parseHookArg('post-tool-use')).toBe('PostToolUse')
     expect(parseHookArg('stop')).toBe('Stop')
     expect(parseHookArg('pre-compact')).toBe('PreCompact')
+    expect(parseHookArg('post-compact')).toBe('PostCompact')
     expect(parseHookArg('subagent-start')).toBe('SubagentStart')
     expect(parseHookArg('subagent-stop')).toBe('SubagentStop')
   })
@@ -25,6 +26,7 @@ describe('parseHookArg', () => {
     expect(parseHookArg('SessionStart')).toBe('SessionStart')
     expect(parseHookArg('UserPromptSubmit')).toBe('UserPromptSubmit')
     expect(parseHookArg('PreToolUse')).toBe('PreToolUse')
+    expect(parseHookArg('PostCompact')).toBe('PostCompact')
     expect(parseHookArg('SubagentStart')).toBe('SubagentStart')
     expect(parseHookArg('SubagentStop')).toBe('SubagentStop')
   })
@@ -299,6 +301,28 @@ describe('translateToClaudeCodeFormat', () => {
       }
       const result = translateToClaudeCodeFormat('PreCompact', internal)
       expect(result).toEqual({})
+    })
+  })
+
+  describe('PostCompact', () => {
+    test('maps additionalContext to hookSpecificOutput', () => {
+      const internal: HookResponse = { additionalContext: 'session context here' }
+      const result = translateToClaudeCodeFormat('PostCompact', internal)
+      expect(result).toEqual({
+        hookSpecificOutput: { hookEventName: 'PostCompact', additionalContext: 'session context here' },
+      })
+    })
+
+    test('returns empty object when no additionalContext', () => {
+      const result = translateToClaudeCodeFormat('PostCompact', {})
+      expect(result).toEqual({})
+    })
+
+    test('includes userMessage as systemMessage', () => {
+      const internal: HookResponse = { additionalContext: 'ctx', userMessage: 'hey user' }
+      const result = translateToClaudeCodeFormat('PostCompact', internal)
+      expect(result.systemMessage).toBe('hey user')
+      expect(result.hookSpecificOutput?.additionalContext).toBe('ctx')
     })
   })
 

@@ -11,14 +11,13 @@ import {
   extractTokenUsage,
   processNestedToolUses,
   processNestedToolResults,
-  handleCompactBoundary,
   isToolResultOnlyMessage,
   isLocalCommandStdoutMessage,
   isExcludedBuiltinCommandInvocation,
   updateToolsPerTurn,
 } from '../transcript-metrics-engine'
 import { createDefaultMetrics } from '../transcript-helpers'
-import type { TranscriptEntry, TranscriptMetrics, TranscriptEventType } from '@sidekick/types'
+import type { TranscriptEntry, TranscriptEventType } from '@sidekick/types'
 
 // ============================================================================
 // Test Helpers
@@ -177,7 +176,7 @@ describe('processEntry', () => {
     expect(emitted.some((e) => e.eventType === 'ToolCall')).toBe(true)
   })
 
-  it('processes compact_boundary system entry', async () => {
+  it('silently ignores compact_boundary system entry (PostCompact hook handles this now)', async () => {
     const metrics = createDefaultMetrics()
     metrics.currentContextTokens = 50000
     const { emitEvent, emitted } = createEmitSpy()
@@ -190,9 +189,10 @@ describe('processEntry', () => {
 
     await processEntry(entry, 1, metrics, toolMap, emitEvent)
 
-    expect(metrics.currentContextTokens).toBeNull()
-    expect(metrics.isPostCompactIndeterminate).toBe(true)
-    expect(emitted[0].eventType).toBe('Compact')
+    // compact_boundary detection removed: PostCompact hook provides the signal
+    expect(metrics.currentContextTokens).toBe(50000)
+    expect(metrics.isPostCompactIndeterminate).toBe(false)
+    expect(emitted).toHaveLength(0)
   })
 })
 
@@ -444,30 +444,6 @@ describe('updateToolsPerTurn', () => {
     updateToolsPerTurn(metrics)
 
     expect(metrics.toolsPerTurn).toBe(0)
-  })
-})
-
-// ============================================================================
-// handleCompactBoundary
-// ============================================================================
-
-describe('handleCompactBoundary', () => {
-  it('sets indeterminate state and emits Compact event', async () => {
-    const metrics = createDefaultMetrics()
-    metrics.currentContextTokens = 50000
-    const { emitEvent, emitted } = createEmitSpy()
-
-    const entry: TranscriptEntry = {
-      type: 'system',
-      subtype: 'compact_boundary',
-    }
-
-    await handleCompactBoundary(entry, 10, metrics, emitEvent)
-
-    expect(metrics.currentContextTokens).toBeNull()
-    expect(metrics.isPostCompactIndeterminate).toBe(true)
-    expect(emitted).toHaveLength(1)
-    expect(emitted[0].eventType).toBe('Compact')
   })
 })
 

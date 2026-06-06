@@ -205,6 +205,18 @@ function translateSubagentStart(internal: HookResponse): ClaudeCodeHookResponse 
   return response
 }
 
+function translatePostCompact(internal: HookResponse): ClaudeCodeHookResponse {
+  const response: ClaudeCodeHookResponse = {}
+  if (internal.additionalContext) {
+    response.hookSpecificOutput = {
+      hookEventName: 'PostCompact',
+      additionalContext: internal.additionalContext,
+    }
+  }
+  addUserMessage(response, internal.userMessage)
+  return response
+}
+
 const TRANSLATORS: Record<HookName, (internal: HookResponse) => ClaudeCodeHookResponse> = {
   SessionStart: translateSessionStart,
   SessionEnd: () => ({}),
@@ -213,6 +225,7 @@ const TRANSLATORS: Record<HookName, (internal: HookResponse) => ClaudeCodeHookRe
   PostToolUse: translatePostToolUse,
   Stop: translateStop,
   PreCompact: () => ({}),
+  PostCompact: translatePostCompact,
   SubagentStart: translateSubagentStart,
   // SubagentStop shares Stop's blocking semantics verbatim per Claude Code docs.
   SubagentStop: translateStop,
@@ -230,6 +243,7 @@ const HOOK_ARG_TO_NAME: Record<string, HookName> = {
   'post-tool-use': 'PostToolUse',
   stop: 'Stop',
   'pre-compact': 'PreCompact',
+  'post-compact': 'PostCompact',
   'subagent-start': 'SubagentStart',
   'subagent-stop': 'SubagentStop',
   SessionStart: 'SessionStart',
@@ -239,6 +253,7 @@ const HOOK_ARG_TO_NAME: Record<string, HookName> = {
   PostToolUse: 'PostToolUse',
   Stop: 'Stop',
   PreCompact: 'PreCompact',
+  PostCompact: 'PostCompact',
   SubagentStart: 'SubagentStart',
   SubagentStop: 'SubagentStop',
 }

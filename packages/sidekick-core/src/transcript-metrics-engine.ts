@@ -93,15 +93,9 @@ export async function processEntry(
       await processNestedToolUses(entry, lineNumber, metrics, toolUseIdToName, emitEvent)
       break
 
-    case 'system': {
-      // Check for compact_boundary entry (indicates compaction occurred)
-      const subtype = (entry as { subtype?: string }).subtype
-      if (subtype === 'compact_boundary') {
-        await handleCompactBoundary(entry, lineNumber, metrics, emitEvent)
-      }
-      // Skip other system entry types
+    case 'system':
+      // compact_boundary detection removed: PostCompact hook provides an explicit signal
       break
-    }
 
     // Skip other entry types (summary, file-history-snapshot, etc.)
   }
@@ -244,28 +238,6 @@ export async function processNestedToolResults(
       await emitEvent('ToolResult', toolEntry, lineNumber)
     }
   }
-}
-
-// ============================================================================
-// Compact Boundary Handling
-// ============================================================================
-
-/**
- * Handle compact_boundary entry detected in transcript.
- * Sets indeterminate state until next usage block arrives.
- */
-export async function handleCompactBoundary(
-  entry: TranscriptEntry,
-  lineNumber: number,
-  metrics: TranscriptMetrics,
-  emitEvent: TranscriptEventEmitter
-): Promise<void> {
-  // Set indeterminate state - context size unknown until next API response
-  metrics.currentContextTokens = null
-  metrics.isPostCompactIndeterminate = true
-
-  // Emit Compact event for handlers
-  await emitEvent('Compact', entry, lineNumber)
 }
 
 // ============================================================================

@@ -301,6 +301,27 @@ export async function stagePersonaRemindersForSession(
 }
 
 /**
+ * Resolve persona context text for compaction snapshot.
+ * Returns the additionalContext string from the persona reminder without staging it.
+ * Used by PreCompact to capture a snapshot that survives past SessionStart consumption.
+ */
+export async function resolvePersonaContextForSnapshot(
+  ctx: DaemonContext,
+  sessionId: string
+): Promise<string | undefined> {
+  if (!isPersonaInjectionEnabled(ctx)) return undefined
+  const persona = await loadPersonaForSession(ctx, sessionId)
+  if (!persona) return undefined
+  const templateContext = buildPersonaTemplateContext(persona)
+  const reminder = resolveReminder(ReminderIds.REMEMBER_YOUR_PERSONA, {
+    context: templateContext,
+    assets: ctx.assets,
+    logger: ctx.logger,
+  })
+  return reminder?.additionalContext ?? undefined
+}
+
+/**
  * Register the persona reminder staging handler.
  * Triggers on SessionStart to stage persona reminders for the session.
  */

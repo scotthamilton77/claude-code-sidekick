@@ -26,7 +26,15 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
-import type { ServiceFactory, SessionStartHookEvent, SessionEndHookEvent } from '@sidekick/types'
+import type {
+  ServiceFactory,
+  SessionStartHookEvent,
+  SessionEndHookEvent,
+  PostCompactHookEvent,
+  PreCompactHookEvent,
+  TranscriptService,
+} from '@sidekick/types'
+import * as featureReminders from '@sidekick/feature-reminders'
 
 let tmpDir: string
 
@@ -245,6 +253,161 @@ describe('Daemon session flow', () => {
 
       // Assert: shutdownSession called with the session ID
       expect(shutdownSpy).toHaveBeenCalledWith(sessionId)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // PostCompact: compaction signal
+  // -------------------------------------------------------------------------
+
+  describe('PostCompact', () => {
+    function makePostCompactEvent(sessionId: string, trigger: 'manual' | 'auto' = 'auto'): PostCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PostCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { compactionTrigger: trigger, transcriptPath: '/tmp/fake.jsonl' },
+      }
+    }
+
+    it('calls signalCompaction on the session transcript service', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'test-session-postcompact'
+
+      // Inject a mock transcript service into the serviceFactory's cache
+      const signalCompactionSpy = vi.fn().mockResolvedValue(undefined)
+      const mockTranscriptService: Partial<TranscriptService> = { signalCompaction: signalCompactionSpy }
+      const implFactory = sup.serviceFactory as unknown as { getTranscriptServices(): Map<string, TranscriptService> }
+      implFactory.getTranscriptServices().set(sessionId, mockTranscriptService as TranscriptService)
+
+      // Access handlePostCompact via type-cast (private method)
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      await daemonSup.handlePostCompact(makePostCompactEvent(sessionId, 'auto'))
+
+      expect(signalCompactionSpy).toHaveBeenCalledOnce()
+    })
+
+    it('returns empty response when no transcript service is found', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent('no-such-session'))
+      expect(result).toEqual({})
+    })
+
+    it('returns empty response when sessionId is missing', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+
+      const daemonSup = sup as unknown as {
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+      }
+
+      const eventWithNoSession = {
+        kind: 'hook' as const,
+        hook: 'PostCompact' as const,
+        context: { sessionId: '', timestamp: Date.now() },
+        payload: { compactionTrigger: 'auto' as const, transcriptPath: '/tmp/fake.jsonl' },
+      }
+
+      const result = await daemonSup.handlePostCompact(eventWithNoSession)
+      expect(result).toEqual({})
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // PreCompact snapshot + PostCompact re-injection
+  // -------------------------------------------------------------------------
+
+  describe('PreCompact snapshot and PostCompact re-injection', () => {
+    function makePreCompactEvent(sessionId: string): PreCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PreCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { transcriptPath: '/tmp/fake.jsonl', transcriptSnapshotPath: '/tmp/fake-snap.jsonl' },
+      }
+    }
+
+    function makePostCompactEvent(sessionId: string): PostCompactHookEvent {
+      return {
+        kind: 'hook',
+        hook: 'PostCompact',
+        context: { sessionId, timestamp: Date.now() },
+        payload: { compactionTrigger: 'auto', transcriptPath: '/tmp/fake.jsonl' },
+      }
+    }
+
+    type DaemonSup = {
+      handlePreCompact(event: PreCompactHookEvent, options?: { logger?: unknown }): Promise<void>
+      handlePostCompact(
+        event: PostCompactHookEvent,
+        options?: { logger?: unknown }
+      ): Promise<{ additionalContext?: string }>
+    }
+
+    it('returns compaction snapshot as additionalContext when PreCompact ran first', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'snap-test-session'
+
+      // Mock the resolve functions used by handlePreCompact (generated from durable state,
+      // not from the staging service which is empty after SessionStart consumption)
+      const personaSpy = vi
+        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
+        .mockResolvedValue('You are Quark. Act accordingly.')
+      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      // Fire PreCompact → snapshot captured
+      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
+
+      // Fire PostCompact → snapshot returned
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+
+      expect(result.additionalContext).toContain('Context was compacted')
+      expect(result.additionalContext).toContain('You are Quark')
+      personaSpy.mockRestore()
+      profileSpy.mockRestore()
+    })
+
+    it('returns empty response when no PreCompact snapshot exists', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'no-snap-session'
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      // PostCompact without PreCompact → no snapshot
+      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(result.additionalContext).toBeUndefined()
+    })
+
+    it('consumes snapshot once — second PostCompact returns no additionalContext', async () => {
+      const { sup } = await createTestDaemon(tmpDir)
+      const sessionId = 'once-snap-session'
+
+      const personaSpy = vi
+        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
+        .mockResolvedValue('Persona context here.')
+      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
+
+      const daemonSup = sup as unknown as DaemonSup
+
+      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
+
+      const first = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(first.additionalContext).toBeDefined()
+
+      const second = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
+      expect(second.additionalContext).toBeUndefined()
+
+      personaSpy.mockRestore()
+      profileSpy.mockRestore()
     })
   })
 })

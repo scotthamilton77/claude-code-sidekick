@@ -500,7 +500,7 @@ describe('TranscriptService to Handler Integration', () => {
   // --------------------------------------------------------------------------
 
   describe('compaction detection', () => {
-    it('emits Compact event when compact_boundary entry detected', async () => {
+    it('emits Compact event when signalCompaction() is called (PostCompact hook path)', async () => {
       const compactHandlerCalled = vi.fn()
 
       handlerRegistry.register({
@@ -523,11 +523,9 @@ describe('TranscriptService to Handler Integration', () => {
       await transcriptService.prepare('test-session', transcriptPath)
       await transcriptService.start()
 
-      // Append compact_boundary entry (Claude Code's transcript is append-only)
-      const withCompact = [initial, JSON.stringify({ type: 'system', subtype: 'compact_boundary' })].join('\n')
-      writeFileSync(transcriptPath, withCompact)
-
-      await (transcriptService as unknown as { processTranscriptFile: () => Promise<void> }).processTranscriptFile()
+      // compact_boundary entries in the transcript are now silently ignored;
+      // compaction is signalled via the PostCompact hook calling signalCompaction()
+      await transcriptService.signalCompaction()
       await new Promise((resolve) => setTimeout(resolve, 100))
 
       expect(compactHandlerCalled).toHaveBeenCalled()

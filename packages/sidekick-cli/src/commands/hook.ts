@@ -28,6 +28,7 @@ import type {
   PostToolUseHookEvent,
   StopHookEvent,
   PreCompactHookEvent,
+  PostCompactHookEvent,
   SubagentStartHookEvent,
   SubagentStopHookEvent,
   SubagentEventContext,
@@ -277,6 +278,22 @@ function buildPreCompactEvent(context: EventContext, input: ParsedHookInput): Pr
 }
 
 /**
+ * Build PostCompact hook event.
+ */
+function buildPostCompactEvent(context: EventContext, input: ParsedHookInput): PostCompactHookEvent {
+  const trigger = input.raw.compaction_trigger
+  return {
+    kind: 'hook',
+    hook: 'PostCompact',
+    context,
+    payload: {
+      compactionTrigger: trigger === 'manual' ? 'manual' : 'auto',
+      transcriptPath: input.transcriptPath,
+    },
+  } satisfies PostCompactHookEvent
+}
+
+/**
  * Build SubagentStart hook event.
  * Both context.agentId/agentType and payload.agentId/agentType are populated from
  * the same input values (D1: they must always agree).
@@ -354,6 +371,8 @@ export function buildHookEvent(hookName: HookName, input: ParsedHookInput, corre
       return buildStopEvent(context, input)
     case 'PreCompact':
       return buildPreCompactEvent(context, input)
+    case 'PostCompact':
+      return buildPostCompactEvent(context, input)
     case 'SubagentStart': {
       const subagentContext: SubagentEventContext = {
         ...context,

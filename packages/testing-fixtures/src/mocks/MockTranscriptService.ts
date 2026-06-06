@@ -176,6 +176,14 @@ export class MockTranscriptService implements TranscriptService {
     }
   }
 
+  signalCompaction(): Promise<void> {
+    this.setMetrics({
+      currentContextTokens: null,
+      isPostCompactIndeterminate: true,
+    })
+    return Promise.resolve()
+  }
+
   capturePreCompactState(snapshotPath: string): Promise<void> {
     this.compactionHistory.push({
       compactedAt: Date.now(),

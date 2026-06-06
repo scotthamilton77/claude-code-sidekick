@@ -61,6 +61,26 @@ export async function stageUserProfileRemindersForSession(ctx: DaemonContext, se
 }
 
 /**
+ * Resolve user profile context text for compaction snapshot.
+ * Returns the additionalContext string from the user-profile reminder without staging it.
+ * Used by PreCompact to capture a snapshot that survives past SessionStart consumption.
+ */
+export function resolveUserProfileContextForSnapshot(ctx: DaemonContext): string | undefined {
+  const profile = loadUserProfile({ logger: ctx.logger })
+  if (!profile) return undefined
+  const templateContext: Record<string, string> = {
+    user_name: profile.name,
+    user_role: profile.role,
+    user_interests: profile.interests.join(', '),
+  }
+  const reminder = resolveReminder(ReminderIds.USER_PROFILE, {
+    context: templateContext,
+    assets: ctx.assets,
+  })
+  return reminder?.additionalContext ?? undefined
+}
+
+/**
  * Register the user profile reminder staging handler.
  * Triggers on SessionStart to stage user profile reminders.
  */

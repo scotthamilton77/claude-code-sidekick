@@ -16,6 +16,7 @@ import {
   SessionStartInputSchema,
   SessionEndInputSchema,
   PreCompactInputSchema,
+  PostCompactInputSchema,
   NotificationInputSchema,
   SubagentStartInputSchema,
   SubagentStopInputSchema,
@@ -26,6 +27,7 @@ import {
   StatuslineWorkspaceSchema,
   HookInputSchema,
 } from '../hook-input.js'
+import type { PostCompactInput } from '../hook-input.js'
 
 // ============================================================================
 // Shared Fixtures
@@ -294,6 +296,76 @@ describe('PreCompactInputSchema', () => {
       ...basePayload,
       hook_event_name: 'PreCompact',
     })
+    expect(result.success).toBe(true)
+  })
+})
+
+// ============================================================================
+// PostCompactInputSchema
+// ============================================================================
+
+describe('PostCompactInputSchema', () => {
+  it('accepts valid post-compact input with compaction_trigger', () => {
+    const result = PostCompactInputSchema.safeParse({
+      ...basePayload,
+      hook_event_name: 'PostCompact',
+      compaction_trigger: 'auto',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.compaction_trigger).toBe('auto')
+    }
+  })
+
+  it('accepts manual compaction_trigger', () => {
+    const result = PostCompactInputSchema.safeParse({
+      ...basePayload,
+      hook_event_name: 'PostCompact',
+      compaction_trigger: 'manual',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.compaction_trigger).toBe('manual')
+    }
+  })
+
+  it('accepts without optional compaction_trigger', () => {
+    const result = PostCompactInputSchema.safeParse({
+      ...basePayload,
+      hook_event_name: 'PostCompact',
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects invalid compaction_trigger value', () => {
+    const result = PostCompactInputSchema.safeParse({
+      ...basePayload,
+      hook_event_name: 'PostCompact',
+      compaction_trigger: 'unknown',
+    })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe('HookInputSchema PostCompact union member', () => {
+  it('accepts PostCompact hook input with compaction_trigger', () => {
+    const raw = {
+      hook_event_name: 'PostCompact',
+      session_id: 'sess-123',
+      transcript_path: '/tmp/t.jsonl',
+      compaction_trigger: 'auto',
+    }
+    const result = HookInputSchema.safeParse(raw)
+    expect(result.success).toBe(true)
+  })
+
+  it('accepts PostCompact hook input without compaction_trigger', () => {
+    const raw = {
+      hook_event_name: 'PostCompact',
+      session_id: 'sess-123',
+      transcript_path: '/tmp/t.jsonl',
+    }
+    const result = HookInputSchema.safeParse(raw)
     expect(result.success).toBe(true)
   })
 })

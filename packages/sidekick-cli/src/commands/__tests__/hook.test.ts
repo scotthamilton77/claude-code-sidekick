@@ -325,6 +325,42 @@ describe('buildHookEvent', () => {
     })
   })
 
+  describe('PostCompact event', () => {
+    test('builds event with manual compaction trigger', () => {
+      const input: ParsedHookInput = {
+        ...baseInput,
+        raw: { session_id: 'test-session-123', compaction_trigger: 'manual' },
+      }
+
+      const event = buildHookEvent('PostCompact', input, correlationId)
+
+      expect(event.hook).toBe('PostCompact')
+      expect(event.payload).toEqual({ compactionTrigger: 'manual', transcriptPath: '/path/to/transcript.jsonl' })
+    })
+
+    test('builds event with auto trigger when compaction_trigger is auto', () => {
+      const input: ParsedHookInput = {
+        ...baseInput,
+        raw: { session_id: 'test-session-123', compaction_trigger: 'auto' },
+      }
+
+      const event = buildHookEvent('PostCompact', input, correlationId)
+
+      expect(event.payload).toEqual({ compactionTrigger: 'auto', transcriptPath: '/path/to/transcript.jsonl' })
+    })
+
+    test('defaults compactionTrigger to auto when absent', () => {
+      const input: ParsedHookInput = {
+        ...baseInput,
+        raw: { session_id: 'test-session-123' },
+      }
+
+      const event = buildHookEvent('PostCompact', input, correlationId)
+
+      expect(event.payload).toEqual({ compactionTrigger: 'auto', transcriptPath: '/path/to/transcript.jsonl' })
+    })
+  })
+
   describe('agent identity — Phase 1 tracer bullet', () => {
     test('populates context.agentId and context.agentType when present in input', () => {
       const input: ParsedHookInput = {

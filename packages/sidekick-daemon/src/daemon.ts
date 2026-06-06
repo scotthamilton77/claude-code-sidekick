@@ -31,6 +31,8 @@ import {
   ReminderOrchestrator,
   stagePersonaRemindersForSession,
   restagePersonaRemindersForActiveSessions,
+  resolvePersonaContextForSnapshot,
+  resolveUserProfileContextForSnapshot,
 } from '@sidekick/feature-reminders'
 import {
   registerHandlers as registerSessionSummaryHandlers,
@@ -41,6 +43,7 @@ import {
 } from '@sidekick/feature-session-summary'
 import type {
   HandlerRegistry,
+  HookResponse,
   TranscriptService,
   TranscriptMetrics,
   StagingService,
@@ -113,6 +116,8 @@ export class Daemon {
   private registryService: ProjectRegistryService
   private timerManager: TimerManager
   private sessionLogWriter: SessionLogWriter
+  /** In-memory compaction snapshots keyed by sessionId. Populated by PreCompact, consumed by PostCompact. */
+  private readonly compactionSnapshots = new Map<string, string>()
 
   /** Cache persona for handoff on clear. */
   private cachePersonaForClear(personaId: string): void {
@@ -718,6 +723,17 @@ export class Daemon {
       await this.handleUserPromptSubmitCleanup(event, { logger: requestLogger })
     }
 
+    // Handle PreCompact: capture session context snapshot before compaction
+    if (hook === 'PreCompact') {
+      await this.handlePreCompact(event, { logger: requestLogger })
+    }
+
+    // Handle PostCompact: signal compaction to transcript metrics + return snapshot
+    let postCompactResponse: HookResponse | undefined
+    if (hook === 'PostCompact') {
+      postCompactResponse = await this.handlePostCompact(event, { logger: requestLogger })
+    }
+
     // Ensure log counters exist for this session (daemon may have restarted)
     if (sessionId && !this.logMetrics.hasSession(sessionId)) {
       await this.logMetrics.initSessionCounters(sessionId, false)
@@ -727,7 +743,131 @@ export class Daemon {
     // Dispatch to registered handlers
     const response = await this.handlerRegistry.invokeHook(hook, event, { logger: requestLogger })
 
+    // Merge PostCompact snapshot into handler registry response
+    if (postCompactResponse?.additionalContext) {
+      const registryContext = response.additionalContext
+      response.additionalContext = registryContext
+        ? `${registryContext}\n\n${postCompactResponse.additionalContext}`
+        : postCompactResponse.additionalContext
+    }
+
     return response
+  }
+
+  /**
+   * Handle PostCompact: signal compaction to the session's TranscriptService (UC1)
+   * and return the pre-compact session context snapshot for re-injection (UC2).
+   */
+  private async handlePostCompact(event: HookEvent, options?: { logger?: Logger }): Promise<HookResponse> {
+    const log = options?.logger ?? this.logger
+    const sessionId = event.context?.sessionId
+    if (!sessionId) {
+      log.warn('PostCompact event missing sessionId')
+      return {}
+    }
+
+    // UC1: signal compaction to transcript metrics (replaces compact_boundary detection)
+    const transcriptService = this.serviceFactory.getTranscriptService(sessionId)
+    if (transcriptService) {
+      await transcriptService.signalCompaction()
+      log.info('PostCompact: compaction signaled to transcript service', { sessionId })
+    } else {
+      log.warn('PostCompact: no transcript service for session', { sessionId })
+    }
+
+    // UC2: return compaction snapshot as additionalContext (consumed once)
+    const snapshot = this.compactionSnapshots.get(sessionId)
+    if (snapshot) {
+      this.compactionSnapshots.delete(sessionId)
+      log.info('PostCompact: re-injecting compaction snapshot', {
+        sessionId,
+        snapshotLength: snapshot.length,
+      })
+      return { additionalContext: snapshot }
+    }
+
+    return {}
+  }
+
+  /**
+   * Handle PreCompact: capture staged SessionStart reminders as a compaction snapshot.
+   * The snapshot is returned by the next PostCompact call for context re-injection.
+   */
+  private async handlePreCompact(event: HookEvent, options?: { logger?: Logger }): Promise<void> {
+    const log = options?.logger ?? this.logger
+    const sessionId = event.context?.sessionId
+    if (!sessionId) return
+
+    try {
+      // Build a minimal DaemonContext for the resolve functions.
+      // We generate content from durable state (persona config, user.yaml) rather than
+      // reading from the staging service, because SessionStart reminders are non-persistent
+      // and are consumed/removed by the time PreCompact fires.
+      const minimalCtx: DaemonContext = {
+        role: 'daemon',
+        config: {
+          core: {
+            logging: {
+              level: this.configService.core.logging.level,
+              components: this.configService.core.logging.components,
+            },
+            development: { enabled: this.configService.core.development.enabled },
+          },
+          llm: {
+            defaultProfile: this.configService.llm.defaultProfile,
+            defaultFallbackProfileId: this.configService.llm.defaultFallbackProfileId,
+            profiles: this.configService.llm.profiles,
+            fallbackProfiles: this.configService.llm.fallbackProfiles,
+          },
+          getAll: () => this.configService.getAll(),
+          getFeature: <T = Record<string, unknown>>(name: string) => this.configService.getFeature<T>(name),
+        },
+        logger: log,
+        assets: this.assetResolver,
+        paths: {
+          projectDir: this.projectDir,
+          userConfigDir: this.userStateService.rootDir(),
+          projectConfigDir: this.stateService.rootDir(),
+        },
+        stateService: this.stateService,
+        // Remaining DaemonContext fields are not needed by the resolve functions
+        handlers: this.handlerRegistry,
+        staging: this.serviceFactory.getStagingService(sessionId),
+        transcript: undefined as never,
+        llm: undefined as never,
+        profileFactory: undefined as never,
+        orchestrator: this.orchestrator,
+        personaClearCache: { consume: () => this.consumeCachedPersona() },
+      }
+
+      const [personaContext, userProfileContext] = await Promise.all([
+        resolvePersonaContextForSnapshot(minimalCtx, sessionId),
+        Promise.resolve(resolveUserProfileContextForSnapshot(minimalCtx)),
+      ])
+
+      const contextParts = [personaContext, userProfileContext].filter(
+        (c): c is string => typeof c === 'string' && c.trim().length > 0
+      )
+
+      if (contextParts.length === 0) {
+        log.debug('PreCompact: no context to snapshot', { sessionId })
+        return
+      }
+
+      const snapshot = ['Context was compacted. Re-establishing session context:', '', ...contextParts].join('\n')
+
+      this.compactionSnapshots.set(sessionId, snapshot)
+      log.info('PreCompact: compaction snapshot captured', {
+        sessionId,
+        reminderCount: contextParts.length,
+        snapshotLength: snapshot.length,
+      })
+    } catch (err) {
+      log.warn('PreCompact: failed to capture snapshot', {
+        sessionId,
+        error: toErrorMessage(err),
+      })
+    }
   }
 
   /**
@@ -829,6 +969,9 @@ export class Daemon {
 
       // Clean up log counters for this session
       this.logMetrics.deleteSessionCounters(sessionId)
+
+      // Clean up compaction snapshot if PreCompact fired but PostCompact never did
+      this.compactionSnapshots.delete(sessionId)
 
       await this.serviceFactory.shutdownSession(sessionId)
 
@@ -1139,6 +1282,7 @@ export class Daemon {
       getMetric: <K extends keyof TranscriptMetrics>(key: K) => defaultMetrics[key],
       onMetricsChange: () => () => {},
       onThreshold: () => () => {},
+      signalCompaction: async () => {},
       capturePreCompactState: async () => {},
       getCompactionHistory: () => [],
     }

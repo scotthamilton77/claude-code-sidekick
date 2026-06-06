@@ -124,6 +124,19 @@ export class ServiceFactoryImpl implements ServiceFactory {
   }
 
   /**
+   * Get the cached TranscriptService for a session if it exists.
+   * Returns undefined if no service has been prepared for this session yet.
+   * Touches the session access time if the service exists.
+   */
+  getTranscriptService(sessionId: string): TranscriptService | undefined {
+    const service = this.transcriptServices.get(sessionId)
+    if (service) {
+      this.touchSession(sessionId)
+    }
+    return service
+  }
+
+  /**
    * Shutdown a session's services (called on SessionEnd).
    */
   async shutdownSession(sessionId: string): Promise<void> {

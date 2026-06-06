@@ -446,6 +446,14 @@ export class TranscriptServiceImpl implements TranscriptService {
   // Compaction Management
   // ============================================================================
 
+  async signalCompaction(): Promise<void> {
+    this.metrics.currentContextTokens = null
+    this.metrics.isPostCompactIndeterminate = true
+    await this.emitEvent('Compact', {}, this.metrics.lastProcessedLine)
+    this.notifyMetricsChange()
+    this.schedulePersistence()
+  }
+
   async capturePreCompactState(snapshotPath: string): Promise<void> {
     if (!this.transcriptPath) {
       throw new Error('TranscriptService not initialized')

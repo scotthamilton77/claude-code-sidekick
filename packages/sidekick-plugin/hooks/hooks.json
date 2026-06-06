@@ -22,6 +22,9 @@
     "PreCompact": [{
       "hooks": [{ "type": "command", "command": "npx --yes @scotthamilton77/sidekick hook pre-compact --project-dir=$CLAUDE_PROJECT_DIR" }]
     }],
+    "PostCompact": [{
+      "hooks": [{ "type": "command", "command": "npx --yes @scotthamilton77/sidekick hook post-compact --project-dir=$CLAUDE_PROJECT_DIR" }]
+    }],
     "SubagentStart": [{
       "matcher": "*",
       "hooks": [{ "type": "command", "command": "npx --yes @scotthamilton77/sidekick hook subagent-start --project-dir=$CLAUDE_PROJECT_DIR" }]

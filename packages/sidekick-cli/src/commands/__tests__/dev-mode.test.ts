@@ -73,6 +73,7 @@ describe('handleDevModeCommand', () => {
       'post-tool-use',
       'stop',
       'pre-compact',
+      'post-compact',
       'statusline',
     ]
     for (const hook of hooks) {
