@@ -177,8 +177,10 @@ export class MockTranscriptService implements TranscriptService {
   }
 
   signalCompaction(): Promise<void> {
-    this.metrics.currentContextTokens = null
-    this.metrics.isPostCompactIndeterminate = true
+    this.setMetrics({
+      currentContextTokens: null,
+      isPostCompactIndeterminate: true,
+    })
     return Promise.resolve()
   }
 
