@@ -30,24 +30,23 @@ All three fields are optional. The Zod schema uses `.optional()` with defaults a
 
 ## CleanupPayload Extension
 
-`CleanupPayload` gains two new optional fields:
+`CleanupPayload` gains one new optional field:
 
 ```typescript
 interface CleanupPayload {
   maxAgeMs?: number        // existing — session retention
   dryRun?: boolean         // existing
   logMaxAgeMs?: number     // new — log file retention
-  logsDir?: string         // new — path to logs directory
 }
 ```
 
-Both new fields are optional. The handler resolves them from config at dispatch time if not provided in the payload.
+`logMaxAgeMs` is optional, mirroring the existing `maxAgeMs`. The enqueuer resolves both from config (days → ms) at dispatch time. The logs directory is **not** a payload field: the handler resolves it from `stateService.logsDir()`, symmetric with how the existing session loop uses `stateService.sessionsDir()`.
 
 ## CleanupHandler Changes
 
 `cleanup.handler.ts` gains a second phase after the existing session pruning loop:
 
-1. Resolve `logsDir` (from payload or `stateService.logsDir()`)
+1. Resolve `logsDir` from `stateService.logsDir()`
 2. List all files in `.sidekick/logs/`
 3. For each file: check `mtime`; if `age > logMaxAgeMs`, delete (or log dry-run)
 4. Respects `ctx.signal.aborted` between files — same pattern as session loop
