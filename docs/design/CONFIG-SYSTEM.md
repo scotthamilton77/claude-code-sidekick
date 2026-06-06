@@ -70,6 +70,14 @@ export const CoreConfigSchema = z.object({
   daemon: z.object({
     idleTimeoutMs: z.number().min(0),
     shutdownTimeoutMs: z.number().min(0),
+    projects: z.object({
+      retentionDays: z.number().min(1),      // default 30
+    }).strict(),
+    cleanup: z.object({
+      sessionMaxAgeDays: z.number().min(1),  // default 7
+      logMaxAgeDays: z.number().min(1),      // default 30
+      intervalHours: z.number().min(1),      // default 4
+    }).strict(),
   }).strict(),
   ipc: z.object({
     connectTimeoutMs: z.number().min(0),

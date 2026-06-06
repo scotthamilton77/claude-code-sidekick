@@ -62,6 +62,8 @@ export interface CleanupPayload extends TaskPayloadBase {
   maxAgeMs?: number
   /** If true, perform dry-run without actual deletion */
   dryRun?: boolean
+  /** Maximum age in milliseconds for log files to retain */
+  logMaxAgeMs?: number
 }
 
 /**
@@ -96,6 +98,7 @@ export const ResumeGenerationPayloadSchema = z.object({
 export const CleanupPayloadSchema = z.object({
   maxAgeMs: z.number().optional(),
   dryRun: z.boolean().optional(),
+  logMaxAgeMs: z.number().optional(),
 })
 
 export const MetricsPersistPayloadSchema = z.object({

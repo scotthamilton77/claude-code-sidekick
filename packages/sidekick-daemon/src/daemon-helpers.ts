@@ -63,6 +63,15 @@ export function resolveTranscriptPath(
   return transcriptPath
 }
 
+/**
+ * Decide whether to enqueue a cleanup task at daemon startup.
+ * Skips if a cleanup ran within the interval window.
+ */
+export function shouldRunStartupCleanup(lastCleanupAt: number | undefined, intervalMs: number, now: number): boolean {
+  if (lastCleanupAt === undefined) return true
+  return now - lastCleanupAt >= intervalMs
+}
+
 /** Read persona injection enabled flag from config (defaults to true). */
 export function getPersonaInjectionEnabled(config: ConfigService): boolean {
   type PersonaSettings = { personas?: { injectPersonaIntoClaude?: boolean } }

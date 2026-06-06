@@ -25,6 +25,10 @@ daemon:
   shutdownTimeoutMs: <number>   # Graceful shutdown timeout
   projects:
     retentionDays: <number>     # Auto-prune projects inactive for this many days
+  cleanup:
+    sessionMaxAgeDays: <number> # Prune session dirs older than this many days
+    logMaxAgeDays: <number>     # Prune log files older than this many days
+    intervalHours: <number>     # Cleanup cadence (also runs at startup)
 
 ipc:
   connectTimeoutMs: <number>
@@ -81,10 +85,17 @@ Components inherit `logging.level` if not listed. Component names match the key 
 | `daemon.idleTimeoutMs` | number | 300000 | Shutdown after 5 min idle |
 | `daemon.shutdownTimeoutMs` | number | 30000 | Graceful shutdown wait (30s) |
 | `daemon.projects.retentionDays` | number | 30 | Auto-prune projects from the daemon registry after this many days of inactivity (used by UI discovery) |
+| `daemon.cleanup.sessionMaxAgeDays` | number | 7 | Prune session directories older than this many days |
+| `daemon.cleanup.logMaxAgeDays` | number | 30 | Prune log files older than this many days |
+| `daemon.cleanup.intervalHours` | number | 4 | How often the cleanup task runs (also runs once at daemon startup) |
 
 ### Project Registry
 
 The daemon keeps a registry of recently-active projects so the web UI (`npx @scotthamilton77/sidekick ui`) can surface them. Projects untouched for `daemon.projects.retentionDays` days are pruned automatically. Set higher if you switch infrequently between many projects; set lower if your registry feels cluttered.
+
+### Periodic Cleanup
+
+A cleanup task prunes both old session directories and old log files (in `.sidekick/logs/`) by modification time. It is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` — and then re-enqueued every `daemon.cleanup.intervalHours`. Session directories older than `daemon.cleanup.sessionMaxAgeDays` and log files older than `daemon.cleanup.logMaxAgeDays` are removed. This age-based log pruning is separate from log rotation (`logging.rotation`); it is an additional time-based safety net.
 
 ### IPC (Inter-Process Communication)
 

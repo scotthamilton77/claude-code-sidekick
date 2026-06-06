@@ -24,6 +24,8 @@ export interface TimerManagerDeps {
   onIdle: () => Promise<void>
   /** Called on each heartbeat tick (write daemon status). */
   onHeartbeat: () => Promise<void>
+  /** Called when the cleanup timer fires (daemon should enqueue a cleanup task). */
+  onCleanup: () => Promise<void>
 }
 
 export class TimerManager {
@@ -34,6 +36,7 @@ export class TimerManager {
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null
   private evictionTimer: ReturnType<typeof setInterval> | null = null
   private registryHeartbeatInterval: ReturnType<typeof setInterval> | null = null
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private deps: TimerManagerDeps) {
     this.startTime = deps.startTime
@@ -97,6 +100,22 @@ export class TimerManager {
     this.clearTimer('evictionTimer')
   }
 
+  /** Start periodic cleanup timer (runs every config.core.daemon.cleanup.intervalHours hours). */
+  startCleanupTimer(): void {
+    const intervalMs = this.deps.configService.core.daemon.cleanup.intervalHours * 60 * 60 * 1000
+    this.cleanupTimer = setInterval(() => {
+      void this.deps.onCleanup()
+    }, intervalMs)
+    this.cleanupTimer.unref()
+
+    this.deps.logger.info('Cleanup timer started', { intervalMs })
+    logEvent(this.deps.logger, LogEvents.cleanupTimerStarted({ intervalMs }))
+  }
+
+  stopCleanupTimer(): void {
+    this.clearTimer('cleanupTimer')
+  }
+
   /** Register this project in the user-level registry for UI discovery. */
   async registerProject(): Promise<void> {
     try {
@@ -126,6 +145,7 @@ export class TimerManager {
     this.startIdleCheck()
     this.startHeartbeat()
     this.startEvictionTimer()
+    this.startCleanupTimer()
     await this.registerProject()
     this.startRegistryHeartbeat()
   }
@@ -134,11 +154,12 @@ export class TimerManager {
     this.stopIdleCheck()
     this.stopHeartbeat()
     this.stopEvictionTimer()
+    this.stopCleanupTimer()
     this.stopRegistryHeartbeat()
   }
 
   private clearTimer(
-    field: 'idleCheckInterval' | 'heartbeatInterval' | 'evictionTimer' | 'registryHeartbeatInterval'
+    field: 'idleCheckInterval' | 'heartbeatInterval' | 'evictionTimer' | 'registryHeartbeatInterval' | 'cleanupTimer'
   ): void {
     if (this[field]) {
       clearInterval(this[field])

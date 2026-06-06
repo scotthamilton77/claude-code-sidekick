@@ -17,6 +17,7 @@ import {
   logEvent,
   SessionLogWriter,
   setSessionLogWriter,
+  TaskTypes,
   toErrorMessage,
   type AssetResolver,
   type ConfigService,
@@ -49,6 +50,7 @@ import type {
   DaemonContext,
   RuntimePaths,
   ProfileProviderFactory as ProfileProviderFactoryInterface,
+  CleanupReason,
 } from '@sidekick/types'
 import type { LLMProvider } from '@sidekick/shared-providers'
 import { homedir } from 'os'
@@ -60,7 +62,13 @@ import { registerStandardTaskHandlers } from './task-handlers.js'
 import { TaskRegistry } from './task-registry.js'
 import { TaskEngine } from './task-engine.js'
 import { stagePersonaTransition } from './persona-transition.js'
-import { VERSION, diffConfigs, resolveTranscriptPath, getPersonaInjectionEnabled } from './daemon-helpers.js'
+import {
+  VERSION,
+  diffConfigs,
+  resolveTranscriptPath,
+  getPersonaInjectionEnabled,
+  shouldRunStartupCleanup,
+} from './daemon-helpers.js'
 import { writePid, writeToken, cleanup, setupErrorHandlers } from './daemon-io.js'
 import { TimerManager } from './daemon-timer-manager.js'
 import { LogMetricsManager } from './daemon-log-metrics.js'
@@ -257,6 +265,7 @@ export class Daemon {
       startTime,
       onIdle: () => this.stop(),
       onHeartbeat: () => this.logMetrics.writeHeartbeat(),
+      onCleanup: () => this.enqueueCleanup('timer'),
     })
 
     // Initialize Context Metrics Service
@@ -346,7 +355,23 @@ export class Daemon {
       // 8b. Start persona watcher for CLI-written persona changes
       this.personaWatcher.start()
 
-      // 9–12. Start all periodic timers (idle, heartbeat, eviction, registry)
+      // Enqueue a startup cleanup unless one ran within the interval
+      const cleanupCfg = this.configService.core.daemon.cleanup
+      const cleanupIntervalMs = cleanupCfg.intervalHours * 60 * 60 * 1000
+      const registryState = await this.taskRegistry.getState()
+      const lastCleanupAt = registryState.lastCleanupAt
+      if (shouldRunStartupCleanup(lastCleanupAt, cleanupIntervalMs, Date.now())) {
+        await this.enqueueCleanup('startup')
+      } else if (lastCleanupAt !== undefined) {
+        // Only reachable when a prior cleanup ran, so lastCleanupAt is defined.
+        this.logger.info('Cleanup skipped — ran recently', {
+          lastCleanupAt,
+          intervalMs: cleanupIntervalMs,
+        })
+        logEvent(this.logger, LogEvents.cleanupSkippedRecent({ lastCleanupAt, intervalMs: cleanupIntervalMs }))
+      }
+
+      // 9–12. Start all periodic timers (idle, heartbeat, eviction, registry, cleanup)
       await this.timerManager.startAll()
 
       this.logger.info('Daemon started successfully')
@@ -1273,6 +1298,20 @@ export class Daemon {
 
     // Delegate P&R baseline cleanup to orchestrator (centralizes coordination logic)
     await this.orchestrator.onUserPromptSubmit(sessionId)
+  }
+
+  /** Build the cleanup payload from config and enqueue a cleanup task. */
+  private enqueueCleanup(reason: CleanupReason): Promise<void> {
+    const cleanup = this.configService.core.daemon.cleanup
+    const payload = {
+      maxAgeMs: cleanup.sessionMaxAgeDays * 24 * 60 * 60 * 1000,
+      logMaxAgeMs: cleanup.logMaxAgeDays * 24 * 60 * 60 * 1000,
+      dryRun: false,
+    }
+    this.taskEngine.enqueue(TaskTypes.CLEANUP, payload)
+    this.logger.info('Cleanup task enqueued', { reason })
+    logEvent(this.logger, LogEvents.cleanupTaskEnqueued({ reason }))
+    return Promise.resolve()
   }
 
   // ── Delegation shims — existing tests type-cast to call these ─────────

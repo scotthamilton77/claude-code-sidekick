@@ -36,6 +36,11 @@ import type {
   IpcServerStartedEvent,
   ConfigWatcherStartedEvent,
   SessionEvictionStartedEvent,
+  CleanupReason,
+  CleanupTimerStartedEvent,
+  CleanupTaskEnqueuedEvent,
+  CleanupSkippedRecentEvent,
+  CleanupLogCompletedEvent,
   ResumeGeneratingEvent,
   ResumeUpdatedEvent,
   ResumeSkippedEvent,
@@ -287,6 +292,50 @@ export const LogEvents = {
       payload: {
         intervalMs: metadata.intervalMs,
       },
+    }
+  },
+
+  /** Create a CleanupTimerStarted event (logged when the cleanup timer starts). */
+  cleanupTimerStarted(metadata: { intervalMs: number }): CleanupTimerStartedEvent {
+    return {
+      type: 'cleanup:timer-started',
+      time: Date.now(),
+      source: 'daemon',
+      context: EMPTY_CONTEXT,
+      payload: { intervalMs: metadata.intervalMs },
+    }
+  },
+
+  /** Create a CleanupTaskEnqueued event (logged when a cleanup task is enqueued). */
+  cleanupTaskEnqueued(metadata: { reason: CleanupReason }): CleanupTaskEnqueuedEvent {
+    return {
+      type: 'cleanup:task-enqueued',
+      time: Date.now(),
+      source: 'daemon',
+      context: EMPTY_CONTEXT,
+      payload: { reason: metadata.reason },
+    }
+  },
+
+  /** Create a CleanupSkippedRecent event (logged when startup cleanup is skipped). */
+  cleanupSkippedRecent(metadata: { lastCleanupAt: number; intervalMs: number }): CleanupSkippedRecentEvent {
+    return {
+      type: 'cleanup:skipped-recent',
+      time: Date.now(),
+      source: 'daemon',
+      context: EMPTY_CONTEXT,
+      payload: { lastCleanupAt: metadata.lastCleanupAt, intervalMs: metadata.intervalMs },
+    }
+  },
+
+  /** Create a CleanupLogCompleted event (logged when log pruning finishes). */
+  cleanupLogCompleted(metadata: { cleaned: number; skipped: number; dryRun: boolean }): CleanupLogCompletedEvent {
+    return {
+      type: 'cleanup:log-completed',
+      time: Date.now(),
+      source: 'daemon',
+      context: EMPTY_CONTEXT,
+      payload: { cleaned: metadata.cleaned, skipped: metadata.skipped, dryRun: metadata.dryRun },
     }
   },
 

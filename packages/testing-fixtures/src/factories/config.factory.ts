@@ -40,6 +40,7 @@ const DEFAULT_CONFIG: SidekickConfig = {
       idleTimeoutMs: 300000,
       shutdownTimeoutMs: 30000,
       projects: { retentionDays: 30 },
+      cleanup: { sessionMaxAgeDays: 7, logMaxAgeDays: 30, intervalHours: 4 },
     },
     ipc: {
       connectTimeoutMs: 5000,

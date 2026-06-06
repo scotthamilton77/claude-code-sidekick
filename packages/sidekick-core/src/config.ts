@@ -123,11 +123,23 @@ const ProjectsSchema = z
   })
   .strict()
 
+const CleanupSchema = z
+  .object({
+    sessionMaxAgeDays: z.number().min(1).default(7),
+    logMaxAgeDays: z.number().min(1).default(30),
+    intervalHours: z.number().min(1).default(4),
+  })
+  .strict()
+
 const DaemonSchema = z
   .object({
     idleTimeoutMs: z.number().min(0),
     shutdownTimeoutMs: z.number().min(0),
     projects: ProjectsSchema.default({ retentionDays: 30 }),
+    // Per-field defaults (see CleanupSchema) make any subset of keys valid —
+    // partial overrides are filled at parse time. The object-level default
+    // covers the case where `cleanup` is omitted entirely.
+    cleanup: CleanupSchema.default({ sessionMaxAgeDays: 7, logMaxAgeDays: 30, intervalHours: 4 }),
   })
   .strict()
 

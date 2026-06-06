@@ -185,9 +185,11 @@ Handlers may trigger **tasks**—long-running async jobs that run off the critic
 
 | Task Type             | Triggered By               | Output                                        |
 | --------------------- | -------------------------- | --------------------------------------------- |
-| `cleanup`             | Periodic timer             | Prunes old session data                       |
+| `cleanup`             | Startup + every N hours    | Prunes old session dirs and log files         |
 
 > **Note**: Session summary and resume generation are handled by event-driven handlers in `feature-session-summary`, not by background tasks. See `docs/design/FEATURE-SESSION-SUMMARY.md`.
+
+**Cleanup scheduling.** The `cleanup` task is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` (tracked via `lastCleanupAt` in the task registry) — and then re-enqueued every `daemon.cleanup.intervalHours` by a timer in `TimerManager`. The handler prunes both **session directories** (older than `daemon.cleanup.sessionMaxAgeDays`) and **log files** in `.sidekick/logs/` (older than `daemon.cleanup.logMaxAgeDays`), both by modification time; only files are pruned in the logs directory. The three thresholds are configured under `daemon.cleanup` (`sessionMaxAgeDays`, `logMaxAgeDays`, `intervalHours`). Age-based log pruning is independent of log rotation (`pino-roll`, see §6.3) — it is an additional time-based safety net.
 
 ### 4.4 Watcher Service
 

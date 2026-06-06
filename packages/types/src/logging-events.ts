@@ -164,6 +164,30 @@ export interface SessionEvictionStartedEvent extends LoggingEventBase<SessionEvi
   source: 'daemon'
 }
 
+/** Periodic cleanup timer started. */
+export interface CleanupTimerStartedEvent extends LoggingEventBase<CleanupTimerStartedPayload> {
+  type: 'cleanup:timer-started'
+  source: 'daemon'
+}
+
+/** A cleanup task was enqueued (at startup or by the timer). */
+export interface CleanupTaskEnqueuedEvent extends LoggingEventBase<CleanupTaskEnqueuedPayload> {
+  type: 'cleanup:task-enqueued'
+  source: 'daemon'
+}
+
+/** Startup cleanup skipped because a cleanup ran within the interval. */
+export interface CleanupSkippedRecentEvent extends LoggingEventBase<CleanupSkippedRecentPayload> {
+  type: 'cleanup:skipped-recent'
+  source: 'daemon'
+}
+
+/** Log-file pruning phase finished. */
+export interface CleanupLogCompletedEvent extends LoggingEventBase<CleanupLogCompletedPayload> {
+  type: 'cleanup:log-completed'
+  source: 'daemon'
+}
+
 /** Emitted when session summary LLM generation begins. */
 export interface SessionSummaryStartEvent extends LoggingEventBase<SessionSummaryStartPayload> {
   type: 'session-summary:start'
@@ -375,6 +399,10 @@ export type DaemonLoggingEvent =
   | IpcServerStartedEvent
   | ConfigWatcherStartedEvent
   | SessionEvictionStartedEvent
+  | CleanupTimerStartedEvent
+  | CleanupTaskEnqueuedEvent
+  | CleanupSkippedRecentEvent
+  | CleanupLogCompletedEvent
   | SessionSummaryStartEvent
   | SessionSummaryFinishEvent
   | SnarkyMessageStartEvent
@@ -680,6 +708,32 @@ export interface ConfigWatcherStartedPayload {
 /** Payload for `session:eviction-started` — session eviction timer started. */
 export interface SessionEvictionStartedPayload {
   intervalMs: number
+}
+
+/** Payload for `cleanup:timer-started` — periodic cleanup timer started. */
+export interface CleanupTimerStartedPayload {
+  intervalMs: number
+}
+
+/** Why a cleanup task was enqueued: at daemon startup or by the periodic timer. */
+export type CleanupReason = 'startup' | 'timer'
+
+/** Payload for `cleanup:task-enqueued` — a cleanup task was enqueued. */
+export interface CleanupTaskEnqueuedPayload {
+  reason: CleanupReason
+}
+
+/** Payload for `cleanup:skipped-recent` — startup cleanup skipped (ran recently). */
+export interface CleanupSkippedRecentPayload {
+  lastCleanupAt: number
+  intervalMs: number
+}
+
+/** Payload for `cleanup:log-completed` — log-file pruning phase finished. */
+export interface CleanupLogCompletedPayload {
+  cleaned: number
+  skipped: number
+  dryRun: boolean
 }
 
 /** Payload for `session-summary:skipped` — summary update was skipped. */
