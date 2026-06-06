@@ -135,12 +135,22 @@ directory; the dual-scope contract is preserved unchanged.
    sessions/state/logs regenerate. No file moving of live daemon state.
 
 2. **Doctor cleanup** (`sidekick doctor`, reusing the existing doctor-check +
-   `gitignore.ts` pattern), idempotent:
+   `gitignore.ts` pattern), idempotent and **gated on no legacy daemon being live**:
+   - **Live-daemon safety gate (runs first).** Read the legacy
+     `<project>/.sidekick/sidekickd.pid` (and `.lock`). A pre-upgrade daemon may
+     still be running against the old paths while the upgraded CLI targets
+     `projectStateDir`; deleting its `pid`/`token`/`lock`/`state` would orphan it,
+     break client auth/coordination, and erase recovery logs. If the referenced
+     process is alive, **refuse destructive removal**: report that a pre-upgrade
+     daemon is still running and require it be stopped (`sidekick daemon stop` /
+     `kill`) before re-running. Proceed past the gate only when no legacy daemon is
+     live (process absent or stopped). Risk-asymmetric default: when liveness is
+     uncertain, do **not** delete.
    - Detect leftover runtime entries in `<project>/.sidekick/` (`sessions/`,
      `state/`, `logs/`, `sidekickd.*`, `setup-status.json`) and remove them.
    - Trim the managed `.gitignore` section to only the files that remain and must
      stay untracked: `.env`, `.env.local`, `*.local.yaml`, `assets.local/`.
-   - Report what was removed/trimmed; with `--fix`, apply.
+   - Report what was removed/trimmed; with `--fix`, apply (still subject to the gate).
 
 After cleanup, `<project>/.sidekick/` contains only committable config plus a small
 gitignore section for secrets/overrides.
@@ -163,8 +173,9 @@ gitignore section for secrets/overrides.
   project → user root) using the existing `encodeProjectPath`.
 - Unit: updated `path-resolver.ts` and `transport.ts` resolver tests asserting the
   new state root and that `getSocketPath()` is unchanged.
-- Unit: doctor cleanup — detects old runtime entries, removes them, trims the
-  gitignore section, and is idempotent on a second run.
+- Unit: doctor cleanup — live-daemon safety gate (legacy pid alive → refuse
+  removal; stale or absent pid → proceed), detects and removes old runtime entries,
+  trims the gitignore section, and is idempotent on a second run.
 - IPC-touching tests run with `dangerouslyDisableSandbox` per project rules.
 - Verification gate: `pnpm build && pnpm typecheck && pnpm lint` (fresh worktree
   requires `pnpm install` + `pnpm build` first).
