@@ -1,5 +1,6 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 
 // ============================================================================
 // Types
@@ -49,7 +50,7 @@ const FILE_KEY_TO_PROP: Record<string, keyof Omit<ApiStateSnapshot, 'timestamp'>
  * Falls back to reading current state files if the journal doesn't exist.
  */
 export async function parseStateSnapshots(projectDir: string, sessionId: string): Promise<ApiStateSnapshot[]> {
-  const journalPath = join(projectDir, '.sidekick', 'sessions', sessionId, 'state-history.jsonl')
+  const journalPath = join(projectStateDir(projectDir), 'sessions', sessionId, 'state-history.jsonl')
 
   let content: string
   try {
@@ -145,7 +146,7 @@ function isValidEntry(value: unknown): value is JournalEntry {
 // ============================================================================
 
 async function fallbackFromCurrentFiles(projectDir: string, sessionId: string): Promise<ApiStateSnapshot[]> {
-  const stateDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'state')
+  const stateDir = join(projectStateDir(projectDir), 'sessions', sessionId, 'state')
 
   let files: string[]
   try {

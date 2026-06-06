@@ -1,6 +1,7 @@
 import { readFile, stat, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 import { findLogFiles, readLogFile, generateLabel, TIMELINE_EVENT_TYPES, type RawLogEntry, type TimelineSidekickEventType } from './timeline-api.js'
 import { computeLEDStates } from './led-state.js'
 
@@ -498,7 +499,7 @@ function sidekickEventToTranscriptLine(entry: RawLogEntry): ApiTranscriptLine {
  * Read Sidekick events for a session from NDJSON log files.
  */
 async function readSidekickEvents(projectDir: string, sessionId: string): Promise<ApiTranscriptLine[]> {
-  const logsDir = join(projectDir, '.sidekick', 'logs')
+  const logsDir = join(projectStateDir(projectDir), 'logs')
 
   const [cliFiles, daemonFiles] = await Promise.all([
     findLogFiles(logsDir, 'sidekick.'),

@@ -1,7 +1,7 @@
 import { readdir, readFile, stat, access } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 import type { Logger } from '@sidekick/types'
-import { toErrorMessage } from '@sidekick/core'
+import { projectStateDir, toErrorMessage } from '@sidekick/core'
 import { getGitBranch } from './git-branch-cache.js'
 
 /** Heartbeat recency threshold (matches daemon's 5s interval) */
@@ -162,10 +162,11 @@ export async function getProjectById(registryRoot: string, projectId: string, lo
 }
 
 /**
- * List all sessions for a project by scanning its .sidekick/sessions/ directory.
+ * List all sessions for a project by scanning its runtime-state sessions/ directory
+ * (under ~/.sidekick/projects/<encoded-id>/).
  */
 export async function listSessions(projectDir: string, isProjectActive = false, logger?: Logger): Promise<ApiSession[]> {
-  const sessionsDir = join(projectDir, '.sidekick', 'sessions')
+  const sessionsDir = join(projectStateDir(projectDir), 'sessions')
 
   let dirents
   try {

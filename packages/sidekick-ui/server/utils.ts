@@ -2,6 +2,7 @@ import { access } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, join } from 'node:path'
 import { StatusError } from 'itty-router'
+import { projectStateDir } from '@sidekick/core'
 import { getProjectById } from './sessions-api.js'
 import type { ApiProject } from './sessions-api.js'
 import type { ApiContext, ApiRequest } from './types.js'
@@ -50,7 +51,7 @@ export async function requireProject(registryRoot: string, projectId: string): P
  * Verify a session directory exists, throwing StatusError(404) if missing.
  */
 export async function requireSession(projectDir: string, sessionId: string): Promise<void> {
-  const sessionDir = join(projectDir, '.sidekick', 'sessions', sessionId)
+  const sessionDir = join(projectStateDir(projectDir), 'sessions', sessionId)
   try {
     await access(sessionDir)
   } catch {

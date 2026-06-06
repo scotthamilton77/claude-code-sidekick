@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { projectStateDir } from '@sidekick/core'
 
 /**
  * The 19 Sidekick event types visible in the timeline UI.
@@ -246,8 +247,8 @@ export async function findLogFiles(logsDir: string, prefix: string): Promise<str
 /**
  * Parse timeline events from sidekick log files for a given session.
  *
- * Always reads aggregate logs (.sidekick/logs/) for pre-migration events.
- * Also reads per-session logs (.sidekick/sessions/{sessionId}/logs/) when
+ * Always reads aggregate logs (<stateDir>/logs/) for pre-migration events.
+ * Also reads per-session logs (<stateDir>/sessions/{sessionId}/logs/) when
  * they exist (post-rollout). Merges and deduplicates by time+type so that
  * sessions that span the rollout boundary show a complete timeline.
  */
@@ -255,8 +256,9 @@ export async function parseTimelineEvents(
   projectDir: string,
   sessionId: string
 ): Promise<TimelineEvent[]> {
-  const sessionLogsDir = join(projectDir, '.sidekick', 'sessions', sessionId, 'logs')
-  const aggregateLogsDir = join(projectDir, '.sidekick', 'logs')
+  const stateDir = projectStateDir(projectDir)
+  const sessionLogsDir = join(stateDir, 'sessions', sessionId, 'logs')
+  const aggregateLogsDir = join(stateDir, 'logs')
 
   // Run all directory listings in parallel — none depend on each other
   const [sessionCliFiles, sessionDaemonFiles, cliFiles, daemonFiles] = await Promise.all([

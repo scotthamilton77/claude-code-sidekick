@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 
 // Mock node:fs/promises
 const mockReadFile = vi.fn()
@@ -186,6 +188,31 @@ describe('parseStateSnapshots — journal reconstruction', () => {
     expect(snapshots[2].timestamp).toBe(3000)
     // Persona at ts=3000 should be 'later', overriding 'earlier' from ts=2000
     expect(snapshots[2].sessionPersona).toEqual({ persona_id: 'later' })
+  })
+})
+
+// ============================================================================
+// Path resolution (state lives under the project state dir, not <projectDir>/.sidekick)
+// ============================================================================
+
+describe('parseStateSnapshots — path resolution', () => {
+  it('reads the journal from the project state dir', async () => {
+    mockReadFile.mockResolvedValue('')
+    await parseStateSnapshots('/fake/project', 'sess-1')
+    expect(mockReadFile).toHaveBeenCalledWith(
+      join(projectStateDir('/fake/project'), 'sessions', 'sess-1', 'state-history.jsonl'),
+      'utf-8'
+    )
+  })
+
+  it('falls back to the state dir under the project state dir when journal is absent', async () => {
+    const enoentError = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    mockReadFile.mockRejectedValue(enoentError)
+    mockReaddir.mockRejectedValue(enoentError)
+    await parseStateSnapshots('/fake/project', 'sess-1')
+    expect(mockReaddir).toHaveBeenCalledWith(
+      join(projectStateDir('/fake/project'), 'sessions', 'sess-1', 'state')
+    )
   })
 })
 

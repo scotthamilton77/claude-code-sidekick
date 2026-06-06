@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { join } from 'node:path'
 import type { Logger } from '@sidekick/types'
+import { projectStateDir } from '@sidekick/core'
 import { listProjects, getProjectById, listSessions } from '../sessions-api.js'
 
 /** Inline fake logger — avoids CJS/ESM incompatibility with @sidekick/testing-fixtures */
@@ -128,6 +130,15 @@ describe('listSessions', () => {
     mockReaddir.mockRejectedValue(new Error('ENOENT'))
     const result = await listSessions('/fake/project')
     expect(result).toEqual([])
+  })
+
+  it('scans the sessions dir under the project state dir, not <projectDir>/.sidekick', async () => {
+    mockReaddir.mockRejectedValue(new Error('ENOENT'))
+    await listSessions('/fake/project')
+    expect(mockReaddir).toHaveBeenCalledWith(
+      join(projectStateDir('/fake/project'), 'sessions'),
+      expect.anything()
+    )
   })
 
   it('returns sessions from session directories', async () => {
@@ -338,7 +349,7 @@ describe('listSessions — logging', () => {
     await listSessions('/fake/project', false, logger)
 
     expect(logger.debug).toHaveBeenCalledWith('Sessions directory not readable', {
-      sessionsDir: expect.stringContaining('.sidekick/sessions'),
+      sessionsDir: join(projectStateDir('/fake/project'), 'sessions'),
       error: 'EACCES',
     })
   })
