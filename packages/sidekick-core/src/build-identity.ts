@@ -21,9 +21,7 @@ const NO_DIST_SENTINEL = 'nodist'
  * the real fingerprint.
  */
 export function computeBuildIdentity(
-  injectedVersion: string | undefined = typeof __SIDEKICK_VERSION__ !== 'undefined'
-    ? __SIDEKICK_VERSION__
-    : undefined,
+  injectedVersion: string | undefined = typeof __SIDEKICK_VERSION__ !== 'undefined' ? __SIDEKICK_VERSION__ : undefined,
   devFingerprint: () => string = computeDevFingerprint
 ): string {
   return injectedVersion !== undefined ? injectedVersion : DEV_PREFIX + devFingerprint()

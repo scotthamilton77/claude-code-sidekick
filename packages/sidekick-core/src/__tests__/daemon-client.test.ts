@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { createConsoleLogger } from '../logger.js'
 import { getPidPath, getSocketPath, getTokenPath, getUserPidPath, getUserDaemonsDir } from '../ipc/transport.js'
 import { killAllDaemons, killZombieDaemons, findZombieDaemons, DaemonClient, UserPidInfo } from '../daemon-client.js'
+import { computeBuildIdentity } from '../build-identity.js'
 
 // Mock child_process.spawn and execFile
 vi.mock('child_process', () => ({
@@ -237,8 +238,10 @@ describe('DaemonClient', () => {
       await fs.writeFile(getTokenPath(tmpProjectDir), token)
       await fs.writeFile(getPidPath(tmpProjectDir), process.pid.toString())
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const clientVersion: string = require('../../package.json').version
+      // The client compares the daemon's handshake version against its own build
+      // identity (computeBuildIdentity), so the "matching" fixture must use the
+      // same source — not the root package.json version.
+      const clientVersion: string = computeBuildIdentity()
 
       const handler = vi.fn().mockImplementation((method: string, params: unknown) => {
         const p = params as Record<string, unknown>
@@ -432,8 +435,10 @@ describe('DaemonClient', () => {
       await fs.writeFile(getTokenPath(tmpProjectDir), token)
       await fs.writeFile(getPidPath(tmpProjectDir), process.pid.toString())
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const clientVersion: string = require('../../package.json').version
+      // The client compares the daemon's handshake version against its own build
+      // identity (computeBuildIdentity), so the "matching" fixture must use the
+      // same source — not the root package.json version.
+      const clientVersion: string = computeBuildIdentity()
 
       const handler = vi.fn().mockImplementation((method: string, params: unknown) => {
         const p = params as Record<string, unknown>

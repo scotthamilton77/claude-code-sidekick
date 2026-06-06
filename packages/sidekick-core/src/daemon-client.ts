@@ -22,6 +22,7 @@ import {
 import { Logger } from './logger.js'
 import { isInSandbox } from './sandbox.js'
 import { toErrorMessage } from './error-utils.js'
+import { computeBuildIdentity } from './build-identity.js'
 
 /**
  * Lockfile timeout and retry settings for daemon startup serialization.
@@ -50,9 +51,10 @@ interface HandshakeResponse {
   status: string
 }
 
-// Read version from root package.json (single source of truth for monorepo)
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-const CLIENT_VERSION: string = require('../../../package.json').version
+// Build identity compared in the daemon handshake: the published version in a
+// bundle, or a dev build fingerprint when unbundled. Computed fresh per CLI
+// invocation (each hook is a new process) so it reflects the current on-disk code.
+const CLIENT_VERSION: string = computeBuildIdentity()
 
 export class DaemonClient {
   private projectDir: string
