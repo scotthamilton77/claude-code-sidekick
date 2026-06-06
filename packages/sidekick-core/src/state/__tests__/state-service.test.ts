@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { z } from 'zod'
 import type { Logger } from '@sidekick/types'
 import { StateService, StateNotFoundError, StateCorruptError } from '../state-service.js'
+import { projectStateDir } from '../../sidekick-paths.js'
 
 // ============================================================================
 // Test Utilities
@@ -391,64 +392,71 @@ describe('StateService', () => {
   // ============================================================================
 
   describe('path accessors', () => {
+    // Project-scope state is redirected to ~/.sidekick/projects/<encoded-id>/.
+    // testDir is assigned in the outer beforeEach, so derive the root per-test.
+    let stateRoot: string
+    beforeEach(() => {
+      stateRoot = projectStateDir(testDir)
+    })
+
     it('sessionStateDir returns correct path', () => {
       const path = state.sessionStateDir('test-session-123')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions', 'test-session-123', 'state'))
+      expect(path).toBe(join(stateRoot, 'sessions', 'test-session-123', 'state'))
     })
 
     it('sessionStagingDir returns correct path', () => {
       const path = state.sessionStagingDir('test-session-123')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions', 'test-session-123', 'stage'))
+      expect(path).toBe(join(stateRoot, 'sessions', 'test-session-123', 'stage'))
     })
 
     it('rootDir returns correct path', () => {
       const path = state.rootDir()
 
-      expect(path).toBe(join(testDir, '.sidekick'))
+      expect(path).toBe(stateRoot)
     })
 
     it('sessionsDir returns correct path', () => {
       const path = state.sessionsDir()
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions'))
+      expect(path).toBe(join(stateRoot, 'sessions'))
     })
 
     it('sessionRootDir returns correct path', () => {
       const path = state.sessionRootDir('test-session-456')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions', 'test-session-456'))
+      expect(path).toBe(join(stateRoot, 'sessions', 'test-session-456'))
     })
 
     it('globalStateDir returns correct path', () => {
       const path = state.globalStateDir()
 
-      expect(path).toBe(join(testDir, '.sidekick', 'state'))
+      expect(path).toBe(join(stateRoot, 'state'))
     })
 
     it('logsDir returns correct path', () => {
       const path = state.logsDir()
 
-      expect(path).toBe(join(testDir, '.sidekick', 'logs'))
+      expect(path).toBe(join(stateRoot, 'logs'))
     })
 
     it('sessionStatePath returns correct path', () => {
       const path = state.sessionStatePath('sess-1', 'my-state.json')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions', 'sess-1', 'state', 'my-state.json'))
+      expect(path).toBe(join(stateRoot, 'sessions', 'sess-1', 'state', 'my-state.json'))
     })
 
     it('globalStatePath returns correct path', () => {
       const path = state.globalStatePath('global.json')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'state', 'global.json'))
+      expect(path).toBe(join(stateRoot, 'state', 'global.json'))
     })
 
     it('hookStagingDir returns correct path', () => {
       const path = state.hookStagingDir('sess-1', 'UserPromptSubmit')
 
-      expect(path).toBe(join(testDir, '.sidekick', 'sessions', 'sess-1', 'stage', 'UserPromptSubmit'))
+      expect(path).toBe(join(stateRoot, 'sessions', 'sess-1', 'stage', 'UserPromptSubmit'))
     })
   })
 

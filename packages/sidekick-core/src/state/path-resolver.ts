@@ -7,6 +7,7 @@
  */
 
 import { join } from 'node:path'
+import { projectStateDir } from '../sidekick-paths.js'
 
 /**
  * Internal path resolver for state file locations.
@@ -16,7 +17,10 @@ export class PathResolver {
   private readonly stateBase: string
 
   constructor(projectRoot: string, stateDir = '.sidekick') {
-    this.stateBase = join(projectRoot, stateDir)
+    // stateDir '' is the user-scope sentinel: projectRoot is already an absolute
+    // state root (e.g. ~/.sidekick), so use it as-is. Otherwise (project scope)
+    // runtime state lives under the user home, keyed by encoded project path.
+    this.stateBase = stateDir === '' ? projectRoot : projectStateDir(projectRoot)
   }
 
   // === Directories ===
