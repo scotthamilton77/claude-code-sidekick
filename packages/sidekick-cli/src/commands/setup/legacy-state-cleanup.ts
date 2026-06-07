@@ -29,7 +29,11 @@ export async function isLegacyDaemonAlive(projectDir: string): Promise<boolean> 
     if (!Number.isInteger(pid) || pid <= 0) return false
     process.kill(pid, 0) // throws if the process does not exist
     return true
-  } catch {
+  } catch (err) {
+    // EPERM means the PID exists but is owned by another user. Liveness is
+    // uncertain → treat as ALIVE (risk-asymmetric default: never delete a
+    // possibly-live daemon's state). Any other error (e.g. ESRCH) means dead.
+    if ((err as NodeJS.ErrnoException).code === 'EPERM') return true
     return false
   }
 }

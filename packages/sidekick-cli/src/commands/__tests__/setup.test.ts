@@ -899,12 +899,7 @@ describe('handleSetupCommand', () => {
       await mkdir(healthySidekickDir, { recursive: true })
       await writeFile(
         path.join(healthySidekickDir, '.gitignore'),
-        [
-          '# Sidekick — managed file, do not edit manually',
-          '.env',
-          '.env.local',
-          '*.local.yaml',
-        ].join('\n') + '\n'
+        ['# Sidekick — managed file, do not edit manually', '.env', '.env.local', '*.local.yaml'].join('\n') + '\n'
       )
 
       const result = await handleSetupCommand(projectDir, logger, output, {

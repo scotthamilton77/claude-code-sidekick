@@ -230,7 +230,7 @@ export class Daemon {
     // - Assets dir: depth 2 for subdirectories (defaults/, prompts/, personas/)
     this.configWatcher = new ConfigWatcher(
       {
-        projectDir: this.stateService.rootDir(),
+        projectDir: path.join(this.projectDir, '.sidekick'),
         devAssetsDir: this.configService.core.development.enabled ? getDefaultAssetsDir() : undefined,
       },
       this.logger,
@@ -352,7 +352,7 @@ export class Daemon {
       // 8. Start config watcher for hot-reload
       this.configWatcher.start()
       const watchedFiles = [
-        this.stateService.rootDir(),
+        path.join(this.projectDir, '.sidekick'),
         path.join(homedir(), '.sidekick'),
         ...(this.configService.core.development.enabled ? [getDefaultAssetsDir()] : []),
       ]

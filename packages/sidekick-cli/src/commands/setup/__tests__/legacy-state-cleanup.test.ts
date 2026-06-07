@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectLegacyState, cleanLegacyState } from '../legacy-state-cleanup.js'
+import { detectLegacyState, cleanLegacyState, isLegacyDaemonAlive } from '../legacy-state-cleanup.js'
 
 async function seedLegacy(root: string): Promise<string> {
   const sk = join(root, '.sidekick')
@@ -62,5 +62,19 @@ describe('legacy-state-cleanup', () => {
     const res2 = await cleanLegacyState(root)
     expect(res2.removed).toEqual([])
     expect(res2.refused).toBe(false)
+  })
+
+  it('treats EPERM (pid owned by another user) as ALIVE', async () => {
+    const sk = await seedLegacy(root)
+    await writeFile(join(sk, 'sidekickd.pid'), '4242') // some other-user pid
+    const eperm = Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw eperm
+    })
+    try {
+      expect(await isLegacyDaemonAlive(root)).toBe(true)
+    } finally {
+      killSpy.mockRestore()
+    }
   })
 })
