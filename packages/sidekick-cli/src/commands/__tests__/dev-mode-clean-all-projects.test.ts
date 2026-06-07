@@ -226,8 +226,9 @@ describe('handleDevModeCommand clean-all-projects', () => {
 
     await handleDevModeCommand('clean-all-projects', tempDir, logger, stdout, { force: true })
 
-    // Verify ProjectRegistryService was constructed with the correct path
-    expect(ProjectRegistryService).toHaveBeenCalledWith(path.join(os.homedir(), '.sidekick', 'projects'))
+    // Verify ProjectRegistryService was constructed with the correct path and
+    // the threaded logger (so it can surface corrupt registry entries).
+    expect(ProjectRegistryService).toHaveBeenCalledWith(path.join(os.homedir(), '.sidekick', 'projects'), logger)
   })
 
   test('shows in usage/help text', async () => {
