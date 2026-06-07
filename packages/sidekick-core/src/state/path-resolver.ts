@@ -16,10 +16,15 @@ import { projectStateDir } from '../sidekick-paths.js'
 export class PathResolver {
   private readonly stateBase: string
 
+  /**
+   * @param projectRoot Project root (project scope) or an absolute state root (user scope).
+   * @param stateDir Scope selector, NOT a path segment. Only two values are
+   *   meaningful: `''` selects user scope (use `projectRoot` as the absolute base,
+   *   as-is); any other value (default `'.sidekick'`) selects project scope, where
+   *   runtime state is redirected to `~/.sidekick/projects/<encoded-id>/` and the
+   *   string content is ignored.
+   */
   constructor(projectRoot: string, stateDir = '.sidekick') {
-    // stateDir '' is the user-scope sentinel: projectRoot is already an absolute
-    // state root (e.g. ~/.sidekick), so use it as-is. Otherwise (project scope)
-    // runtime state lives under the user home, keyed by encoded project path.
     this.stateBase = stateDir === '' ? projectRoot : projectStateDir(projectRoot)
   }
 
