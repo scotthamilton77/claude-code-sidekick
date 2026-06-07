@@ -106,9 +106,49 @@ describe('gitignore utilities', () => {
 
     it('returns incomplete when .sidekick/.gitignore exists but missing entries', async () => {
       mkdirSync(sidekickDir, { recursive: true })
-      writeFileSync(sidekickGitignore, 'logs/\nsessions/\n') // missing 7 entries
+      writeFileSync(sidekickGitignore, '.env\n') // missing other entries
 
       expect(await detectGitignoreStatus(testDir)).toBe('incomplete')
+    })
+
+    it('returns incomplete when on-disk section has stale entries no longer managed', async () => {
+      // Pre-split install: all current entries present PLUS removed state entries.
+      mkdirSync(sidekickDir, { recursive: true })
+      const stale =
+        `${SIDEKICK_GITIGNORE_HEADER}\n` +
+        'logs/\nsessions/\nstate/\nsetup-status.json\n' +
+        'sidekick*.pid\nsidekick*.token\n' +
+        '.env\n.env.local\n*.local.yaml\n'
+      writeFileSync(sidekickGitignore, stale)
+
+      expect(await detectGitignoreStatus(testDir)).toBe('incomplete')
+    })
+
+    it('rewrites a stale section to the trimmed set on reinstall', async () => {
+      mkdirSync(sidekickDir, { recursive: true })
+      const stale =
+        `${SIDEKICK_GITIGNORE_HEADER}\n` +
+        'logs/\nsessions/\nstate/\nsetup-status.json\n' +
+        'sidekick*.pid\nsidekick*.token\n' +
+        '.env\n.env.local\n*.local.yaml\n'
+      writeFileSync(sidekickGitignore, stale)
+
+      const result = await installGitignoreSection(testDir)
+
+      expect(result.status).toBe('installed')
+      const content = readFileSync(sidekickGitignore, 'utf-8')
+      // Stale state entries are gone after the rewrite.
+      expect(content).not.toContain('logs/')
+      expect(content).not.toContain('sessions/')
+      expect(content).not.toContain('state/')
+      expect(content).not.toContain('setup-status.json')
+      expect(content).not.toContain('sidekick*.pid')
+      expect(content).not.toContain('sidekick*.token')
+      // Only the config-scope entries remain.
+      for (const entry of GITIGNORE_ENTRIES) {
+        expect(content).toContain(entry)
+      }
+      expect(await detectGitignoreStatus(testDir)).toBe('installed')
     })
 
     it('returns legacy when root .gitignore has sidekick markers, no .sidekick/.gitignore', async () => {
@@ -239,16 +279,8 @@ describe('gitignore utilities', () => {
       }
     })
 
-    it('includes all expected entries', () => {
-      expect(GITIGNORE_ENTRIES).toContain('logs/')
-      expect(GITIGNORE_ENTRIES).toContain('sessions/')
-      expect(GITIGNORE_ENTRIES).toContain('state/')
-      expect(GITIGNORE_ENTRIES).toContain('setup-status.json')
-      expect(GITIGNORE_ENTRIES).toContain('.env')
-      expect(GITIGNORE_ENTRIES).toContain('.env.local')
-      expect(GITIGNORE_ENTRIES).toContain('sidekick*.pid')
-      expect(GITIGNORE_ENTRIES).toContain('sidekick*.token')
-      expect(GITIGNORE_ENTRIES).toContain('*.local.yaml')
+    it('is trimmed to config-only entries after the state move', () => {
+      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml'])
     })
 
     it('SIDEKICK_GITIGNORE_HEADER is a comment line', () => {

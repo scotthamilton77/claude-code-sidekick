@@ -221,11 +221,11 @@ describe('handleDevModeCommand', () => {
 
       expect(result.exitCode).toBe(0)
 
-      // Verify .sidekick/.gitignore was created (new format)
+      // Verify .sidekick/.gitignore was created (new format, config-only entries)
       const gitignoreContent = await readFile(path.join(tempDir, '.sidekick', '.gitignore'), 'utf-8')
-      expect(gitignoreContent).toContain('logs/')
-      expect(gitignoreContent).toContain('sessions/')
-      expect(gitignoreContent).toContain('setup-status.json')
+      expect(gitignoreContent).toContain('.env')
+      expect(gitignoreContent).toContain('.env.local')
+      expect(gitignoreContent).toContain('*.local.yaml')
     })
 
     test('gitignore install is idempotent on re-enable', async () => {
@@ -419,7 +419,7 @@ describe('handleDevModeCommand', () => {
 
       // Verify .sidekick/.gitignore exists after enable
       const gitignoreContent = await readFile(path.join(tempDir, '.sidekick', '.gitignore'), 'utf-8')
-      expect(gitignoreContent).toContain('logs/')
+      expect(gitignoreContent).toContain('.env')
 
       // Disable
       const result = await handleDevModeCommand('disable', tempDir, logger, stdout)
@@ -451,7 +451,7 @@ describe('handleDevModeCommand', () => {
 
       // .sidekick/.gitignore should be preserved (plugin detected — don't remove gitignore)
       const gitignoreContent = await readFile(path.join(tempDir, '.sidekick', '.gitignore'), 'utf-8')
-      expect(gitignoreContent).toContain('logs/')
+      expect(gitignoreContent).toContain('.env')
     })
 
     test('kills running daemon during disable', async () => {

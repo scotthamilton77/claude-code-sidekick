@@ -569,7 +569,8 @@ describe('SetupStatusService', () => {
       // Verify .sidekick/.gitignore was created with sidekick entries
       const gitignoreContent = await fs.readFile(path.join(projectDir, '.sidekick', '.gitignore'), 'utf-8')
       expect(gitignoreContent).toContain('# Sidekick')
-      expect(gitignoreContent).toContain('logs/')
+      expect(gitignoreContent).toContain('.env')
+      expect(gitignoreContent).toContain('*.local.yaml')
     })
 
     it('is idempotent - second call returns false', async () => {

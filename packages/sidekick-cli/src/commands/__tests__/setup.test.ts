@@ -267,14 +267,8 @@ describe('handleSetupCommand', () => {
       const sidekickGitignorePath = path.join(sidekickGitignoreDir, '.gitignore')
       const completeGitignore = [
         '# Sidekick — managed file, do not edit manually',
-        'logs/',
-        'sessions/',
-        'state/',
-        'setup-status.json',
         '.env',
         '.env.local',
-        'sidekick*.pid',
-        'sidekick*.token',
         '*.local.yaml',
       ].join('\n')
       await writeFile(sidekickGitignorePath, completeGitignore + '\n')
@@ -332,14 +326,8 @@ describe('handleSetupCommand', () => {
       const sidekickGitignorePath2 = path.join(sidekickGitignoreDir2, '.gitignore')
       const completeGitignore2 = [
         '# Sidekick — managed file, do not edit manually',
-        'logs/',
-        'sessions/',
-        'state/',
-        'setup-status.json',
         '.env',
         '.env.local',
-        'sidekick*.pid',
-        'sidekick*.token',
         '*.local.yaml',
       ].join('\n')
       await writeFile(sidekickGitignorePath2, completeGitignore2 + '\n')
@@ -767,10 +755,10 @@ describe('handleSetupCommand', () => {
 
       // Should have attempted to fix gitignore
       expect(output.data).toContain('Gitignore')
-      // Check that .sidekick/.gitignore was created (new format)
+      // Check that .sidekick/.gitignore was created (new format, config-only)
       const sidekickGitignorePath = path.join(projectDir, '.sidekick', '.gitignore')
       const content = await readFile(sidekickGitignorePath, 'utf-8')
-      expect(content).toContain('logs/')
+      expect(content).toContain('.env')
     })
 
     test('fixes missing statusline by configuring at user scope', async () => {
@@ -913,14 +901,8 @@ describe('handleSetupCommand', () => {
         path.join(healthySidekickDir, '.gitignore'),
         [
           '# Sidekick — managed file, do not edit manually',
-          'logs/',
-          'sessions/',
-          'state/',
-          'setup-status.json',
           '.env',
           '.env.local',
-          'sidekick*.pid',
-          'sidekick*.token',
           '*.local.yaml',
         ].join('\n') + '\n'
       )
@@ -1056,7 +1038,7 @@ describe('handleSetupCommand', () => {
       // Should fix gitignore — new format: .sidekick/.gitignore
       const sidekickGitignorePath = path.join(projectDir, '.sidekick', '.gitignore')
       const content = await readFile(sidekickGitignorePath, 'utf-8')
-      expect(content).toContain('logs/')
+      expect(content).toContain('.env')
 
       // Should NOT have created statusline settings (not in --only)
       const settingsPath = path.join(homeDir, '.claude', 'settings.json')
