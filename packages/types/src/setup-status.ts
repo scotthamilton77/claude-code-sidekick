@@ -60,7 +60,7 @@ export type UserApiKeyStatus = z.infer<typeof UserApiKeyStatusSchema>
 
 /**
  * Comprehensive API key status for PROJECT level (includes project scope).
- * Used in .sidekick/setup-status.json
+ * Used in ~/.sidekick/projects/<encoded-id>/setup-status.json
  */
 export const ProjectApiKeyStatusSchema = z.object({
   /** Which scope's key is being used (first valid in priority order) */
@@ -139,7 +139,7 @@ export const ProjectApiKeyValueSchema = z.union([ProjectApiKeyHealthSchema, Proj
 export type ProjectApiKeyValue = z.infer<typeof ProjectApiKeyValueSchema>
 
 /**
- * Project-level setup status stored in .sidekick/setup-status.json
+ * Project-level setup status stored in ~/.sidekick/projects/<encoded-id>/setup-status.json
  */
 export const ProjectSetupStatusSchema = z.object({
   version: z.literal(1),

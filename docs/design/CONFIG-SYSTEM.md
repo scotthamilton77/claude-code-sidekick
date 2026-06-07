@@ -46,6 +46,23 @@ Configuration is resolved in this order (lowest to highest priority):
 - **Arrays**: Replaced (higher priority replaces lower priority).
 - **Primitives**: Replaced.
 
+### 4.2 Config vs. State Locations
+
+Sidekick uses two distinct per-project directories with opposite lifecycles:
+
+| Location | Holds | Lifecycle |
+| --- | --- | --- |
+| `<projectRoot>/.sidekick/` | **Committable config** — `core.yaml`, `llm.yaml`, `transcript.yaml`, `features.yaml`, `assets/`, plus gitignored secrets/overrides (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`) | Versioned with the repo; shareable with teammates |
+| `~/.sidekick/projects/<encoded-id>/` | **Per-project runtime state** — `sessions/`, `state/`, `logs/`, daemon `sidekickd.pid` / `sidekickd.token` / `sidekickd.lock`, `daemon-health.json`, `setup-status.json`, session `state-history.jsonl` | Per-machine, ephemeral; regenerates on demand; never committed |
+
+`<encoded-id>` is the absolute project root path encoded with the same encoder Claude Code uses for `~/.claude/projects/` (`/Users/x/y` → `-Users-x-y`). This is the existing project-registry directory: `registry.json` coexists with the runtime-state subdirectories under the same per-project dir.
+
+The managed `.sidekick/.gitignore` section is **config-only**: it ignores `.env`, `.env.local`, and `*.local.yaml`. (Runtime state lives outside the project tree, so it needs no gitignore entries.)
+
+**No-project / user scope**: when there is no project context, runtime state resolves to `~/.sidekick/` directly (the user root), preserving the dual-scope contract.
+
+The Unix domain socket is **not** under either directory — it stays hashed under `tmp/`/XDG to respect the 108-byte socket-path limit (see `docs/design/DAEMON.md §3.1`).
+
 ## 5. Data Structures
 
 ### 5.1 Core Config Schema
@@ -190,18 +207,21 @@ export interface SidekickConfig {
 
 ## 6. Derived Paths
 
-Certain paths are derived from configuration, not directly configurable:
+Runtime-state paths are derived from the per-project **state root**
+(`~/.sidekick/projects/<encoded-id>/`; see §4.2), not directly configurable. `StateService`/`PathResolver`
+own this derivation; the `core.paths.state` config field is not joined under the project root.
 
-| Path                                                     | Derivation                 | Purpose               |
-| -------------------------------------------------------- | -------------------------- | --------------------- |
-| `{paths.state}/sessions/{session_id}/`                   | Derived from `paths.state` | Session state root    |
-| `{paths.state}/sessions/{session_id}/stage/`             | Hardcoded subfolder        | Reminder staging area |
-| `{paths.state}/sessions/{session_id}/stage/{hook_name}/` | Per docs/design/flow.md Section 2.2| Hook-specific staging |
+| Path                                                | Derivation                          | Purpose               |
+| --------------------------------------------------- | ----------------------------------- | --------------------- |
+| `<stateRoot>/sessions/{session_id}/`                | Under the project state root        | Session state root    |
+| `<stateRoot>/sessions/{session_id}/stage/`          | Hardcoded subfolder                 | Reminder staging area |
+| `<stateRoot>/sessions/{session_id}/stage/{hook_name}/` | Per docs/design/flow.md Section 2.2 | Hook-specific staging |
 
-**Example**: If `paths.state = ".sidekick"` and session ID is `abc123`:
-- Session root: `.sidekick/sessions/abc123/`
-- Staging root: `.sidekick/sessions/abc123/stage/`
-- UserPromptSubmit staging: `.sidekick/sessions/abc123/stage/UserPromptSubmit/`
+**Example**: For project `/Users/scott/proj` (state root `~/.sidekick/projects/-Users-scott-proj/`)
+and session ID `abc123`:
+- Session root: `~/.sidekick/projects/-Users-scott-proj/sessions/abc123/`
+- Staging root: `~/.sidekick/projects/-Users-scott-proj/sessions/abc123/stage/`
+- UserPromptSubmit staging: `~/.sidekick/projects/-Users-scott-proj/sessions/abc123/stage/UserPromptSubmit/`
 
 ## 7. Asset Resolution
 
@@ -406,7 +426,7 @@ Hot-reload logging uses the daemon's logger automatically.
 The following are internal implementation concerns, not exposed via configuration:
 
 - **Handler execution priorities**: Hardcoded in handler registration (see docs/design/flow.md Section 2.3).
-- **Staging directory structure**: Fixed at `{paths.state}/sessions/{session_id}/stage/{hook_name}/`.
+- **Staging directory structure**: Fixed at `<stateRoot>/sessions/{session_id}/stage/{hook_name}/` (see §6).
 - **Event schema**: Defined in code, not configurable (see docs/design/flow.md Section 3.2).
 
 ## 12. Decisions
@@ -414,6 +434,6 @@ The following are internal implementation concerns, not exposed via configuratio
 - **Domain-based files**: Configuration split by functional domain for clarity and independent override.
 - **Local overrides**: `.local.yaml` files provide untracked per-developer overrides without editing shared YAML files.
 - **Feature-specific schemas in feature LLDs**: Feature settings schemas live in their respective feature docs, not here.
-- **Derived vs. configurable paths**: Session/staging paths derived from `paths.state`; internal structure is not configurable.
+- **Derived vs. configurable paths**: Session/staging paths derived from the per-project state root (§6); internal structure is not configurable.
 - **Daemon in core domain**: Daemon settings (`idleTimeoutMs`, `shutdownTimeoutMs`) live in CoreConfig as they are operational/runtime concerns alongside logging and paths.
 - **Hot reloading**: ConfigService watches domain files for changes. On file change, the entire config is reloaded and atomically replaced. Consumers must not cache config values or references—always access via `configService.{domain}` accessors. File watching uses chokidar with debouncing to avoid thrashing on rapid edits.
