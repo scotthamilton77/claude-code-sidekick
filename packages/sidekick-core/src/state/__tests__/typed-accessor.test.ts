@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { MockStateService } from '@sidekick/testing-fixtures'
 import { SessionStateAccessor, GlobalStateAccessor } from '../typed-accessor.js'
 import { sessionState, globalState } from '../state-descriptor.js'
+import { projectStateDir } from '../../sidekick-paths.js'
 
 // ============================================================================
 // Test Schemas and Descriptors
@@ -59,7 +60,7 @@ describe('SessionStateAccessor', () => {
     it('returns correct session state path', () => {
       const accessor = new SessionStateAccessor(mockStateService, SessionDescriptorWithNull)
       const path = accessor.getPath(sessionId)
-      expect(path).toBe('/test/project/.sidekick/sessions/test-session-123/state/test-session.json')
+      expect(path).toBe(`${projectStateDir('/test/project')}/sessions/test-session-123/state/test-session.json`)
     })
   })
 
@@ -199,7 +200,7 @@ describe('GlobalStateAccessor', () => {
     it('returns correct global state path', () => {
       const accessor = new GlobalStateAccessor(mockStateService, GlobalDescriptorWithNull)
       const path = accessor.getPath()
-      expect(path).toBe('/test/project/.sidekick/state/test-global.json')
+      expect(path).toBe(`${projectStateDir('/test/project')}/state/test-global.json`)
     })
   })
 

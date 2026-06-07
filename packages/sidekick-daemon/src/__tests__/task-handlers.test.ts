@@ -5,7 +5,14 @@
  * and the TaskRegistry for orphan prevention.
  */
 
-import { createConsoleLogger, SidekickConfig, StateService, TaskTypes, TrackedTask } from '@sidekick/core'
+import {
+  createConsoleLogger,
+  projectStateDir,
+  SidekickConfig,
+  StateService,
+  TaskTypes,
+  TrackedTask,
+} from '@sidekick/core'
 import type { MinimalAssetResolver, DaemonContext } from '@sidekick/types'
 import { readFileSync } from 'fs'
 import fs from 'fs/promises'
@@ -195,20 +202,26 @@ describe('validateSessionId', () => {
 
 describe('TaskRegistry (Orphan Prevention)', () => {
   let tmpDir: string
+  let tmpHome: string
   let stateService: StateService
   let taskRegistry: TaskRegistry
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-task-registry-test-'))
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-task-registry-home-'))
+    // Mock os.homedir() so project-scope state resolves under the temp home, not real ~.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     stateService = new StateService(tmpDir, { cache: true, logger })
     taskRegistry = new TaskRegistry(stateService, logger)
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     // Wait for any pending async operations before cleanup
     await new Promise((r) => setImmediate(r))
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }
@@ -339,12 +352,16 @@ describe('TaskRegistry (Orphan Prevention)', () => {
 
 describe('Standard Task Handlers', () => {
   let tmpDir: string
+  let tmpHome: string
   let projectDir: string
   let stateService: StateService
   let taskEngine: TaskEngine
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-task-handlers-test-'))
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-task-handlers-home-'))
+    // Mock os.homedir() so project-scope state resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     projectDir = tmpDir
     stateService = new StateService(projectDir, { cache: true, logger })
     // Use longer timeout for tests (10s instead of 5min)
@@ -356,10 +373,12 @@ describe('Standard Task Handlers', () => {
 
   afterEach(async () => {
     await taskEngine.shutdown()
+    vi.restoreAllMocks()
     // Wait for any pending async operations before cleanup
     await new Promise((r) => setImmediate(r))
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }
@@ -384,7 +403,7 @@ describe('Standard Task Handlers', () => {
     })
 
     it('should clean old session directories', async () => {
-      const sessionsDir = path.join(projectDir, '.sidekick', 'sessions')
+      const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
 
       // Create an old session directory
       const oldSessionPath = path.join(sessionsDir, 'old-session')
@@ -426,7 +445,7 @@ describe('Standard Task Handlers', () => {
     })
 
     it('should respect dry-run mode', async () => {
-      const sessionsDir = path.join(projectDir, '.sidekick', 'sessions')
+      const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
       const oldSessionPath = path.join(sessionsDir, 'old-session')
       await fs.mkdir(oldSessionPath, { recursive: true })
 

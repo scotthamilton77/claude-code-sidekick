@@ -19,6 +19,11 @@ import {
   SetupStatusService,
   USER_STATUS_FILENAME,
   PROJECT_STATUS_FILENAME,
+  projectStateDir,
+  resolveHome,
+  getPidPath,
+  getTokenPath,
+  getLockPath,
 } from '@sidekick/core'
 import type { KillResult } from '@sidekick/core'
 import { promptConfirm } from '../utils/prompt.js'
@@ -61,12 +66,16 @@ export async function handleUninstallCommand(
   stdout: Writable,
   options: UninstallCommandOptions = {}
 ): Promise<{ exitCode: number; output: string }> {
-  const { force = false, dryRun = false, scope, userHome = process.env.HOME || '', stdin = process.stdin } = options
+  const { force = false, dryRun = false, scope, stdin = process.stdin } = options
+  // Normalize the home ONCE, up front: an empty/blank home (HOME unset on
+  // Windows, or explicitly empty) would otherwise make every path.join(userHome,
+  // …) and helper below resolve relative to CWD — and this command DELETES files.
+  const userHome = resolveHome(options.userHome ?? process.env.HOME)
 
   const actions: UninstallAction[] = []
 
   // Detect what's installed
-  const projectDetected = scope !== 'user' && (await detectProjectScope(projectDir))
+  const projectDetected = scope !== 'user' && (await detectProjectScope(projectDir, userHome))
   const userDetected = scope !== 'project' && (await detectUserScope(userHome))
 
   if (!projectDetected && !userDetected) {
@@ -77,7 +86,7 @@ export async function handleUninstallCommand(
   // Detect dev-mode status for project scope
   let devModeActive = false
   if (projectDetected) {
-    const setupService = new SetupStatusService(projectDir)
+    const setupService = new SetupStatusService(projectDir, { homeDir: userHome })
     devModeActive = await setupService.getDevMode()
     if (devModeActive) {
       logger.info('Dev-mode active — skipping dev-mode-managed artifacts')
@@ -151,23 +160,18 @@ export async function handleUninstallCommand(
 
   // Step 4: Remove config files
   if (projectDetected) {
+    const projectStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
     if (devModeActive) {
       actions.push({
         scope: 'project',
         artifact: PROJECT_STATUS_FILENAME,
-        path: path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME),
+        path: projectStatusPath,
         action: 'skipped',
       })
     } else {
-      await removeFile(
-        path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        'project',
-        PROJECT_STATUS_FILENAME,
-        actions,
-        {
-          dryRun,
-        }
-      )
+      await removeFile(projectStatusPath, 'project', PROJECT_STATUS_FILENAME, actions, {
+        dryRun,
+      })
     }
   }
   if (userDetected) {
@@ -192,19 +196,16 @@ export async function handleUninstallCommand(
 
   // Step 6: Remove transient data
   if (projectDetected) {
-    await removeDir(path.join(projectDir, '.sidekick', 'logs'), 'project', 'logs/', actions, { dryRun })
-    await removeDir(path.join(projectDir, '.sidekick', 'sessions'), 'project', 'sessions/', actions, { dryRun })
-    await removeDir(path.join(projectDir, '.sidekick', 'state'), 'project', 'state/', actions, { dryRun })
-    // Daemon files (pid, token, lock)
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.pid'), 'project', 'sidekickd.pid', actions, {
-      dryRun,
-    })
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.token'), 'project', 'sidekickd.token', actions, {
-      dryRun,
-    })
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.lock'), 'project', 'sidekickd.lock', actions, {
-      dryRun,
-    })
+    const stateDir = projectStateDir(projectDir, userHome)
+    await removeDir(path.join(stateDir, 'logs'), 'project', 'logs/', actions, { dryRun })
+    await removeDir(path.join(stateDir, 'sessions'), 'project', 'sessions/', actions, { dryRun })
+    await removeDir(path.join(stateDir, 'state'), 'project', 'state/', actions, { dryRun })
+    // Daemon files (pid, token, lock) — use the transport helpers so the location
+    // stays in lockstep with the daemon's own writers. Thread userHome so they
+    // resolve under the same injected root as the rest of the project state.
+    await removeFile(getPidPath(projectDir, userHome), 'project', 'sidekickd.pid', actions, { dryRun })
+    await removeFile(getTokenPath(projectDir, userHome), 'project', 'sidekickd.token', actions, { dryRun })
+    await removeFile(getLockPath(projectDir, userHome), 'project', 'sidekickd.lock', actions, { dryRun })
   }
   if (userDetected) {
     await removeDir(path.join(userHome, '.sidekick', 'state'), 'user', 'state/', actions, { dryRun })
@@ -266,9 +267,9 @@ export async function handleUninstallCommand(
 
 // --- Detection ---
 
-async function detectProjectScope(projectDir: string): Promise<boolean> {
+async function detectProjectScope(projectDir: string, userHome: string): Promise<boolean> {
   try {
-    await fs.access(path.join(projectDir, '.sidekick', PROJECT_STATUS_FILENAME))
+    await fs.access(path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME))
     return true
   } catch {
     // Also check for sidekick entries in settings.local.json or settings.json
@@ -361,16 +362,15 @@ async function collectDetectionSummary(
       summary.project.push({ label: 'Settings', details: [...new Set(settingsDetails)].join(', ') })
     }
 
-    // Daemon
-    if (await fileExists(path.join(projectDir, '.sidekick', 'sidekickd.pid'))) {
+    // Daemon — pid file lives in the user-scoped project state dir (keyed by userHome).
+    if (await fileExists(getPidPath(projectDir, userHome))) {
       summary.project.push({ label: 'Daemon', details: 'pid file found' })
     }
 
-    // Config
     if (!devModeActive) {
-      const configFiles = await detectExistingItems(projectDir, [PROJECT_STATUS_FILENAME])
-      if (configFiles.length > 0) {
-        summary.project.push({ label: 'Config', details: configFiles.join(', ') })
+      const setupStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
+      if (await fileExists(setupStatusPath)) {
+        summary.project.push({ label: 'Config', details: PROJECT_STATUS_FILENAME })
       }
     }
 

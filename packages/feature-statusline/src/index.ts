@@ -38,7 +38,6 @@ export { resolveEffectiveTokens, type TokenResolutionResult } from './token-reso
 // Resume discovery (extracted from state-reader.ts)
 export {
   discoverPreviousResumeMessage as discoverPreviousResumeMessageDI,
-  projectRootFromSessionsDir,
   type DiscoveryResult,
   type ResumeDiscoveryConfig,
 } from './resume-discovery.js'

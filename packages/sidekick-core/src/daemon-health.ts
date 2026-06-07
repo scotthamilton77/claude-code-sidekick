@@ -17,10 +17,11 @@ import { join, dirname } from 'node:path'
 import { DaemonHealthSchema } from '@sidekick/types'
 import type { DaemonHealth, DaemonHealthStatus, Logger } from '@sidekick/types'
 import { toErrorMessage } from './error-utils.js'
+import { projectStateDir } from './sidekick-paths.js'
 
-/** Path to the daemon health state file within a project directory. */
-function healthFilePath(projectDir: string): string {
-  return join(projectDir, '.sidekick', 'state', 'daemon-health.json')
+/** Path to the daemon health state file (project runtime state, user-scoped). */
+function healthFilePath(projectDir: string, home?: string): string {
+  return join(projectStateDir(projectDir, home), 'state', 'daemon-health.json')
 }
 
 /** Create a default health object with status 'unknown'. */
@@ -36,9 +37,10 @@ function defaultHealth(): DaemonHealth {
  * Returns a default `{ status: 'unknown' }` on missing or corrupt file.
  *
  * @param projectDir - Project root directory containing `.sidekick/`
+ * @param home - Optional injected user home anchoring the redirected state dir.
  */
-export async function readDaemonHealth(projectDir: string): Promise<DaemonHealth> {
-  const path = healthFilePath(projectDir)
+export async function readDaemonHealth(projectDir: string, home?: string): Promise<DaemonHealth> {
+  const path = healthFilePath(projectDir, home)
 
   try {
     const content = await fs.readFile(path, 'utf-8')
@@ -62,9 +64,10 @@ export async function readDaemonHealth(projectDir: string): Promise<DaemonHealth
  *
  * @param projectDir - Project root directory containing `.sidekick/`
  * @param health - Health state to persist
+ * @param home - Optional injected user home anchoring the redirected state dir.
  */
-async function writeDaemonHealth(projectDir: string, health: DaemonHealth): Promise<void> {
-  const path = healthFilePath(projectDir)
+async function writeDaemonHealth(projectDir: string, health: DaemonHealth, home?: string): Promise<void> {
+  const path = healthFilePath(projectDir, home)
   const dir = dirname(path)
 
   await fs.mkdir(dir, { recursive: true })
@@ -101,15 +104,17 @@ async function writeDaemonHealth(projectDir: string, health: DaemonHealth): Prom
  * @param newStatus - The new health status to transition to
  * @param logger - Logger for transition messages
  * @param error - Optional error message (used when transitioning to 'failed')
+ * @param home - Optional injected user home anchoring the redirected state dir.
  * @returns true if status changed (write occurred), false if unchanged or write failed
  */
 export async function updateDaemonHealth(
   projectDir: string,
   newStatus: DaemonHealthStatus,
   logger: Logger,
-  error?: string
+  error?: string,
+  home?: string
 ): Promise<boolean> {
-  const current = await readDaemonHealth(projectDir)
+  const current = await readDaemonHealth(projectDir, home)
 
   // No transition — skip write and log
   if (current.status === newStatus) {
@@ -128,7 +133,7 @@ export async function updateDaemonHealth(
 
   // Attempt atomic write — failures are non-fatal
   try {
-    await writeDaemonHealth(projectDir, health)
+    await writeDaemonHealth(projectDir, health, home)
   } catch (err) {
     logger.warn('Failed to write daemon health', {
       from,

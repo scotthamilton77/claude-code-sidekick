@@ -17,6 +17,7 @@ import type { TaskContext } from '@sidekick/types'
 
 describe('CleanupHandler', () => {
   let tmpDir: string
+  let tmpHome: string
   let projectDir: string
   let sessionsDir: string
   let stateService: StateService
@@ -25,10 +26,14 @@ describe('CleanupHandler', () => {
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cleanup-handler-test-'))
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'cleanup-handler-home-'))
+    // Mock os.homedir() so project-scope state resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     projectDir = tmpDir
-    sessionsDir = path.join(projectDir, '.sidekick', 'sessions')
     logger = new MockLogger()
     stateService = new StateService(projectDir, { cache: true, logger })
+    // Derive the sessions dir from the (redirected) StateService, not a literal join.
+    sessionsDir = stateService.sessionsDir()
     taskRegistry = new TaskRegistry(stateService, logger)
   })
 
@@ -38,6 +43,7 @@ describe('CleanupHandler', () => {
     vi.restoreAllMocks()
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpHome, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }

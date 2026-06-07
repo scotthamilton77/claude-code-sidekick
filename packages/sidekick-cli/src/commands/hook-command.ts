@@ -302,9 +302,9 @@ const VERBOSE_DEGRADED_HOOKS: ReadonlySet<HookName> = new Set(['SessionStart', '
  * Attempt to auto-configure the project on SessionStart.
  * Called when user has autoConfigureProjects: true preference and project is not yet configured.
  */
-async function maybeAutoConfigureProject(projectRoot: string, logger: Logger): Promise<boolean> {
+async function maybeAutoConfigureProject(projectRoot: string, logger: Logger, home?: string): Promise<boolean> {
   try {
-    const setupService = new SetupStatusService(projectRoot, { logger })
+    const setupService = new SetupStatusService(projectRoot, { logger, homeDir: home })
     const shouldAuto = await setupService.shouldAutoConfigureProject()
     if (!shouldAuto) return false
 
@@ -326,10 +326,15 @@ async function maybeAutoConfigureProject(projectRoot: string, logger: Logger): P
  * Check setup state and return degraded mode response if not healthy.
  * Returns null if setup is healthy and normal hook execution should proceed.
  */
-async function checkSetupState(projectRoot: string, hookName: HookName, logger: Logger): Promise<HookResponse | null> {
+async function checkSetupState(
+  projectRoot: string,
+  hookName: HookName,
+  logger: Logger,
+  home?: string
+): Promise<HookResponse | null> {
   let state: SetupState
   try {
-    const setupService = new SetupStatusService(projectRoot)
+    const setupService = new SetupStatusService(projectRoot, { homeDir: home })
     state = await setupService.getSetupState()
   } catch (err) {
     // If we can't check setup state, assume healthy and proceed
@@ -375,7 +380,7 @@ async function checkSetupState(projectRoot: string, hookName: HookName, logger: 
  * @param logger - Logger for diagnostic output
  * @returns Whether daemon was successfully started
  */
-async function ensureDaemonForHook(projectRoot: string, logger: Logger): Promise<boolean> {
+async function ensureDaemonForHook(projectRoot: string, logger: Logger, home?: string): Promise<boolean> {
   // Fast-path: skip daemon entirely in sandbox mode.
   // Sandbox blocks Unix sockets, so DaemonClient.start() would timeout.
   if (isInSandbox()) {
@@ -385,7 +390,7 @@ async function ensureDaemonForHook(projectRoot: string, logger: Logger): Promise
 
   // Check setup state before starting daemon to avoid ProviderErrors
   try {
-    const setupService = new SetupStatusService(projectRoot)
+    const setupService = new SetupStatusService(projectRoot, { homeDir: home })
     const setupState = await setupService.getSetupState()
 
     if (setupState !== 'healthy') {
@@ -403,11 +408,11 @@ async function ensureDaemonForHook(projectRoot: string, logger: Logger): Promise
     const daemonClient = new DaemonClient(projectRoot, logger)
     await daemonClient.start()
     logger.debug('Daemon started for hook execution')
-    await updateDaemonHealth(projectRoot, 'healthy', logger)
+    await updateDaemonHealth(projectRoot, 'healthy', logger, undefined, home)
     return true
   } catch (err) {
     const errorMessage = toErrorMessage(err)
-    await updateDaemonHealth(projectRoot, 'failed', logger, errorMessage)
+    await updateDaemonHealth(projectRoot, 'failed', logger, errorMessage, home)
     return false
   }
 }
@@ -471,7 +476,7 @@ export async function handleUnifiedHookCommand(
   logger.debug('Unified hook command invoked', { hookName, sessionId: hookInput.sessionId })
 
   // Dev-mode conflict detection
-  const devModeGuard = await checkDevModeConflict(projectRoot, forceDevMode, logger, hookName)
+  const devModeGuard = await checkDevModeConflict(projectRoot, forceDevMode, logger, hookName, runtime.homeDir)
   if (devModeGuard === 'bail') {
     stdout.write('{}\n')
     return { exitCode: 0, output: '{}' }
@@ -480,17 +485,19 @@ export async function handleUnifiedHookCommand(
   // On SessionStart, attempt auto-configure if user preference is enabled
   // This must happen BEFORE checkSetupState so the project becomes configured
   if (hookName === 'SessionStart') {
-    await maybeAutoConfigureProject(projectRoot, logger)
+    await maybeAutoConfigureProject(projectRoot, logger, runtime.homeDir)
   }
 
   // Ensure daemon is running (after auto-configure so setup state is current)
-  const daemonAvailable = await ensureDaemonForHook(projectRoot, logger)
+  const daemonAvailable = await ensureDaemonForHook(projectRoot, logger, runtime.homeDir)
 
   // Check setup state before attempting daemon/IPC operations
   // Skip daemon entirely if setup is not healthy to avoid ProviderErrors
   // Bypass degraded mode during liveness checks so the safe word gets injected
   const isLivenessCheck = !!process.env.SIDEKICK_LIVENESS_CHECK
-  const degradedResponse = isLivenessCheck ? null : await checkSetupState(projectRoot, hookName, logger)
+  const degradedResponse = isLivenessCheck
+    ? null
+    : await checkSetupState(projectRoot, hookName, logger, runtime.homeDir)
   if (degradedResponse !== null) {
     // Return degraded mode response - no daemon interaction
     // Only SessionStart and UserPromptSubmit return informative messages;

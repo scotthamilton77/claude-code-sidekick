@@ -5,18 +5,25 @@
  */
 
 import { describe, expect, test, vi } from 'vitest'
+import { projectStateDir } from '@sidekick/core'
 import { buildCLIContext } from '../context'
 import type { RuntimeShell } from '../runtime'
 
-// Mock the external dependencies
-vi.mock('@sidekick/core', () => ({
-  HandlerRegistryImpl: vi.fn().mockImplementation(function () {
-    return { register: vi.fn(), invokeHook: vi.fn(), setContext: vi.fn() }
-  }),
-  DaemonClient: vi.fn().mockImplementation(function () {
-    return { start: vi.fn(), stop: vi.fn(), status: vi.fn() }
-  }),
-}))
+// Mock the external dependencies (keep the real path helpers so projectStateDir
+// resolves the same encoded ~/.sidekick/projects/<id> location production uses)
+vi.mock('@sidekick/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@sidekick/core')>()
+  return {
+    projectStateDir: actual.projectStateDir,
+    userSidekickRoot: actual.userSidekickRoot,
+    HandlerRegistryImpl: vi.fn().mockImplementation(function () {
+      return { register: vi.fn(), invokeHook: vi.fn(), setContext: vi.fn() }
+    }),
+    DaemonClient: vi.fn().mockImplementation(function () {
+      return { start: vi.fn(), stop: vi.fn(), status: vi.fn() }
+    }),
+  }
+})
 
 // Note: @sidekick/feature-reminders mock removed - no longer testing registerCLIFeatures
 
@@ -44,6 +51,9 @@ function createMockRuntime(overrides: Partial<RuntimeShell> = {}): RuntimeShell 
       write: vi.fn(),
       delete: vi.fn(),
       sessionStatePath: vi.fn(),
+      // context.ts now sources projectStateDir from the runtime's StateService,
+      // which already resolves the home-threaded project state dir.
+      rootDir: vi.fn(() => projectStateDir('/project')),
     } as unknown as RuntimeShell['stateService'],
     correlationId: 'test-correlation-id',
     cleanup: vi.fn(),
@@ -68,6 +78,9 @@ describe('buildCLIContext', () => {
     expect(context.role).toBe('cli')
     expect(context.paths.projectDir).toBe('/project')
     expect(context.paths.projectConfigDir).toBe('/project/.sidekick')
+    // Runtime state is config-decoupled: redirected to ~/.sidekick/projects/<id>
+    expect(context.paths.projectStateDir).toBe(projectStateDir('/project'))
+    expect(context.paths.projectStateDir).not.toBe(context.paths.projectConfigDir)
     expect(context.config).toBe(runtime.config)
     expect(context.logger).toBe(runtime.logger)
     expect(context.assets).toBe(runtime.assets)

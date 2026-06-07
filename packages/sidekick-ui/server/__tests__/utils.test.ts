@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { StatusError } from 'itty-router'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 
 // Mock sessions-api
 const mockGetProjectById = vi.fn()
@@ -119,7 +121,15 @@ describe('requireSession', () => {
     mockAccess.mockResolvedValue(undefined)
     await expect(requireSession('/Users/scott/proj', 'session-1')).resolves.toBeUndefined()
     expect(mockAccess).toHaveBeenCalledWith(
-      expect.stringContaining('.sidekick/sessions/session-1')
+      expect.stringContaining('/sessions/session-1')
+    )
+  })
+
+  it('resolves the session dir under the project state dir, not <projectDir>/.sidekick', async () => {
+    mockAccess.mockResolvedValue(undefined)
+    await requireSession('/Users/scott/proj', 'session-1')
+    expect(mockAccess).toHaveBeenCalledWith(
+      join(projectStateDir('/Users/scott/proj'), 'sessions', 'session-1')
     )
   })
 

@@ -9,6 +9,7 @@
 import crypto from 'crypto'
 import os from 'os'
 import path from 'path'
+import { projectStateDir } from '../sidekick-paths.js'
 
 /**
  * Generate a deterministic hash for a project directory.
@@ -67,22 +68,23 @@ export function validateSocketPath(socketPath: string): void {
  *
  * The token is a 64-char hex string (32 random bytes) written by the daemon
  * on startup with mode 0600. CLI reads it to authenticate IPC requests.
- * Cleaned up on daemon shutdown; gitignored via `.sidekick/sidekick*.token`.
+ * Cleaned up on daemon shutdown. Lives under the user-scoped project state dir
+ * (~/.sidekick/projects/<id>/), never in the committable project tree.
  */
-export function getTokenPath(projectDir: string): string {
-  return path.join(projectDir, '.sidekick', 'sidekickd.token')
+export function getTokenPath(projectDir: string, home?: string): string {
+  return path.join(projectStateDir(projectDir, home), 'sidekickd.token')
 }
 
-export function getPidPath(projectDir: string): string {
-  return path.join(projectDir, '.sidekick', 'sidekickd.pid')
+export function getPidPath(projectDir: string, home?: string): string {
+  return path.join(projectStateDir(projectDir, home), 'sidekickd.pid')
 }
 
 /**
  * Get the lockfile path for daemon startup serialization.
  * Used to prevent race conditions when multiple hooks try to start the daemon.
  */
-export function getLockPath(projectDir: string): string {
-  return path.join(projectDir, '.sidekick', 'sidekickd.lock')
+export function getLockPath(projectDir: string, home?: string): string {
+  return path.join(projectStateDir(projectDir, home), 'sidekickd.lock')
 }
 
 /**

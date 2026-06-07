@@ -17,17 +17,22 @@ export const SIDEKICK_SECTION_END = '# <<< sidekick'
 // Header written to .sidekick/.gitignore
 export const SIDEKICK_GITIGNORE_HEADER = '# Sidekick — managed file, do not edit manually'
 
-// Entries written to .sidekick/.gitignore (relative paths — apply within .sidekick/)
-export const GITIGNORE_ENTRIES = [
+// Entries written to .sidekick/.gitignore (relative paths — apply within .sidekick/).
+// Runtime state (logs/, sessions/, state/, setup-status.json, pid/token) now lives
+// under ~/.sidekick/projects/<id>/, so only secrets/local overrides remain ignored.
+export const GITIGNORE_ENTRIES = ['.env', '.env.local', '*.local.yaml']
+
+// Pre-split managed entries that are no longer written. An existing on-disk section
+// containing any of these is stale and must be rewritten to the trimmed set. Used by
+// detectGitignoreStatus to flag stale installs as 'incomplete' so the reinstall path
+// (sidekick doctor --fix --only=gitignore) migrates old projects.
+const STALE_GITIGNORE_ENTRIES = [
   'logs/',
   'sessions/',
   'state/',
   'setup-status.json',
-  '.env',
-  '.env.local',
   'sidekick*.pid',
   'sidekick*.token',
-  '*.local.yaml',
 ]
 
 export interface GitignoreResult {
@@ -80,8 +85,10 @@ export async function installGitignoreSection(projectDir: string): Promise<Gitig
  * Checks new format (.sidekick/.gitignore) first, then legacy root section.
  *
  * Returns:
- * - 'installed':   .sidekick/.gitignore exists with all required entries
- * - 'incomplete':  .sidekick/.gitignore exists but missing one or more entries
+ * - 'installed':   .sidekick/.gitignore exists with exactly the managed entries
+ * - 'incomplete':  .sidekick/.gitignore exists but is missing a managed entry,
+ *                  OR still carries a stale (no-longer-managed) entry — both cases
+ *                  are repaired by overwriting via installGitignoreSection
  * - 'legacy':      root .gitignore has old marked section (marker-only check)
  * - 'missing':     neither format present
  */
@@ -91,7 +98,8 @@ export async function detectGitignoreStatus(projectDir: string): Promise<Gitigno
   try {
     const content = await fs.readFile(sidekickGitignorePath, 'utf-8')
     const missingEntries = GITIGNORE_ENTRIES.filter((entry) => !content.includes(entry))
-    return missingEntries.length === 0 ? 'installed' : 'incomplete'
+    const staleEntries = STALE_GITIGNORE_ENTRIES.filter((entry) => content.includes(entry))
+    return missingEntries.length === 0 && staleEntries.length === 0 ? 'installed' : 'incomplete'
   } catch (err) {
     // ENOENT: file not present — fall through to legacy check.
     // Other errors (EACCES, EISDIR, etc.) are unexpected; re-throw so callers

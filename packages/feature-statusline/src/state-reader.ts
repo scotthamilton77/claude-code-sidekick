@@ -9,15 +9,13 @@
  * Uses typed state accessors to encapsulate path construction and schema validation.
  * Storage implementation details are hidden from this module.
  *
- * Resume message discovery is handled by resume-discovery.ts.
- * A backward-compatible wrapper is re-exported here for existing callers.
+ * Resume message discovery is handled by resume-discovery.ts (DI form only).
  *
  * @see docs/design/FEATURE-STATUSLINE.md §5.2 StateReader
  * @see docs/design/FEATURE-RESUME.md §3.1 Artifact Discovery
  */
 
 import {
-  StateService,
   SessionStateAccessor,
   GlobalStateAccessor,
   TranscriptMetricsDescriptor,
@@ -353,26 +351,5 @@ export function createStateReader(
   })
 }
 
-// Re-export from dedicated resume-discovery module for backward compatibility
-import {
-  discoverPreviousResumeMessage as _discoverPreviousResumeMessage,
-  projectRootFromSessionsDir,
-  type DiscoveryResult,
-} from './resume-discovery.js'
-export type { DiscoveryResult }
-
-/**
- * Backward-compatible wrapper for discoverPreviousResumeMessage.
- * Constructs a StateService internally to preserve the original call signature.
- * New callers should use the version from resume-discovery.ts directly with DI.
- *
- * @deprecated Use discoverPreviousResumeMessage from './resume-discovery.js' with injected StateService
- */
-export async function discoverPreviousResumeMessage(
-  sessionsDir: string,
-  currentSessionId: string
-): Promise<DiscoveryResult> {
-  const projectRoot = projectRootFromSessionsDir(sessionsDir)
-  const stateService = new StateService(projectRoot)
-  return _discoverPreviousResumeMessage({ sessionsDir, currentSessionId }, stateService)
-}
+// Re-export the discovery result type for callers that read state-reader's API.
+export type { DiscoveryResult } from './resume-discovery.js'

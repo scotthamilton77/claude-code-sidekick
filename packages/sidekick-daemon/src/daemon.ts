@@ -10,6 +10,7 @@ import {
   IpcServer,
   Logger,
   LogManager,
+  projectStateDir,
   reconstructTranscriptPath,
   ServiceFactoryImpl,
   StateService,
@@ -144,6 +145,15 @@ export class Daemon {
     return personaId
   }
 
+  private buildRuntimePaths(): RuntimePaths {
+    return {
+      projectDir: this.projectDir,
+      userConfigDir: this.userStateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
+    }
+  }
+
   constructor(projectDir: string) {
     const startTime = Date.now()
     this.projectDir = projectDir
@@ -161,7 +171,7 @@ export class Daemon {
     })
 
     // Initialize Logger with counting wrapper for statusline {logs} indicator
-    const logDir = path.join(projectDir, '.sidekick', 'logs')
+    const logDir = path.join(projectStateDir(projectDir), 'logs')
     this.logManager = createLogManager({
       name: 'sidekickd',
       level: this.configService.core.logging.level,
@@ -185,7 +195,7 @@ export class Daemon {
     this.logger = this.logMetrics.createCountingLogger()
 
     // Initialize per-session log writer for session-scoped log files
-    const sessionsDir = path.join(projectDir, '.sidekick', 'sessions')
+    const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
     this.sessionLogWriter = new SessionLogWriter({
       sessionsDir,
       maxHandles: 10,
@@ -210,7 +220,7 @@ export class Daemon {
     })
     // Project registry for UI discovery (~/.sidekick/projects/)
     const registryRoot = path.join(homedir(), '.sidekick', 'projects')
-    this.registryService = new ProjectRegistryService(registryRoot)
+    this.registryService = new ProjectRegistryService(registryRoot, this.logger)
 
     // Non-caching state service for staging files (cross-process access)
     // CLI writes/deletes staging files, daemon reads them - caching would cause staleness
@@ -229,7 +239,7 @@ export class Daemon {
     // - Assets dir: depth 2 for subdirectories (defaults/, prompts/, personas/)
     this.configWatcher = new ConfigWatcher(
       {
-        projectDir: this.stateService.rootDir(),
+        projectDir: path.join(this.projectDir, '.sidekick'),
         devAssetsDir: this.configService.core.development.enabled ? getDefaultAssetsDir() : undefined,
       },
       this.logger,
@@ -351,7 +361,7 @@ export class Daemon {
       // 8. Start config watcher for hot-reload
       this.configWatcher.start()
       const watchedFiles = [
-        this.stateService.rootDir(),
+        path.join(this.projectDir, '.sidekick'),
         path.join(homedir(), '.sidekick'),
         ...(this.configService.core.development.enabled ? [getDefaultAssetsDir()] : []),
       ]
@@ -824,11 +834,7 @@ export class Daemon {
         },
         logger: log,
         assets: this.assetResolver,
-        paths: {
-          projectDir: this.projectDir,
-          userConfigDir: this.userStateService.rootDir(),
-          projectConfigDir: this.stateService.rootDir(),
-        },
+        paths: this.buildRuntimePaths(),
         stateService: this.stateService,
         // Remaining DaemonContext fields are not needed by the resolve functions
         handlers: this.handlerRegistry,
@@ -1130,11 +1136,7 @@ export class Daemon {
 
     const resolvedTranscriptPath = transcriptPath ?? reconstructTranscriptPath(this.projectDir, sessionId)
     this.logger.debug('Resolved transcript path for classification', { transcriptPath: resolvedTranscriptPath })
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
     const instrumentedProfileFactory = this.llmManager.createInstrumentedProfileFactory(sessionId, sessionDir)
@@ -1213,11 +1215,7 @@ export class Daemon {
    */
   private async getContextForTask(sessionId?: string): Promise<DaemonContext> {
     // Build runtime paths
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     let llmProvider: LLMProvider = this.llmManager.getBaseProvider()
     let profileFactory: ProfileProviderFactoryInterface = this.llmManager.getProfileFactory()
@@ -1345,11 +1343,7 @@ export class Daemon {
     }
 
     // Build runtime paths
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
     const instrumentedProvider = await this.llmManager.getOrCreateInstrumentedProvider(sessionId, sessionDir, log)
@@ -1511,11 +1505,7 @@ export class Daemon {
    */
   private registerStagingHandlers(): void {
     // Build RuntimePaths for the context
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     // Create a registration context with role='daemon' for type guards.
     // Services (staging, transcript, llm) aren't available yet - they're created

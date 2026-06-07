@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { StatusError } from 'itty-router'
+import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 import type { ApiRequest } from '../../types.js'
 
 // Mock sessions-api
@@ -55,7 +57,7 @@ describe('handleGetTimeline', () => {
     expect(result).toEqual({ events })
     expect(mockGetProjectById).toHaveBeenCalledWith('/registry', '-Users-scott-proj')
     expect(mockAccess).toHaveBeenCalledWith(
-      expect.stringContaining('.sidekick/sessions/sess-abc')
+      join(projectStateDir('/Users/scott/proj'), 'sessions', 'sess-abc')
     )
     expect(mockParseTimelineEvents).toHaveBeenCalledWith('/Users/scott/proj', 'sess-abc')
   })

@@ -38,6 +38,12 @@ import { MockStateService } from '../mocks/MockStateService'
 // Re-export canonical types for convenience
 export type { RuntimeContext, CLIContext, DaemonContext, RuntimePaths }
 
+// Note: projectStateDir is intentionally NOT computed here via @sidekick/core.
+// This module is re-exported from the testing-fixtures index and evaluated at
+// import time by many suites that partially-mock @sidekick/core; calling a core
+// helper at module scope would crash those suites. Tests that exercise the
+// runtime-state path (e.g. CLIStagingReader) supply projectStateDir via a paths
+// override instead.
 const DEFAULT_PATHS: RuntimePaths = {
   projectDir: '/mock/project',
   userConfigDir: '/mock/home/.sidekick',

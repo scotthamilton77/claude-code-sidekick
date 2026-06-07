@@ -13,21 +13,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createConsoleLogger } from '../logger.js'
 import { IpcServer } from '../ipc/server.js'
 import { getSocketPath, getTokenPath } from '../ipc/transport.js'
+import { projectStateDir } from '../sidekick-paths.js'
 import { IpcService } from '../ipc-service.js'
 
 const logger = createConsoleLogger({ minimumLevel: 'error' })
 let tmpDir: string
+let tmpUserDir: string
 
 describe('IpcService', () => {
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-ipc-service-test-'))
-    // Create .sidekick directory structure
+    tmpUserDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-ipc-service-user-'))
+
+    // Mock os.homedir() first so projectStateDir resolves under tmpUserDir.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+
+    // Create config (.sidekick) and the redirected runtime-state directory.
     await fs.mkdir(path.join(tmpDir, '.sidekick'), { recursive: true })
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     try {
       await fs.rm(tmpDir, { recursive: true, force: true })
+      await fs.rm(tmpUserDir, { recursive: true, force: true })
     } catch {
       // Cleanup may fail
     }

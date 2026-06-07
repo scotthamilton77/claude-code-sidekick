@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
 import type { TimelineSidekickEventType } from '../timeline-api.js'
 
 // Mock node:fs/promises
@@ -189,6 +191,17 @@ describe('parseTimelineEvents', () => {
 
     const events = await parseTimelineEvents('/fake/project', 'session-1')
     expect(events).toEqual([])
+  })
+
+  it('reads per-session and aggregate logs from the project state dir', async () => {
+    mockReaddir.mockRejectedValue(new Error('ENOENT'))
+
+    await parseTimelineEvents('/fake/project', 'session-1')
+
+    const stateRoot = projectStateDir('/fake/project')
+    const readDirs = mockReaddir.mock.calls.map((c: unknown[]) => c[0])
+    expect(readDirs).toContain(join(stateRoot, 'sessions', 'session-1', 'logs'))
+    expect(readDirs).toContain(join(stateRoot, 'logs'))
   })
 
   it('returns empty array when log files are empty', async () => {

@@ -2,19 +2,22 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { ProjectRegistryEntrySchema, type ProjectRegistryEntry } from '@sidekick/types'
+import { ProjectRegistryEntrySchema, type ProjectRegistryEntry, type Logger } from '@sidekick/types'
+import { encodeProjectPath } from './claude-paths.js'
+import { toErrorMessage } from './error-utils.js'
 
 /**
- * Encode an absolute project path to a directory name.
- * Mirrors Claude Code's ~/.claude/projects/ convention: replace '/' with '-'.
+ * Encode an absolute project path to a registry directory name.
+ *
+ * Alias for the canonical {@link encodeProjectPath} encoder so the registry dir
+ * and the per-project state dir (`projectStateDir`) always agree: both resolve
+ * to `~/.sidekick/projects/<encoded-path>`.
  *
  * Note: This encoding is lossy — paths containing literal dashes cannot be
  * decoded back. The canonical path is always read from registry.json, not
  * reconstructed from the directory name.
  */
-export function encodeProjectDir(absPath: string): string {
-  return absPath.replace(/\//g, '-')
-}
+export const encodeProjectDir = encodeProjectPath
 
 export interface PruneOptions {
   retentionDays: number
@@ -33,7 +36,52 @@ const REGISTRY_FILE = 'registry.json'
  * containing a registry.json with metadata.
  */
 export class ProjectRegistryService {
-  constructor(private readonly registryRoot: string) {}
+  constructor(
+    private readonly registryRoot: string,
+    private readonly logger?: Logger
+  ) {}
+
+  /**
+   * Read and validate a single registry entry, returning null when it cannot
+   * be used.
+   *
+   * Two unreadable cases are deliberately distinguished:
+   * - **Missing** `registry.json` (ENOENT) is expected: a CLI hook can create
+   *   the project dir with live runtime state (sessions/, state/, logs/) before
+   *   the daemon writes registry.json. Logged at debug only — routine, not a
+   *   fault.
+   * - **Corrupt** (unreadable/unparseable/schema-invalid) is unexpected and
+   *   warned: a persistently-bad registry.json silently excludes the dir from
+   *   both listing and pruning, so it must leave a trace.
+   *
+   * Callers treat null as "skip this dir" — never as "safe to delete".
+   */
+  private async readEntry(entryFile: string): Promise<ProjectRegistryEntry | null> {
+    let raw: string
+    try {
+      raw = await fs.readFile(entryFile, 'utf-8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.logger?.debug('Project registry dir has no registry.json; skipping', { entryFile })
+      } else {
+        this.logger?.warn('Failed to read project registry entry; skipping', {
+          entryFile,
+          error: toErrorMessage(err),
+        })
+      }
+      return null
+    }
+
+    try {
+      return ProjectRegistryEntrySchema.parse(JSON.parse(raw))
+    } catch (err) {
+      this.logger?.warn('Project registry entry is corrupt; skipping', {
+        entryFile,
+        error: toErrorMessage(err),
+      })
+      return null
+    }
+  }
 
   /**
    * Register or update a project in the registry.
@@ -80,13 +128,8 @@ export class ProjectRegistryService {
       if (!dirent.isDirectory()) continue
 
       const entryFile = join(this.registryRoot, dirent.name, REGISTRY_FILE)
-      try {
-        const raw = await fs.readFile(entryFile, 'utf-8')
-        const parsed = ProjectRegistryEntrySchema.parse(JSON.parse(raw))
-        entries.push(parsed)
-      } catch {
-        // Skip invalid entries silently
-      }
+      const entry = await this.readEntry(entryFile)
+      if (entry) entries.push(entry)
     }
 
     return entries
@@ -112,15 +155,12 @@ export class ProjectRegistryService {
       const entryDir = join(this.registryRoot, dirent.name)
       const entryFile = join(entryDir, REGISTRY_FILE)
 
-      let entry: ProjectRegistryEntry
-      try {
-        const raw = await fs.readFile(entryFile, 'utf-8')
-        entry = ProjectRegistryEntrySchema.parse(JSON.parse(raw))
-      } catch {
-        // Can't read entry — best-effort remove the directory
-        await fs.rm(entryDir, { recursive: true, force: true })
-        continue
-      }
+      // Missing/corrupt registry.json yields null — we cannot identify this as a
+      // stale entry, and the dir may hold live runtime state (sessions/, state/,
+      // logs/) a CLI hook created before the daemon wrote registry.json. Skip it
+      // rather than risk deleting live state. (readEntry logs the corrupt case.)
+      const entry = await this.readEntry(entryFile)
+      if (!entry) continue
 
       let reason: PruneResult['reason'] | null = null
 

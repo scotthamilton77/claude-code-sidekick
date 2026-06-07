@@ -108,7 +108,7 @@ export const MetricsPersistPayloadSchema = z.object({
 
 /**
  * Tracked task state for orphan prevention.
- * Written to .sidekick/state/task-registry.json when tasks are enqueued.
+ * Written to ~/.sidekick/projects/<encoded-id>/state/task-registry.json when tasks are enqueued.
  * Cleaned on daemon restart to detect orphaned tasks from crashed runs.
  *
  * Orphan prevention: written when tasks are enqueued, cleaned on daemon restart.
@@ -146,7 +146,7 @@ export interface TaskRegistryState {
  * Zod schema for task registry state.
  * Used by StateService for validation when reading/writing task-registry.json.
  *
- * Location: `.sidekick/state/task-registry.json`
+ * Location: `~/.sidekick/projects/<encoded-id>/state/task-registry.json`
  *
  * @see docs/design/DAEMON.md §4.3 Task Execution Engine
  */

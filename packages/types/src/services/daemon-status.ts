@@ -1,7 +1,7 @@
 /**
  * Daemon Status Types
  *
- * Types for the daemon heartbeat status written to `.sidekick/state/daemon-status.json`.
+ * Types for the daemon heartbeat status written to `~/.sidekick/projects/<encoded-id>/state/daemon-status.json`.
  * Used by the monitoring UI to display system health and detect offline state.
  *
  * @see docs/design/DAEMON.md §4.6 Heartbeat Mechanism
@@ -112,7 +112,7 @@ export const ActiveTaskInfoSchema = z.object({
  * Zod schema for daemon status.
  * Used by StateService for validation when reading/writing daemon-status.json.
  *
- * Location: `.sidekick/state/daemon-status.json`
+ * Location: `~/.sidekick/projects/<encoded-id>/state/daemon-status.json`
  *
  * @see docs/design/DAEMON.md §4.6 Heartbeat Mechanism
  */

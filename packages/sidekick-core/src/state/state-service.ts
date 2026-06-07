@@ -58,11 +58,23 @@ export interface StateServiceOptions {
    */
   config?: StateServiceConfig | (() => StateServiceConfig)
   /**
-   * State directory name relative to projectRoot.
-   * Default: '.sidekick' (standard project-level state)
-   * Set to '' for user-level state where projectRoot is already ~/.sidekick/
+   * State scope selector — NOT a configurable path segment. Exactly two values
+   * are meaningful:
+   * - default `'.sidekick'` (or any non-empty value): project scope. Runtime
+   *   state is redirected to `~/.sidekick/projects/<encoded-id>/`; the string
+   *   content is ignored (any non-empty value selects project scope identically).
+   * - `''`: user scope, where `projectRoot` is already an absolute state root
+   *   (e.g. `~/.sidekick`) and is used as-is.
    */
   stateDir?: string
+  /**
+   * Optional override for the user home that anchors the redirected project
+   * state dir (`~/.sidekick/projects/<id>`). Only consulted in project scope;
+   * ignored in user scope (`stateDir: ''`) where the base is already absolute.
+   * Defaults to `os.homedir()`. Thread the CLI-injected home so state resolves
+   * under the same root as logs/sessions in sandboxed/HOME-overridden runs.
+   */
+  homeDir?: string
 }
 
 /** Default can be a value, null, or a factory function */
@@ -102,7 +114,7 @@ export class StateService {
   private readonly configGetter?: () => StateServiceConfig
 
   constructor(projectRoot: string, options?: StateServiceOptions) {
-    this.paths = new PathResolver(projectRoot, options?.stateDir)
+    this.paths = new PathResolver(projectRoot, options?.stateDir, options?.homeDir)
     this.staleThresholdMs = options?.staleThresholdMs ?? 60_000
     this.logger = options?.logger
     this.cache = options?.cache ? new Map() : null

@@ -106,6 +106,9 @@ beforeEach(() => {
   mockFindLogFiles.mockResolvedValue([])
 })
 
+import { join } from 'node:path'
+import { projectStateDir } from '@sidekick/core'
+
 // Import after mocks
 import { resolveTranscriptPath, parseTranscriptLines, parseSubagentTranscript, listSubagents } from '../transcript-api.js'
 
@@ -641,6 +644,11 @@ describe('parseTranscriptLines', () => {
     expect(lines[1].type).toBe('reminder:staged')
     expect(lines[1].reminderId).toBe('vc-build')
     expect(lines[2].type).toBe('assistant-message')
+
+    // Sidekick events are read from the project state dir, not <projectDir>/.sidekick/logs
+    const logDirs = mockFindLogFiles.mock.calls.map((c: unknown[]) => c[0])
+    expect(logDirs).toContain(join(projectStateDir('/fake/project'), 'logs'))
+    expect(logDirs).not.toContain(join('/fake/project', '.sidekick', 'logs'))
   })
 
   it('maps decision:recorded with title to decisionTitle', async () => {

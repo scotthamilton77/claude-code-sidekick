@@ -13,6 +13,7 @@ import {
   getUserPidPath,
   UNIX_PATH_MAX,
 } from '../transport.js'
+import { projectStateDir } from '../../sidekick-paths.js'
 
 describe('transport', () => {
   describe('getProjectHash', () => {
@@ -113,6 +114,12 @@ describe('transport', () => {
       const socketPath = getSocketPath(projectDir)
       expect(socketPath).toContain(hash)
     })
+
+    it('is never under .sidekick (stays hashed under tmp/xdg after the state split)', () => {
+      const socketPath = getSocketPath('/Users/scott/proj')
+      expect(socketPath).not.toContain('.sidekick')
+      if (os.platform() !== 'win32') expect(socketPath).toContain('sidekick-')
+    })
   })
 
   describe('validateSocketPath', () => {
@@ -165,46 +172,62 @@ describe('transport', () => {
   })
 
   describe('getTokenPath', () => {
-    it('returns correct token path', () => {
+    it('returns the token path in the project state dir', () => {
       const tokenPath = getTokenPath('/Users/test/project')
-      expect(tokenPath).toBe(path.join('/Users/test/project', '.sidekick', 'sidekickd.token'))
+      expect(tokenPath).toBe(path.join(projectStateDir('/Users/test/project'), 'sidekickd.token'))
     })
 
-    it('handles trailing slash in project dir', () => {
-      const tokenPath = getTokenPath('/Users/test/project/')
-      expect(tokenPath).toBe(path.join('/Users/test/project/', '.sidekick', 'sidekickd.token'))
-    })
-
-    it('uses .sidekick subdirectory', () => {
+    it('lives under the user-scoped project state dir, never in the project tree', () => {
       const tokenPath = getTokenPath('/any/path')
-      expect(tokenPath).toContain('.sidekick')
+      expect(tokenPath).toBe(path.join(projectStateDir('/any/path'), 'sidekickd.token'))
+      expect(tokenPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(tokenPath).toContain('sidekickd.token')
+    })
+
+    it('resolves under an injected home when one is passed', () => {
+      const tokenPath = getTokenPath('/Users/test/project', '/tmp/injected-home')
+      expect(tokenPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.token'))
+      expect(tokenPath.startsWith('/tmp/injected-home/')).toBe(true)
     })
   })
 
   describe('getPidPath', () => {
-    it('returns correct PID path', () => {
+    it('returns the PID path in the project state dir', () => {
       const pidPath = getPidPath('/Users/test/project')
-      expect(pidPath).toBe(path.join('/Users/test/project', '.sidekick', 'sidekickd.pid'))
+      expect(pidPath).toBe(path.join(projectStateDir('/Users/test/project'), 'sidekickd.pid'))
     })
 
-    it('uses .sidekick subdirectory', () => {
+    it('lives under the user-scoped project state dir, never in the project tree', () => {
       const pidPath = getPidPath('/any/path')
-      expect(pidPath).toContain('.sidekick')
+      expect(pidPath).toBe(path.join(projectStateDir('/any/path'), 'sidekickd.pid'))
+      expect(pidPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(pidPath).toContain('sidekickd.pid')
+    })
+
+    it('resolves under an injected home when one is passed', () => {
+      const pidPath = getPidPath('/Users/test/project', '/tmp/injected-home')
+      expect(pidPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.pid'))
+      expect(pidPath.startsWith('/tmp/injected-home/')).toBe(true)
     })
   })
 
   describe('getLockPath', () => {
-    it('returns correct lock path', () => {
+    it('returns the lock path in the project state dir', () => {
       const lockPath = getLockPath('/Users/test/project')
-      expect(lockPath).toBe(path.join('/Users/test/project', '.sidekick', 'sidekickd.lock'))
+      expect(lockPath).toBe(path.join(projectStateDir('/Users/test/project'), 'sidekickd.lock'))
     })
 
-    it('uses .sidekick subdirectory', () => {
+    it('lives under the user-scoped project state dir, never in the project tree', () => {
       const lockPath = getLockPath('/any/path')
-      expect(lockPath).toContain('.sidekick')
+      expect(lockPath).toBe(path.join(projectStateDir('/any/path'), 'sidekickd.lock'))
+      expect(lockPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(lockPath).toContain('sidekickd.lock')
+    })
+
+    it('resolves under an injected home when one is passed', () => {
+      const lockPath = getLockPath('/Users/test/project', '/tmp/injected-home')
+      expect(lockPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.lock'))
+      expect(lockPath.startsWith('/tmp/injected-home/')).toBe(true)
     })
   })
 

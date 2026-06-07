@@ -52,6 +52,8 @@ export interface ContextOverheadReaderConfig {
   userConfigDir: string
   /** Project directory (e.g., /path/to/project) */
   projectDir: string
+  /** Injected user home so project metrics resolve under the same state root. */
+  homeDir?: string
 }
 
 /**
@@ -71,10 +73,10 @@ async function readBaseMetrics(userConfigDir: string): Promise<BaseTokenMetricsS
  * Read project context metrics from project state file.
  * Uses StateService for consistent validation and error handling.
  */
-async function readProjectMetrics(projectDir: string): Promise<ProjectContextMetrics> {
+async function readProjectMetrics(projectDir: string, home?: string): Promise<ProjectContextMetrics> {
   // Project-level StateService: default stateDir='.sidekick'
   // So globalStatePath('file.json') -> projectDir/.sidekick/state/file.json
-  const stateService = new StateService(projectDir)
+  const stateService = new StateService(projectDir, { homeDir: home })
   const filePath = stateService.globalStatePath(PROJECT_METRICS_FILE)
   const result = await stateService.read(filePath, ProjectContextMetricsSchema, DEFAULT_PROJECT_METRICS)
   return result.data
@@ -115,7 +117,7 @@ function buildOverhead(base: BaseTokenMetricsState, project: ProjectContextMetri
 export async function readContextOverhead(config: ContextOverheadReaderConfig): Promise<ContextOverhead> {
   const [base, project] = await Promise.all([
     readBaseMetrics(config.userConfigDir),
-    readProjectMetrics(config.projectDir),
+    readProjectMetrics(config.projectDir, config.homeDir),
   ])
 
   return buildOverhead(base, project)

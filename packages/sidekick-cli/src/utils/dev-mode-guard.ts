@@ -27,17 +27,20 @@ export type DevModeGuardResult = 'proceed' | 'bail'
  * @param forceDevMode - Whether --force-dev-mode was passed
  * @param logger - Logger for diagnostics
  * @param callerLabel - Label for log messages identifying the caller
+ * @param home - Optional injected user home so the setup-status read/write
+ *   resolves under the same root as the caller's other state.
  * @returns 'proceed' to continue execution, 'bail' to return empty response
  */
 export async function checkDevModeConflict(
   projectRoot: string,
   forceDevMode: boolean | undefined,
   logger: Logger,
-  callerLabel: string
+  callerLabel: string,
+  home?: string
 ): Promise<DevModeGuardResult> {
   if (forceDevMode) {
     try {
-      const setupService = new SetupStatusService(projectRoot)
+      const setupService = new SetupStatusService(projectRoot, { homeDir: home })
       const devMode = await setupService.getDevMode()
       if (!devMode) {
         logger.warn(`Dev-mode ${callerLabel} running but devMode flag is off — auto-correcting`, {
@@ -55,7 +58,7 @@ export async function checkDevModeConflict(
   }
 
   try {
-    const setupService = new SetupStatusService(projectRoot)
+    const setupService = new SetupStatusService(projectRoot, { homeDir: home })
     const devMode = await setupService.getDevMode()
     if (devMode) {
       logger.debug(`Dev-mode active, ${callerLabel} bailing early (let dev-mode hooks win)`, {

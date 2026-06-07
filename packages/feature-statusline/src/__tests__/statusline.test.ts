@@ -5,9 +5,9 @@
  */
 
 import * as fs from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   calculateContextUsage,
@@ -23,10 +23,11 @@ import {
   getContextBarStatus,
   getThresholdStatus,
 } from '../formatter.js'
-import { StateService } from '@sidekick/core'
+import { StateService, projectStateDir } from '@sidekick/core'
 import type { MinimalAssetResolver } from '@sidekick/types'
 import { getDefaultOverhead, readContextOverhead } from '../context-overhead-reader.js'
-import { createStateReader, discoverPreviousResumeMessage } from '../state-reader.js'
+import { createStateReader } from '../state-reader.js'
+import { discoverPreviousResumeMessage } from '../resume-discovery.js'
 import { createStatuslineService, deterministicIndex, type MinimalSetupStatusService } from '../statusline-service.js'
 import type { ClaudeCodeStatusInput } from '../hook-types.js'
 import { DEFAULT_STATUSLINE_CONFIG, type StatuslineViewModel } from '../types.js'
@@ -49,28 +50,39 @@ const ANSI = {
 
 /**
  * Helper to set up a test directory structure for StateReader tests.
- * Creates project root with .sidekick/sessions/{sessionId}/state/ structure.
+ *
+ * Project runtime state now lives under ~/.sidekick/projects/<id>/, so this
+ * mocks os.homedir() to a temp dir and derives the session/global state dirs
+ * from the (redirected) StateService. Callers must restore mocks in afterEach
+ * and clean up `tmpHome`.
  */
 async function setupStateReaderTestDir(): Promise<{
   projectRoot: string
+  tmpHome: string
   sessionId: string
   stateDir: string
   globalStateDir: string
   stateService: StateService
   setupService: MockSetupStatusService
 }> {
+  const tmpHome = path.join(tmpdir(), `statusline-home-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  await fs.mkdir(tmpHome, { recursive: true })
+  vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+
   const projectRoot = path.join(tmpdir(), `statusline-test-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const sessionId = 'test-session-123'
-  const stateDir = path.join(projectRoot, '.sidekick', 'sessions', sessionId, 'state')
-  const globalStateDir = path.join(projectRoot, '.sidekick', 'state')
+
+  const stateService = new StateService(projectRoot)
+  // Derive fixture dirs from the redirected StateService (parent of the file paths).
+  const stateDir = path.dirname(stateService.sessionStatePath(sessionId, 'x.json'))
+  const globalStateDir = path.dirname(stateService.globalStatePath('x.json'))
 
   await fs.mkdir(stateDir, { recursive: true })
   await fs.mkdir(globalStateDir, { recursive: true })
 
-  const stateService = new StateService(projectRoot)
   const setupService = createMockSetupService()
 
-  return { projectRoot, sessionId, stateDir, globalStateDir, stateService, setupService }
+  return { projectRoot, tmpHome, sessionId, stateDir, globalStateDir, stateService, setupService }
 }
 
 /**
@@ -562,12 +574,23 @@ describe('getDefaultOverhead', () => {
 describe('readContextOverhead', () => {
   let userConfigDir: string
   let projectDir: string
+  let tmpHome: string
 
   beforeEach(async () => {
+    // Project baselines now live under ~/.sidekick/projects/<id>/state; mock the
+    // home dir. The user baseline stays user-scoped (userConfigDir/state).
+    tmpHome = path.join(tmpdir(), `context-overhead-home-${Date.now()}`)
+    await fs.mkdir(tmpHome, { recursive: true })
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     userConfigDir = path.join(tmpdir(), `context-overhead-user-${Date.now()}`)
     projectDir = path.join(tmpdir(), `context-overhead-project-${Date.now()}`)
     await fs.mkdir(path.join(userConfigDir, 'state'), { recursive: true })
-    await fs.mkdir(path.join(projectDir, '.sidekick', 'state'), { recursive: true })
+    await fs.mkdir(path.join(projectStateDir(projectDir), 'state'), { recursive: true })
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(tmpHome, { recursive: true, force: true })
   })
 
   it('returns defaults when no files exist', async () => {
@@ -618,7 +641,7 @@ describe('readContextOverhead', () => {
       lastUpdatedAt: Date.now(),
     }
     await fs.writeFile(
-      path.join(projectDir, '.sidekick', 'state', 'baseline-project-context-token-metrics.json'),
+      path.join(projectStateDir(projectDir), 'state', 'baseline-project-context-token-metrics.json'),
       JSON.stringify(projectMetrics)
     )
 
@@ -653,7 +676,7 @@ describe('readContextOverhead', () => {
       lastUpdatedAt: Date.now(),
     }
     await fs.writeFile(
-      path.join(projectDir, '.sidekick', 'state', 'baseline-project-context-token-metrics.json'),
+      path.join(projectStateDir(projectDir), 'state', 'baseline-project-context-token-metrics.json'),
       JSON.stringify(projectMetrics)
     )
 
@@ -707,7 +730,7 @@ describe('readContextOverhead', () => {
       JSON.stringify(baseMetrics)
     )
     await fs.writeFile(
-      path.join(projectDir, '.sidekick', 'state', 'baseline-project-context-token-metrics.json'),
+      path.join(projectStateDir(projectDir), 'state', 'baseline-project-context-token-metrics.json'),
       'invalid json'
     )
 
@@ -724,7 +747,7 @@ describe('readContextOverhead', () => {
 
   it('falls back to defaults for schema-invalid project metrics', async () => {
     await fs.writeFile(
-      path.join(projectDir, '.sidekick', 'state', 'baseline-project-context-token-metrics.json'),
+      path.join(projectStateDir(projectDir), 'state', 'baseline-project-context-token-metrics.json'),
       JSON.stringify({ invalidField: 'test' })
     )
 
@@ -1832,6 +1855,7 @@ describe('StateReader', () => {
   let globalStateDir: string
   let sessionId: string
   let stateService: StateService
+  let tmpHome: string
 
   beforeEach(async () => {
     const setup = await setupStateReaderTestDir()
@@ -1839,6 +1863,12 @@ describe('StateReader', () => {
     globalStateDir = setup.globalStateDir
     sessionId = setup.sessionId
     stateService = setup.stateService
+    tmpHome = setup.tmpHome
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(tmpHome, { recursive: true, force: true })
   })
 
   it('returns default when file missing', async () => {
@@ -2099,19 +2129,33 @@ describe('StateReader', () => {
 
 describe('discoverPreviousResumeMessage', () => {
   let projectRoot: string
+  let tmpHome: string
   let sessionsDir: string
+  let stateService: StateService
 
   beforeEach(async () => {
-    // Create proper project structure: <projectRoot>/.sidekick/sessions/
-    // discoverPreviousResumeMessage expects sessionsDir to be at this location
-    // so it can compute projectRoot as path.dirname(path.dirname(sessionsDir))
+    // Runtime state now lives under ~/.sidekick/projects/<id>/sessions; mock the
+    // home dir and derive sessionsDir from the (redirected) StateService so the
+    // readdir scan and the resume accessor agree on the same location.
+    tmpHome = path.join(tmpdir(), `discover-home-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    await fs.mkdir(tmpHome, { recursive: true })
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
     projectRoot = path.join(tmpdir(), `discover-test-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    sessionsDir = path.join(projectRoot, '.sidekick', 'sessions')
+    stateService = new StateService(projectRoot)
+    sessionsDir = stateService.sessionsDir()
     await fs.mkdir(sessionsDir, { recursive: true })
   })
 
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(tmpHome, { recursive: true, force: true })
+  })
+
   it('returns not_found when sessions directory is empty', async () => {
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('not_found')
     expect(result.data).toBeNull()
@@ -2132,7 +2176,10 @@ describe('discoverPreviousResumeMessage', () => {
       })
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('not_found')
     expect(result.data).toBeNull()
@@ -2152,7 +2199,10 @@ describe('discoverPreviousResumeMessage', () => {
       })
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('discovered')
     expect(result.sessionId).toBe('prev-session')
@@ -2193,7 +2243,10 @@ describe('discoverPreviousResumeMessage', () => {
       })
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('discovered')
     expect(result.sessionId).toBe('newer-session')
@@ -2218,7 +2271,10 @@ describe('discoverPreviousResumeMessage', () => {
       })
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('discovered')
     expect(result.sessionId).toBe('valid-session')
@@ -2243,7 +2299,10 @@ describe('discoverPreviousResumeMessage', () => {
       })
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('discovered')
     expect(result.sessionId).toBe('with-resume-session')
@@ -2265,7 +2324,10 @@ describe('discoverPreviousResumeMessage', () => {
       JSON.stringify({ anotherWrongField: 123 }) // Invalid schema
     )
 
-    const result = await discoverPreviousResumeMessage(sessionsDir, 'current-session')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir, currentSessionId: 'current-session' },
+      stateService
+    )
 
     expect(result.source).toBe('not_found')
     expect(result.data).toBeNull()
@@ -2273,7 +2335,10 @@ describe('discoverPreviousResumeMessage', () => {
   })
 
   it('returns not_found when sessions directory does not exist', async () => {
-    const result = await discoverPreviousResumeMessage('/nonexistent/path', 'current')
+    const result = await discoverPreviousResumeMessage(
+      { sessionsDir: '/nonexistent/path', currentSessionId: 'current' },
+      stateService
+    )
 
     expect(result.source).toBe('not_found')
     expect(result.data).toBeNull()
@@ -2327,6 +2392,7 @@ describe('GitProvider', () => {
 
 describe('StatuslineService', () => {
   let projectRoot: string
+  let tmpHome: string
   let stateDir: string
   let sessionId: string
   let stateService: StateService
@@ -2335,10 +2401,16 @@ describe('StatuslineService', () => {
   beforeEach(async () => {
     const setup = await setupStateReaderTestDir()
     projectRoot = setup.projectRoot
+    tmpHome = setup.tmpHome
     stateDir = setup.stateDir
     sessionId = setup.sessionId
     stateService = setup.stateService
     setupService = setup.setupService
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(tmpHome, { recursive: true, force: true })
   })
 
   it('renders with default values when no state files', async () => {
@@ -2544,14 +2616,16 @@ describe('StatuslineService', () => {
     let discoveryStateService: StateService
 
     beforeEach(async () => {
-      // Set up project structure for discovery tests
+      // Set up project structure for discovery tests. os.homedir() is already
+      // mocked by the outer beforeEach (setupStateReaderTestDir), so the
+      // redirected sessions dir resolves under the temp home.
       discoveryProjectRoot = path.join(
         tmpdir(),
         `discovery-project-${Date.now()}-${Math.random().toString(36).slice(2)}`
       )
-      sessionsDir = path.join(discoveryProjectRoot, '.sidekick', 'sessions')
-      await fs.mkdir(sessionsDir, { recursive: true })
       discoveryStateService = new StateService(discoveryProjectRoot)
+      sessionsDir = discoveryStateService.sessionsDir()
+      await fs.mkdir(sessionsDir, { recursive: true })
     })
 
     it('discovers resume message from previous session when current has no summary', async () => {
@@ -3755,9 +3829,15 @@ describe('StatuslineService', () => {
   })
 
   describe('daemon health degraded display', () => {
+    // daemon-health.json is project runtime state, read from
+    // projectStateDir(projectRoot)/state/ (under the mocked temp home).
+    beforeEach(async () => {
+      await fs.mkdir(path.join(projectStateDir(projectRoot), 'state'), { recursive: true })
+    })
+
     it('shows degraded warning when daemon health is failed', async () => {
       // Write daemon-health.json with failed status to the test project's state dir
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3786,7 +3866,7 @@ describe('StatuslineService', () => {
     })
 
     it('shows degraded warning without error detail when error is absent', async () => {
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3811,7 +3891,7 @@ describe('StatuslineService', () => {
     })
 
     it('renders normally when daemon health is healthy', async () => {
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({
@@ -3854,7 +3934,7 @@ describe('StatuslineService', () => {
 
     it('skips daemon health check when projectDir is not set', async () => {
       // Even if a daemon-health.json exists, without projectDir it cannot be read
-      const healthPath = path.join(projectRoot, '.sidekick', 'state', 'daemon-health.json')
+      const healthPath = path.join(projectStateDir(projectRoot), 'state', 'daemon-health.json')
       await fs.writeFile(
         healthPath,
         JSON.stringify({

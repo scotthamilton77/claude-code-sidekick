@@ -14,7 +14,15 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { createConsoleLogger } from '../logger.js'
-import { getPidPath, getSocketPath, getTokenPath, getUserPidPath, getUserDaemonsDir } from '../ipc/transport.js'
+import {
+  getLockPath,
+  getPidPath,
+  getSocketPath,
+  getTokenPath,
+  getUserPidPath,
+  getUserDaemonsDir,
+} from '../ipc/transport.js'
+import { projectStateDir } from '../sidekick-paths.js'
 import { killAllDaemons, killZombieDaemons, findZombieDaemons, DaemonClient, UserPidInfo } from '../daemon-client.js'
 import { computeBuildIdentity } from '../build-identity.js'
 
@@ -36,12 +44,13 @@ describe('DaemonClient', () => {
     tmpProjectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-daemon-test-'))
     tmpUserDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-user-test-'))
 
-    // Create .sidekick directories
+    // Mock os.homedir() first so projectStateDir resolves under tmpUserDir.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+
+    // Create config (.sidekick) and the redirected runtime-state directories.
     await fs.mkdir(path.join(tmpProjectDir, '.sidekick'), { recursive: true })
     await fs.mkdir(path.join(tmpUserDir, '.sidekick', 'daemons'), { recursive: true })
-
-    // Mock os.homedir() for user-level PID paths
-    vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+    await fs.mkdir(projectStateDir(tmpProjectDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -646,7 +655,7 @@ describe('DaemonClient', () => {
   describe('isLockStale() [private]', () => {
     it('should return true when lock file is older than threshold', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Write a lock with old timestamp
       const oldTimestamp = Date.now() - 60000 // 60 seconds ago
@@ -662,7 +671,7 @@ describe('DaemonClient', () => {
 
     it('should return false when lock is recent and process is alive', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Write a lock with current timestamp and own PID (alive)
       await fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, timestamp: Date.now() }))
@@ -677,7 +686,7 @@ describe('DaemonClient', () => {
 
     it('should return true when owning process is dead', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Write a lock with recent timestamp but non-existent PID
       const deadPid = 999999999
@@ -693,7 +702,7 @@ describe('DaemonClient', () => {
 
     it('should return true when lock file contains invalid JSON', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       await fs.writeFile(lockPath, 'not valid json')
 
@@ -707,7 +716,7 @@ describe('DaemonClient', () => {
 
     it('should return true when lock file does not exist', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'nonexistent.lock')
+      const lockPath = path.join(projectStateDir(tmpProjectDir), 'nonexistent.lock')
 
       const isLockStale = (client as unknown as { isLockStale: (p: string) => Promise<boolean> }).isLockStale.bind(
         client
@@ -721,7 +730,7 @@ describe('DaemonClient', () => {
   describe('releaseLock() [private]', () => {
     it('should delete the lock file', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       await fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, timestamp: Date.now() }))
       await expect(fs.access(lockPath)).resolves.toBeUndefined()
@@ -734,7 +743,7 @@ describe('DaemonClient', () => {
 
     it('should not throw when lock file does not exist', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'nonexistent.lock')
+      const lockPath = path.join(projectStateDir(tmpProjectDir), 'nonexistent.lock')
 
       const releaseLock = (client as unknown as { releaseLock: (p: string) => Promise<void> }).releaseLock.bind(client)
 
@@ -763,7 +772,7 @@ describe('DaemonClient', () => {
 
     it('should release lock after function completes', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       const withStartupLock = (
         client as unknown as { withStartupLock: <T>(fn: () => Promise<T>) => Promise<T> }
@@ -781,7 +790,7 @@ describe('DaemonClient', () => {
 
     it('should release lock even if function throws', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       const withStartupLock = (
         client as unknown as { withStartupLock: <T>(fn: () => Promise<T>) => Promise<T> }
@@ -799,7 +808,7 @@ describe('DaemonClient', () => {
 
     it('should remove stale lock and proceed', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Create a stale lock (dead process)
       const deadPid = 999999999
@@ -820,7 +829,7 @@ describe('DaemonClient', () => {
 
     it('should wait for lock held by another process then acquire', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Create a lock held by current process (valid lock)
       await fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, timestamp: Date.now() }))
@@ -846,7 +855,7 @@ describe('DaemonClient', () => {
 
     it('should force remove lock after timeout', async () => {
       const client = new DaemonClient(tmpProjectDir, logger)
-      const lockPath = path.join(tmpProjectDir, '.sidekick', 'sidekickd.lock')
+      const lockPath = getLockPath(tmpProjectDir)
 
       // Create a lock held by current process (valid lock) that won't be released
       await fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, timestamp: Date.now() }))
@@ -967,8 +976,9 @@ describe('DaemonClient — sandbox timeout reproduction (a08)', () => {
   beforeEach(async () => {
     tmpProjectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-sandbox-repro-'))
     tmpUserDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-user-repro-'))
-    await fs.mkdir(path.join(tmpProjectDir, '.sidekick'), { recursive: true })
     vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+    await fs.mkdir(path.join(tmpProjectDir, '.sidekick'), { recursive: true })
+    await fs.mkdir(projectStateDir(tmpProjectDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -1181,8 +1191,9 @@ describe('DaemonClient — sandbox short-circuit fix (a08)', () => {
   beforeEach(async () => {
     tmpProjectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-sandbox-fix-'))
     tmpUserDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-user-fix-'))
-    await fs.mkdir(path.join(tmpProjectDir, '.sidekick'), { recursive: true })
     vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+    await fs.mkdir(path.join(tmpProjectDir, '.sidekick'), { recursive: true })
+    await fs.mkdir(projectStateDir(tmpProjectDir), { recursive: true })
 
     originalSandboxEnv = process.env.SANDBOX_RUNTIME
   })
@@ -1341,6 +1352,7 @@ describe('killAllDaemons', () => {
     // Also create project-level files that should be cleaned up
     const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-project-'))
     await fs.mkdir(path.join(projectDir, '.sidekick'), { recursive: true })
+    await fs.mkdir(projectStateDir(projectDir), { recursive: true })
     await fs.writeFile(getPidPath(projectDir), process.pid.toString())
     await fs.writeFile(getSocketPath(projectDir), '')
     await fs.writeFile(getTokenPath(projectDir), 'token')

@@ -2,7 +2,7 @@
  * StateJournal — append-only JSONL session state journal.
  *
  * Writes one line per state change to:
- *   .sidekick/sessions/{sessionId}/state-history.jsonl
+ *   ~/.sidekick/projects/{encoded-project-path}/sessions/{sessionId}/state-history.jsonl
  *
  * Deduplicates by comparing JSON.stringify(data) against the last written
  * value per (sessionId, file) pair. Primes the dedup map from the existing
@@ -11,6 +11,7 @@
 
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
+import { projectStateDir } from '../sidekick-paths.js'
 
 // ============================================================================
 // Types
@@ -97,7 +98,7 @@ export class StateJournal {
   // --------------------------------------------------------------------------
 
   public journalPath(sessionId: string): string {
-    return join(this.projectRoot, '.sidekick', 'sessions', sessionId, 'state-history.jsonl')
+    return join(projectStateDir(this.projectRoot), 'sessions', sessionId, 'state-history.jsonl')
   }
 
   // --------------------------------------------------------------------------

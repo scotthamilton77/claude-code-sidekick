@@ -17,14 +17,19 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
+import { projectStateDir } from '@sidekick/core'
 import type { DaemonStatus } from '@sidekick/types'
 
 let tmpDir: string
+let tmpHome: string
 
 describe('Daemon heartbeat flow', () => {
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'heartbeat-flow-test-'))
-    await fs.mkdir(join(tmpDir, '.sidekick'), { recursive: true })
+    tmpHome = await fs.mkdtemp(join(os.tmpdir(), 'heartbeat-flow-home-'))
+    // Mock os.homedir() so projectStateDir resolves under the temp home.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
+    await fs.mkdir(projectStateDir(tmpDir), { recursive: true })
   })
 
   afterEach(async () => {
@@ -32,6 +37,9 @@ describe('Daemon heartbeat flow', () => {
     await new Promise((r) => setImmediate(r))
     if (existsSync(tmpDir)) {
       rmSync(tmpDir, { recursive: true })
+    }
+    if (existsSync(tmpHome)) {
+      rmSync(tmpHome, { recursive: true })
     }
   })
 
@@ -55,7 +63,7 @@ describe('Daemon heartbeat flow', () => {
 
     await sup.writeHeartbeat()
 
-    const statusPath = join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+    const statusPath = join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
     expect(existsSync(statusPath)).toBe(true)
 
     const content = await fs.readFile(statusPath, 'utf-8')
@@ -89,7 +97,7 @@ describe('Daemon heartbeat flow', () => {
 
   it('writeHeartbeat overwrites the file on subsequent calls', async () => {
     const { sup } = await createTestDaemon(tmpDir)
-    const statusPath = join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+    const statusPath = join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
 
     // First heartbeat
     await sup.writeHeartbeat()
@@ -118,7 +126,7 @@ describe('Daemon heartbeat flow', () => {
     await expect(sup.writeHeartbeat()).resolves.not.toThrow()
 
     // Verify the file was created (directory was auto-created)
-    const statusPath = join(tmpDir, '.sidekick', 'state', 'daemon-status.json')
+    const statusPath = join(projectStateDir(tmpDir), 'state', 'daemon-status.json')
     expect(existsSync(statusPath)).toBe(true)
   })
 })

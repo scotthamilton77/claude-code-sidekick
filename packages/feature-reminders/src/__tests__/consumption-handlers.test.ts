@@ -22,17 +22,17 @@ describe('consumption-handlers', () => {
   describe('CLIStagingReader', () => {
     const testStateDir = '/tmp/claude/test-state-reminders'
     const sessionId = 'test-session-123'
-    // CLIStagingReader uses projectConfigDir/sessions/sessionId/stage/hook
+    // CLIStagingReader uses projectStateDir/sessions/sessionId/stage/hook
     const mockPaths: RuntimePaths = {
       projectDir: '/mock/project',
       userConfigDir: '/mock/user',
-      projectConfigDir: testStateDir, // Points to our test directory
+      projectStateDir: testStateDir, // Points to our test directory (runtime state scope)
     }
 
     beforeEach(() => {
       const stagingDirs = ['PreToolUse', 'Stop', 'PostToolUse']
       stagingDirs.forEach((hook) => {
-        // Path must match what CLIStagingReader expects: projectConfigDir/sessions/sessionId/stage/hook
+        // Path must match what CLIStagingReader expects: projectStateDir/sessions/sessionId/stage/hook
         const dir = join(testStateDir, 'sessions', sessionId, 'stage', hook)
         mkdirSync(dir, { recursive: true })
       })
@@ -43,19 +43,19 @@ describe('consumption-handlers', () => {
     })
 
     describe('constructor', () => {
-      it('throws when projectConfigDir is undefined', () => {
-        const pathsWithoutProjectConfig: RuntimePaths = {
+      it('throws when projectStateDir is undefined', () => {
+        const pathsWithoutProjectState: RuntimePaths = {
           projectDir: '/mock/project',
           userConfigDir: '/mock/user',
-          projectConfigDir: undefined,
+          projectStateDir: undefined,
         }
 
         expect(() => {
           new CLIStagingReader({
-            paths: pathsWithoutProjectConfig,
+            paths: pathsWithoutProjectState,
             sessionId,
           })
-        }).toThrow('CLIStagingReader requires project scope (projectConfigDir must be defined)')
+        }).toThrow('CLIStagingReader requires project scope (projectStateDir must be defined)')
       })
     })
 
@@ -252,15 +252,15 @@ describe('consumption-handlers', () => {
       expect(stopReminders[0].name).toBe('stop-reminder')
     })
 
-    it('constructs correct staging path from projectConfigDir', () => {
+    it('constructs correct staging path from projectStateDir', () => {
       const customStateDir = '/tmp/claude/custom-state-test'
       const customPaths: RuntimePaths = {
         projectDir: '/mock/project',
         userConfigDir: '/mock/user',
-        projectConfigDir: customStateDir, // CLIStagingReader uses projectConfigDir
+        projectStateDir: customStateDir, // CLIStagingReader uses projectStateDir
       }
 
-      // Path follows CLIStagingReader convention: projectConfigDir/sessions/sessionId/stage/hook
+      // Path follows CLIStagingReader convention: projectStateDir/sessions/sessionId/stage/hook
       const expectedPath = join(customStateDir, 'sessions', sessionId, 'stage', 'PreToolUse')
       mkdirSync(expectedPath, { recursive: true })
 

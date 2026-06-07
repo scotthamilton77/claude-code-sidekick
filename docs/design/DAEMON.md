@@ -22,19 +22,28 @@ It is **always project-scoped**. Even if the user invokes Sidekick from a global
 
 ### 2.1 Filesystem Layout
 
-All daemon-related files live in `<project-root>/.sidekick/`:
+All daemon runtime files live in the **per-project state directory**,
+`~/.sidekick/projects/<encoded-id>/` (where `<encoded-id>` is the absolute project root path encoded
+`/Users/x/y` → `-Users-x-y`, the same encoder Claude Code uses for `~/.claude/projects/`). This is the
+existing project-registry directory: the runtime files below coexist with the registry's `registry.json`.
+Committable project config (`core.yaml`, `assets/`, etc.) stays under `<project-root>/.sidekick/` — see
+`docs/design/CONFIG-SYSTEM.md §4.2`. The Unix socket is the one exception (see §3.1).
 
 | File                                                        | Purpose                                                                 |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `sidekickd.pid`                                             | Contains the Process ID of the running daemon. Acts as a lock file.     |
-| `sidekickd.sock`                                            | Unix Domain Socket (or Named Pipe on Windows) for IPC.                  |
 | `sidekickd.token`                                           | Randomly generated auth token for IPC connection verification.          |
-| `logs/sidekickd.log`                                        | Structured JSON log file for daemon events.                             |
+| `sidekickd.lock`                                            | Daemon startup/coordination lock.                                       |
 | `state/daemon-status.json`                                  | Global daemon status (not session-specific).                            |
+| `state/daemon-health.json`                                  | Daemon startup health (written by CLI, read by statusline).             |
+| `logs/sidekickd.log`                                        | Structured JSON log file for daemon events.                             |
 | `sessions/{session_id}/*.json`                              | Session-specific persistent state (e.g., `summary.json`).               |
 | `sessions/{session_id}/stage/{hook_name}/*.json`            | Staged reminders for CLI consumption (see §4.1).                        |
 | `sessions/{session_id}/transcripts/pre-compact-{ts}.jsonl`  | Transcript snapshots captured by CLI before compaction (see §4.7).      |
 | `sessions/{session_id}/state/compaction-history.json`       | Compaction metadata for Monitoring UI timeline (see §4.7).              |
+
+The Unix socket (`sidekickd.sock`) is **not** in this directory — it stays hashed under `tmp/`/XDG
+to respect the socket-path length limit (see §3.1).
 
 ### 2.2 Lifecycle Management
 
@@ -68,7 +77,12 @@ All daemon-related files live in `<project-root>/.sidekick/`:
 
 ### 3.1 Transport
 
-- **Linux/macOS**: Unix Domain Sockets (`net.createServer`). Path: `<project>/.sidekick/sidekickd.sock`.
+- **Linux/macOS**: Unix Domain Sockets (`net.createServer`). Path: `<runtimeDir>/sidekick-<project-hash>.sock`,
+  where `<runtimeDir>` is `XDG_RUNTIME_DIR` (Linux) or `os.tmpdir()` elsewhere. The socket stays in `tmp/`/XDG —
+  **not** in the project state dir — because Unix domain socket paths are capped at 108 bytes
+  (`struct sockaddr_un.sun_path`); a hashed tmp path stays within that limit. The daemon-client therefore
+  reads `sidekickd.pid` / `sidekickd.token` / `sidekickd.lock` from the project state dir (§2.1), not from
+  next to the socket.
 - **Windows**: Named Pipes (`\\.\pipe\sidekick-<project-hash>-sock`).
 - **Abstraction**: `IPCServer` and `IPCClient` classes in `sidekick-core` hide these differences.
 
@@ -106,14 +120,14 @@ All messages follow the JSON-RPC 2.0 specification.
 
 ### 4.1 State Manager (Single Writer)
 
-The Daemon is the **only** entity allowed to write to `.sidekick/` state and staging files. The State Manager provides two distinct APIs:
+The Daemon is the **only** entity allowed to write to the project state dir (§2.1) and its staging files. The State Manager provides two distinct APIs:
 
 #### Persistent State
 
 For long-lived session data (summaries, transcript metadata):
 
 - **API**: `state.update(file: string, data: any, merge: boolean = false)`
-- **Location**: `.sidekick/sessions/{session_id}/*.json`
+- **Location**: `<stateRoot>/sessions/{session_id}/*.json` (state root per §2.1)
 - **Mechanism**:
   1.  Receive update request via IPC or handler invocation.
   2.  Apply change to in-memory cache.
@@ -126,7 +140,7 @@ For files prepared by the Daemon and consumed by the CLI on subsequent hook invo
 - **API**: `stage.write(session_id: string, hook_name: string, reminder: StagedReminder)`
 - **API**: `stage.suppress(session_id: string, hook_name: string)` — creates `.suppressed` marker
 - **API**: `stage.clear(session_id: string, hook_name?: string)`
-- **Location**: `.sidekick/sessions/{session_id}/stage/{hook_name}/*.json`
+- **Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/*.json`
 - **Mechanism**:
   1.  Create/overwrite reminder file at staging path.
   2.  Emit `ReminderStaged` event (see §4.5).
@@ -189,7 +203,7 @@ Handlers may trigger **tasks**—long-running async jobs that run off the critic
 
 > **Note**: Session summary and resume generation are handled by event-driven handlers in `feature-session-summary`, not by background tasks. See `docs/design/FEATURE-SESSION-SUMMARY.md`.
 
-**Cleanup scheduling.** The `cleanup` task is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` (tracked via `lastCleanupAt` in the task registry) — and then re-enqueued every `daemon.cleanup.intervalHours` by a timer in `TimerManager`. The handler prunes both **session directories** (older than `daemon.cleanup.sessionMaxAgeDays`) and **log files** in `.sidekick/logs/` (older than `daemon.cleanup.logMaxAgeDays`), both by modification time; only files are pruned in the logs directory. The three thresholds are configured under `daemon.cleanup` (`sessionMaxAgeDays`, `logMaxAgeDays`, `intervalHours`). Age-based log pruning is independent of log rotation (`pino-roll`, see §6.3) — it is an additional time-based safety net.
+**Cleanup scheduling.** The `cleanup` task is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` (tracked via `lastCleanupAt` in the task registry) — and then re-enqueued every `daemon.cleanup.intervalHours` by a timer in `TimerManager`. The handler prunes both **session directories** (older than `daemon.cleanup.sessionMaxAgeDays`) and **log files** in the project state dir's `logs/` (older than `daemon.cleanup.logMaxAgeDays`), both by modification time; only files are pruned in the logs directory. The three thresholds are configured under `daemon.cleanup` (`sessionMaxAgeDays`, `logMaxAgeDays`, `intervalHours`). Age-based log pruning is independent of log rotation (`pino-roll`, see §6.3) — it is an additional time-based safety net.
 
 ### 4.4 Watcher Service
 
@@ -298,7 +312,7 @@ interface SidekickEvent {
 
 ### 4.6 Internal State Visibility
 
-To allow the Monitoring UI to display system health, the Daemon must periodically (e.g., every 5s or on change) write its internal status to `state/daemon-status.json`.
+To allow the Monitoring UI to display system health, the Daemon must periodically (e.g., every 5s or on change) write its internal status to `state/daemon-status.json` under the project state dir (§2.1).
 
 **Schema:**
 
@@ -382,7 +396,7 @@ On transcript file changes, TranscriptService:
 
 Per **docs/design/flow.md §5.6** (PreCompact flow):
 
-1. CLI copies full transcript to `.sidekick/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl`.
+1. CLI copies full transcript to `<stateRoot>/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl` (state root per §2.1).
 2. CLI sends `PreCompact` event with `transcriptSnapshotPath` reference.
 3. Daemon's PreCompact handler invokes `ctx.transcript.capturePreCompactState(snapshotPath)`.
 4. TranscriptService snapshots current metrics and records compaction metadata.
@@ -442,9 +456,11 @@ if (content.includes('<local-command-stdout>') &&
 
 | File | Location | Contents | Updated When |
 |------|----------|----------|--------------|
-| `baseline-user-context-token-metrics.json` | `~/.sidekick/state/` | System prompt, system tools, autocompact buffer | Daemon startup |
-| `baseline-project-context-token-metrics.json` | `.sidekick/state/` | MCP tools, custom agents, memory files | /context observed |
-| `context-metrics.json` | `.sidekick/sessions/{id}/state/` | Full context metrics for this session | /context observed |
+| `baseline-user-context-token-metrics.json` | `~/.sidekick/state/` (user scope) | System prompt, system tools, autocompact buffer | Daemon startup |
+| `baseline-project-context-token-metrics.json` | `<stateRoot>/state/` | MCP tools, custom agents, memory files | /context observed |
+| `context-metrics.json` | `<stateRoot>/sessions/{id}/state/` | Full context metrics for this session | /context observed |
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`; see §2.1.)
 
 #### Statusline Integration
 

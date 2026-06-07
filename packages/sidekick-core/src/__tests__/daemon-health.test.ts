@@ -9,14 +9,21 @@
 
 import * as fs from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
+import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { readDaemonHealth, updateDaemonHealth } from '../daemon-health.js'
+import { projectStateDir } from '../sidekick-paths.js'
 
+// Runtime state now lives under ~/.sidekick/projects/<id>/state (user-scoped).
+// sidekick-paths resolves the home via `os.homedir()` (default import, call-time),
+// so spying on os.homedir redirects projectStateDir (and thus daemon-health's
+// healthFilePath) under each test's isolated temp root.
 const TEST_DIR = `/tmp/test-daemon-health-${process.pid}`
-const STATE_DIR = join(TEST_DIR, '.sidekick', 'state')
-const HEALTH_FILE = join(STATE_DIR, 'daemon-health.json')
+let STATE_DIR: string
+let HEALTH_FILE: string
+let tmpUserDir: string
 
 function createMockLogger(): Logger {
   return {
@@ -32,12 +39,21 @@ function createMockLogger(): Logger {
 }
 
 describe('daemon-health', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    tmpUserDir = await fs.mkdtemp(join(tmpdir(), 'sidekick-daemon-health-user-'))
+    // Point homedir at this test's temp dir so projectStateDir
+    // (and thus daemon-health's healthFilePath) resolves under it.
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpUserDir)
+
+    STATE_DIR = join(projectStateDir(TEST_DIR), 'state')
+    HEALTH_FILE = join(STATE_DIR, 'daemon-health.json')
     mkdirSync(STATE_DIR, { recursive: true })
   })
 
-  afterEach(() => {
-    return fs.rm(TEST_DIR, { recursive: true, force: true })
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(TEST_DIR, { recursive: true, force: true })
+    await fs.rm(tmpUserDir, { recursive: true, force: true })
   })
 
   // ==========================================================================

@@ -11,10 +11,9 @@
  */
 
 import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
-import { SessionStateAccessor, toErrorMessage, type StateService } from '@sidekick/core'
+import { SessionStateAccessor, toErrorMessage } from '@sidekick/core'
 import { ResumeMessageDescriptor } from '@sidekick/feature-session-summary'
-import type { Logger } from '@sidekick/types'
+import type { Logger, MinimalStateService } from '@sidekick/types'
 
 import type { ResumeMessageState } from './types.js'
 
@@ -60,7 +59,7 @@ export interface ResumeDiscoveryConfig {
  */
 export async function discoverPreviousResumeMessage(
   config: ResumeDiscoveryConfig,
-  stateService: StateService
+  stateService: MinimalStateService
 ): Promise<DiscoveryResult> {
   const NOT_FOUND: DiscoveryResult = { data: null, sessionId: null, source: 'not_found' }
 
@@ -124,16 +123,4 @@ export async function discoverPreviousResumeMessage(
  */
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error
-}
-
-/**
- * Create a StateService rooted at the project for cross-session discovery.
- * Helper to construct StateService from sessionsDir path.
- *
- * @param sessionsDir - Path to .sidekick/sessions/ directory
- * @returns Project root path (parent of .sidekick/)
- */
-export function projectRootFromSessionsDir(sessionsDir: string): string {
-  // sessionsDir is .sidekick/sessions/, parent is .sidekick/, parent of that is project root
-  return path.dirname(path.dirname(sessionsDir))
 }

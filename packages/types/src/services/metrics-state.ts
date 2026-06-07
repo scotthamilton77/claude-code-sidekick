@@ -60,8 +60,9 @@ export type TranscriptMetricsState = z.infer<typeof TranscriptMetricsStateSchema
  * Statusline reads this for the {logs} template placeholder.
  *
  * Used for both per-session metrics (with sessionId) and global metrics (without sessionId).
- * - Per-session: `.sidekick/sessions/{sessionId}/state/daemon-log-metrics.json`
- * - Global: `.sidekick/state/daemon-global-log-metrics.json`
+ * Paths are relative to the project state root `~/.sidekick/projects/<encoded-id>/`.
+ * - Per-session: `sessions/{sessionId}/state/daemon-log-metrics.json`
+ * - Global: `state/daemon-global-log-metrics.json`
  *
  * @see docs/design/FEATURE-STATUSLINE.md
  */
@@ -124,7 +125,7 @@ export type BaseTokenMetricsState = z.infer<typeof BaseTokenMetricsStateSchema>
  * Project-specific context metrics that vary per-project.
  * Updated when /context command output is observed in transcripts.
  *
- * Location: `.sidekick/state/baseline-project-context-token-metrics.json`
+ * Location: `~/.sidekick/projects/<encoded-id>/state/baseline-project-context-token-metrics.json`
  *
  */
 export const ProjectContextMetricsSchema = z.object({

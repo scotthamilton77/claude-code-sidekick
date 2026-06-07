@@ -31,6 +31,7 @@ import {
   createLoggerFacade,
   createLogManager,
   getDefaultAssetsDir,
+  projectStateDir,
   resolveProjectRoot,
   SessionLogWriter,
   setSessionLogWriter,
@@ -39,10 +40,10 @@ import {
   type LogLevel,
   toErrorMessage,
   type ProjectRootInput,
+  userSidekickRoot,
 } from '@sidekick/core'
 import { LogMetricsStateSchema, type MinimalStateService } from '@sidekick/types'
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
@@ -61,6 +62,19 @@ export interface RuntimeShell {
   logger: Logger
   telemetry: Telemetry
   projectRoot?: string
+  /**
+   * Injected user home (production: `$HOME` via env; tests: a programmatic
+   * `homeDir` override), resolved once at bootstrap. Single source for
+   * downstream consumers that build user-scoped state paths so state, logs, and
+   * sessions resolve under the same root. Undefined falls back to `os.homedir()`.
+   *
+   * Invariant: in production this equals `$HOME`, which the daemon also inherits
+   * via its env-less spawn — so CLI and daemon agree on the state root. Any
+   * future change that lets this diverge from the daemon's `os.homedir()` (e.g. a
+   * real `--home` flag) MUST also propagate the home to the daemon spawn, or
+   * daemon-coordinated state (persona, daemon-health) will split.
+   */
+  homeDir?: string
   config: ConfigService
   assets: AssetResolver
   stateService: MinimalStateService
@@ -90,11 +104,11 @@ export interface RuntimeShell {
   loadExistingLogCounts: (sessionId: string) => Promise<void>
 }
 
-function getLogFilePath(projectRoot: string | undefined): string {
+function getLogFilePath(projectRoot: string | undefined, homeDir?: string): string {
   if (projectRoot) {
-    return join(projectRoot, '.sidekick', 'logs', 'sidekick.log')
+    return join(projectStateDir(projectRoot, homeDir), 'logs', 'sidekick.log')
   }
-  return join(homedir(), '.sidekick', 'logs', 'sidekick.log')
+  return join(userSidekickRoot(homeDir), 'logs', 'sidekick.log')
 }
 
 export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
@@ -146,7 +160,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
   }
 
   // Upgrade to full Pino logger with config-driven settings
-  const logFilePath = getLogFilePath(projectRoot)
+  const logFilePath = getLogFilePath(projectRoot, options.homeDir)
   const isInteractive = options.interactive ?? process.env.SIDEKICK_INTERACTIVE === '1'
   const enableFileLogging = options.enableFileLogging ?? true
 
@@ -208,8 +222,8 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   // Initialize per-session log writer (activated when sessionId is bound)
   const sessionsDir = projectRoot
-    ? join(projectRoot, '.sidekick', 'sessions')
-    : join(homedir(), '.sidekick', 'sessions')
+    ? join(projectStateDir(projectRoot, options.homeDir), 'sessions')
+    : join(userSidekickRoot(options.homeDir), 'sessions')
   const sessionLogWriter = new SessionLogWriter({
     sessionsDir,
     maxHandles: 2, // CLI typically has 1 session
@@ -231,10 +245,13 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   logger.debug('Asset resolver initialized', { cascadeLayers: assets.cascadeLayers })
 
-  // Create StateService for CLI state operations
-  // Use projectRoot if available, otherwise fall back to user home
-  const stateRoot = projectRoot ?? join(homedir(), '.claude')
-  const stateService = new StateService(stateRoot, { logger })
+  // Create StateService for CLI state operations.
+  // Without a project: user scope (base ~/.sidekick, stateDir '' sentinel).
+  // With a project: thread the injected home so the redirected project state dir
+  // resolves under the same root as logs/sessions above.
+  const stateService = projectRoot
+    ? new StateService(projectRoot, { logger, homeDir: options.homeDir })
+    : new StateService(userSidekickRoot(options.homeDir), { stateDir: '', logger })
 
   // Return the runtime shell
   // Use getter for logger so bindSessionId updates are reflected
@@ -244,6 +261,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
     },
     telemetry,
     projectRoot,
+    homeDir: options.homeDir,
     config,
     assets,
     stateService,

@@ -4,7 +4,6 @@
 // Detection logic lives in api-key-detector, plugin-detector, and doctor-engine.
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import * as os from 'node:os'
 import type { Logger } from '@sidekick/types'
 import {
   UserSetupStatusSchema,
@@ -16,6 +15,7 @@ import {
   type StatuslineStatus,
 } from '@sidekick/types'
 import { installGitignoreSection } from './gitignore.js'
+import { projectStateDir, resolveHome } from './sidekick-paths.js'
 import type { UserApiKeyStatus, ProjectApiKeyStatus } from '@sidekick/types'
 import {
   type ApiKeyName,
@@ -62,7 +62,7 @@ export interface SetupStatusServiceOptions {
  * SetupStatusService - Manages dual-scope setup status files.
  *
  * User-level: ~/.sidekick/user-setup-status.json
- * Project-level: .sidekick/setup-status.json
+ * Project-level: ~/.sidekick/projects/<encoded-id>/setup-status.json (per-machine progress)
  *
  * Provides merged getters so consumers don't need to know about scope.
  * Detection logic is delegated to api-key-detector, plugin-detector, and doctor-engine.
@@ -74,7 +74,7 @@ export class SetupStatusService {
 
   constructor(projectDir: string, options?: SetupStatusServiceOptions) {
     this.projectDir = projectDir
-    this.homeDir = options?.homeDir ?? os.homedir()
+    this.homeDir = resolveHome(options?.homeDir)
     this.logger = options?.logger
   }
 
@@ -85,7 +85,7 @@ export class SetupStatusService {
   }
 
   private get projectStatusPath(): string {
-    return path.join(this.projectDir, '.sidekick', PROJECT_STATUS_FILENAME)
+    return path.join(projectStateDir(this.projectDir, this.homeDir), PROJECT_STATUS_FILENAME)
   }
 
   // === Feature config ===

@@ -16,10 +16,18 @@
 import { Writable, Readable, PassThrough } from 'node:stream'
 import { mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
-import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME } from '@sidekick/core'
+import {
+  USER_STATUS_FILENAME,
+  PROJECT_STATUS_FILENAME,
+  projectStateDir,
+  getPidPath,
+  getTokenPath,
+  getLockPath,
+} from '@sidekick/core'
 
 // CollectingWritable to capture stdout output
 class CollectingWritable extends Writable {
@@ -59,16 +67,26 @@ function createMultiAnswerStdin(...answers: string[]): Readable {
 }
 
 // Hoisted mocks (must be declared before vi.mock factories)
-const { mockDaemonKill, mockDaemonStopAndWait, mockExecFile, mockKillAllDaemons } = vi.hoisted(() => ({
+const { mockDaemonKill, mockDaemonStopAndWait, mockExecFile, mockKillAllDaemons, homeRef } = vi.hoisted(() => ({
   mockDaemonKill: vi.fn().mockResolvedValue({ killed: false }),
   mockDaemonStopAndWait: vi.fn().mockResolvedValue(true),
   mockExecFile: vi.fn(),
   mockKillAllDaemons: vi.fn().mockResolvedValue([]),
+  // Mutable injected home, set per-test so the redirecting transport helpers
+  // resolve under the temp userHome instead of the real ~/.sidekick.
+  homeRef: { value: '' },
 }))
 
 // Mock @sidekick/core
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
+  // Faithful to production: the transport helpers redirect daemon files into the
+  // project state dir, keyed by an injectable home. Production threads `userHome`
+  // as the second arg; the mock HONORS that arg (falling back to homeRef.value only
+  // when production omits it) so a regression where production drops `userHome`
+  // would surface as files resolving under the wrong root.
+  const stateFile = (dir: string, name: string, home?: string): string =>
+    path.join(actual.projectStateDir(dir, home ?? homeRef.value), name)
   return {
     ...actual,
     Logger: vi.fn(),
@@ -77,9 +95,9 @@ vi.mock('@sidekick/core', async (importOriginal) => {
     }),
     killAllDaemons: mockKillAllDaemons,
     getSocketPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.sock')),
-    getTokenPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.token')),
-    getLockPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.lock')),
-    getPidPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.pid')),
+    getTokenPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.token', home)),
+    getLockPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.lock', home)),
+    getPidPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.pid', home)),
     getUserDaemonsDir: vi.fn(() => '/tmp/claude/nonexistent-daemons-dir'),
   }
 })
@@ -97,15 +115,27 @@ describe('handleUninstallCommand', () => {
   let tempDir: string
   let userHome: string
 
+  // Project runtime state (setup-status.json, logs/, sessions/, state/, daemon
+  // pid/token/lock) lives in the user-scoped project state dir
+  // (~/.sidekick/projects/<id>). All of it resolves under the injected userHome:
+  // setup-status via the 2-arg projectStateDir(dir, userHome); daemon files via the
+  // mocked transport helpers, which thread homeRef.value (= userHome).
+  const projectStatusPath = (): string => path.join(projectStateDir(tempDir, userHome), PROJECT_STATUS_FILENAME)
+  /** Redirected project state dir for the current test (under the injected home). */
+  const stateDir = (): string => projectStateDir(tempDir, userHome)
+
   beforeEach(async () => {
     stdout = new CollectingWritable()
     logger = createFakeLogger()
     tempDir = `/tmp/claude/uninstall-test-${Date.now()}`
     userHome = `/tmp/claude/uninstall-home-${Date.now()}`
+    homeRef.value = userHome
     await mkdir(path.join(tempDir, '.claude'), { recursive: true })
     await mkdir(path.join(tempDir, '.sidekick'), { recursive: true })
     await mkdir(path.join(userHome, '.claude'), { recursive: true })
     await mkdir(path.join(userHome, '.sidekick'), { recursive: true })
+    // The redirected project state dir must exist before fixtures write state into it.
+    await mkdir(stateDir(), { recursive: true })
 
     mockDaemonKill.mockClear()
     mockDaemonStopAndWait.mockClear()
@@ -126,10 +156,7 @@ describe('handleUninstallCommand', () => {
 
   describe('scope detection', () => {
     test('detects project scope when .sidekick/setup-status.json exists', async () => {
-      await writeFile(
-        path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        JSON.stringify({ version: 1, autoConfigured: true })
-      )
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1, autoConfigured: true }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -185,7 +212,7 @@ describe('handleUninstallCommand', () => {
 
     test('respects --scope=project to limit uninstall', async () => {
       // Install artifacts in both scopes
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       await writeFile(path.join(userHome, '.sidekick', USER_STATUS_FILENAME), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -196,10 +223,42 @@ describe('handleUninstallCommand', () => {
 
       expect(result.exitCode).toBe(0)
       // Project setup-status should be gone
-      await expect(readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')).rejects.toThrow()
+      await expect(readFile(projectStatusPath(), 'utf-8')).rejects.toThrow()
       // User setup-status should still exist
       const userStatus = await readFile(path.join(userHome, '.sidekick', USER_STATUS_FILENAME), 'utf-8')
       expect(userStatus).toBeTruthy()
+    })
+  })
+
+  describe('home normalization (empty HOME must not target CWD)', () => {
+    test('with no userHome and empty HOME, resolves user scope under the OS home, not CWD', async () => {
+      // Reproduces the bug class: uninstall defaults userHome to process.env.HOME || ''.
+      // When HOME is unset/empty, '' makes every path.join(userHome, ...) CWD-relative —
+      // catastrophic for a DELETE command. Pin CWD to a sidekick-free dir so the buggy
+      // path provably misses, and spy the OS home to where the real fixture lives.
+      const osHome = `/tmp/claude/uninstall-oshome-${Date.now()}`
+      await mkdir(path.join(osHome, '.sidekick'), { recursive: true })
+      await writeFile(path.join(osHome, '.sidekick', USER_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+
+      const savedHome = process.env.HOME
+      const savedCwd = process.cwd()
+      const homedirSpy = vi.spyOn(os, 'homedir').mockReturnValue(osHome)
+      process.env.HOME = ''
+      process.chdir(tempDir) // tempDir has empty .sidekick/.claude — no user-status marker
+      try {
+        // dryRun skips the confirm prompt AND avoids real deletes; note: NO userHome passed.
+        const result = await handleUninstallCommand(tempDir, logger, stdout, { dryRun: true })
+
+        expect(result.exitCode).toBe(0)
+        expect(stdout.data).not.toContain('No sidekick installation detected')
+        expect(stdout.data).toContain('user')
+      } finally {
+        process.chdir(savedCwd)
+        if (savedHome === undefined) delete process.env.HOME
+        else process.env.HOME = savedHome
+        homedirSpy.mockRestore()
+        await rm(osHome, { recursive: true, force: true })
+      }
     })
   })
 
@@ -244,7 +303,7 @@ describe('handleUninstallCommand', () => {
         }
       )
 
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -309,7 +368,7 @@ describe('handleUninstallCommand', () => {
         someOtherSetting: true,
       }
       await writeFile(path.join(tempDir, '.claude', 'settings.json'), JSON.stringify(settings, null, 2))
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -339,10 +398,7 @@ describe('handleUninstallCommand', () => {
         someOtherKey: 'keep-me',
       }
       await writeFile(path.join(tempDir, '.claude', 'settings.local.json'), JSON.stringify(settings, null, 2))
-      await writeFile(
-        path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        JSON.stringify({ version: 1, devMode: true })
-      )
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1, devMode: true }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -480,10 +536,7 @@ describe('handleUninstallCommand', () => {
         },
       }
       await writeFile(path.join(tempDir, '.claude', 'settings.local.json'), JSON.stringify(settings, null, 2))
-      await writeFile(
-        path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        JSON.stringify({ version: 1, devMode: true })
-      )
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1, devMode: true }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -499,7 +552,7 @@ describe('handleUninstallCommand', () => {
 
   describe('config file removal', () => {
     test('removes setup-status.json from project scope', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -508,7 +561,7 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')).rejects.toThrow()
+      await expect(readFile(projectStatusPath(), 'utf-8')).rejects.toThrow()
     })
 
     test('removes features.yaml from user scope', async () => {
@@ -528,7 +581,7 @@ describe('handleUninstallCommand', () => {
   describe('.env handling', () => {
     test('removes .env when --force is set', async () => {
       await writeFile(path.join(tempDir, '.sidekick', '.env'), 'OPENROUTER_API_KEY=sk-or-test-1234')
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -542,7 +595,7 @@ describe('handleUninstallCommand', () => {
 
     test('keeps .env when user declines interactive prompt', async () => {
       await writeFile(path.join(tempDir, '.sidekick', '.env'), 'OPENROUTER_API_KEY=sk-or-test-1234')
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         scope: 'project',
@@ -558,12 +611,12 @@ describe('handleUninstallCommand', () => {
   })
 
   describe('transient data removal', () => {
-    test('removes logs, sessions, and state directories', async () => {
-      await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
-      await mkdir(path.join(tempDir, '.sidekick', 'sessions'), { recursive: true })
-      await mkdir(path.join(tempDir, '.sidekick', 'state'), { recursive: true })
-      await writeFile(path.join(tempDir, '.sidekick', 'logs', 'sidekick.log'), 'test log')
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+    test('removes logs, sessions, and state directories from the project state dir', async () => {
+      await mkdir(path.join(stateDir(), 'logs'), { recursive: true })
+      await mkdir(path.join(stateDir(), 'sessions'), { recursive: true })
+      await mkdir(path.join(stateDir(), 'state'), { recursive: true })
+      await writeFile(path.join(stateDir(), 'logs', 'sidekick.log'), 'test log')
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -572,7 +625,9 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', 'logs', 'sidekick.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'logs', 'sidekick.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'sessions'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'state'), 'utf-8')).rejects.toThrow()
     })
   })
 
@@ -595,7 +650,7 @@ describe('handleUninstallCommand', () => {
         'dist/',
       ].join('\n')
       await writeFile(path.join(tempDir, '.gitignore'), gitignoreContent)
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -614,9 +669,9 @@ describe('handleUninstallCommand', () => {
 
   describe('daemon handling', () => {
     test('kills project daemon during uninstall (graceful fails, falls back to kill)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), '12345')
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.token'), 'test-token')
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(getPidPath(tempDir), '12345')
+      await writeFile(getTokenPath(tempDir), 'test-token')
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockResolvedValue(false) // Graceful fails
       mockDaemonKill.mockResolvedValue({ killed: true })
 
@@ -629,13 +684,30 @@ describe('handleUninstallCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(mockDaemonStopAndWait).toHaveBeenCalledWith(3000)
       expect(mockDaemonKill).toHaveBeenCalled()
-      // PID and token files should be cleaned up
-      await expect(readFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), 'utf-8')).rejects.toThrow()
-      await expect(readFile(path.join(tempDir, '.sidekick', 'sidekickd.token'), 'utf-8')).rejects.toThrow()
+      // PID and token files should be cleaned up from the redirected project state dir
+      await expect(readFile(getPidPath(tempDir), 'utf-8')).rejects.toThrow()
+      await expect(readFile(getTokenPath(tempDir), 'utf-8')).rejects.toThrow()
+    })
+
+    test('threads injected userHome into the daemon-file transport helpers', async () => {
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
+
+      const result = await handleUninstallCommand(tempDir, logger, stdout, {
+        force: true,
+        scope: 'project',
+        userHome,
+      })
+
+      expect(result.exitCode).toBe(0)
+      // Step 6 must thread the injected userHome so daemon files resolve under the
+      // same root as the rest of the project state — not the real os.homedir().
+      expect(vi.mocked(getPidPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(vi.mocked(getTokenPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(vi.mocked(getLockPath)).toHaveBeenCalledWith(tempDir, userHome)
     })
 
     test('attempts graceful stop before kill during uninstall', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockResolvedValue(true)
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -651,7 +723,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('falls back to kill when graceful stop fails', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockResolvedValue(false) // Graceful failed (timeout)
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -666,7 +738,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('falls back to kill when graceful stop throws', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockRejectedValue(new Error('IPC connection failed'))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -701,7 +773,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('does not kill all daemons for project-only scope', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -744,7 +816,7 @@ describe('handleUninstallCommand', () => {
 
   describe('dry-run mode', () => {
     test('reports what would be removed without acting', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       await writeFile(path.join(tempDir, '.sidekick', '.env'), 'OPENROUTER_API_KEY=sk-test')
       await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
 
@@ -758,7 +830,7 @@ describe('handleUninstallCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('dry-run')
       // Files should still exist
-      const status = await readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')
+      const status = await readFile(projectStatusPath(), 'utf-8')
       expect(status).toBeTruthy()
       const env = await readFile(path.join(tempDir, '.sidekick', '.env'), 'utf-8')
       expect(env).toBeTruthy()
@@ -783,8 +855,8 @@ describe('handleUninstallCommand', () => {
       )
       mockDaemonKill.mockResolvedValue({ killed: true })
 
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), '12345')
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
+      await writeFile(getPidPath(tempDir), '12345')
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -802,7 +874,7 @@ describe('handleUninstallCommand', () => {
       const uninstallCall = mockExecFile.mock.calls.find((call: any[]) => call[1]?.includes('uninstall'))
       expect(uninstallCall).toBeUndefined()
       // Files should still exist
-      const pid = await readFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), 'utf-8')
+      const pid = await readFile(getPidPath(tempDir), 'utf-8')
       expect(pid).toBe('12345')
     })
 
@@ -825,7 +897,7 @@ describe('handleUninstallCommand', () => {
 
   describe('report', () => {
     test('groups removed artifacts by scope and sorts alphabetically', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       await writeFile(path.join(tempDir, '.sidekick', 'features.yaml'), 'personas:\n  enabled: true\n')
 
       // Trigger user scope too
@@ -852,7 +924,7 @@ describe('handleUninstallCommand', () => {
     /** Write a project setup-status.json with devMode: true (common fixture for guard tests). */
     async function writeDevModeStatus(): Promise<void> {
       await writeFile(
-        path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME),
+        projectStatusPath(),
         JSON.stringify({
           version: 1,
           devMode: true,
@@ -875,7 +947,7 @@ describe('handleUninstallCommand', () => {
 
       expect(result.exitCode).toBe(0)
       // setup-status.json should still exist
-      const content = await readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')
+      const content = await readFile(projectStatusPath(), 'utf-8')
       expect(JSON.parse(content).devMode).toBe(true)
       expect(stdout.data).toContain('dev-mode')
     })
@@ -936,8 +1008,8 @@ describe('handleUninstallCommand', () => {
 
     test('still allows transient data removal when dev-mode is active', async () => {
       await writeDevModeStatus()
-      await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
-      await writeFile(path.join(tempDir, '.sidekick', 'logs', 'test.log'), 'log data')
+      await mkdir(path.join(stateDir(), 'logs'), { recursive: true })
+      await writeFile(path.join(stateDir(), 'logs', 'test.log'), 'log data')
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -946,7 +1018,7 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', 'logs', 'test.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'logs', 'test.log'), 'utf-8')).rejects.toThrow()
     })
 
     test('still allows user-scope cleanup when dev-mode is active at project scope', async () => {
@@ -960,15 +1032,12 @@ describe('handleUninstallCommand', () => {
 
       expect(result.exitCode).toBe(0)
       await expect(readFile(path.join(userHome, '.sidekick', USER_STATUS_FILENAME), 'utf-8')).rejects.toThrow()
-      const projectStatus = await readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')
+      const projectStatus = await readFile(projectStatusPath(), 'utf-8')
       expect(JSON.parse(projectStatus).devMode).toBe(true)
     })
 
     test('non-dev-mode uninstall behavior unchanged', async () => {
-      await writeFile(
-        path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME),
-        JSON.stringify({ version: 1, autoConfigured: true })
-      )
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1, autoConfigured: true }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -977,13 +1046,13 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')).rejects.toThrow()
+      await expect(readFile(projectStatusPath(), 'utf-8')).rejects.toThrow()
     })
   })
 
   describe('detection summary and confirmation', () => {
     test('shows detection summary before prompting when not --force', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       await writeFile(
         path.join(tempDir, '.claude', 'settings.json'),
         JSON.stringify({
@@ -1009,7 +1078,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('skips summary and prompt when --force is set', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -1023,7 +1092,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('skips summary and prompt when --dry-run is set (without --force)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         dryRun: true,
@@ -1037,7 +1106,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('exits with code 0 and cancellation message when user declines', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         scope: 'project',
@@ -1047,12 +1116,12 @@ describe('handleUninstallCommand', () => {
 
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('Uninstall cancelled.')
-      const status = await readFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), 'utf-8')
+      const status = await readFile(projectStatusPath(), 'utf-8')
       expect(status).toBeTruthy()
     })
 
     test('shows both scopes when both are detected', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       await writeFile(path.join(userHome, '.sidekick', USER_STATUS_FILENAME), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -1066,7 +1135,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('defaults to no when empty input is given (default answer behavior)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       // Empty input (just a newline) should default to 'no' for uninstall prompt
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -1080,7 +1149,7 @@ describe('handleUninstallCommand', () => {
     })
 
     test('resolves (does not hang) when stdin closes without newline (EOF)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       // Create a stdin that closes immediately without any data (simulates piped EOF)
       const eofStdin = new Readable({
@@ -1101,7 +1170,7 @@ describe('handleUninstallCommand', () => {
     }, 5000) // 5s timeout — if it hangs, the test fails
 
     test('resolves when stdin sends partial data then EOF (no newline)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', PROJECT_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       // Create a stdin that sends 'y' but never a newline, then closes.
       // readline emits a 'line' event with buffered data on stream close,
@@ -1122,6 +1191,24 @@ describe('handleUninstallCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('Sidekick uninstalled.')
     }, 5000)
+
+    test('detection summary finds the daemon pid file under the injected userHome', async () => {
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
+      // Write a pid file in the redirected (injected-home) project state dir.
+      await writeFile(getPidPath(tempDir, userHome), '4242')
+
+      const result = await handleUninstallCommand(tempDir, logger, stdout, {
+        scope: 'project',
+        stdin: createAutoStdin('y'),
+        userHome,
+      })
+
+      expect(result.exitCode).toBe(0)
+      // The detection summary's daemon check must resolve the pid path under the
+      // injected userHome (getPidPath(projectDir, userHome)), not the real home.
+      expect(vi.mocked(getPidPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(stdout.data).toContain('Daemon:')
+    })
 
     test('shows plugin in summary when plugin is installed', async () => {
       mockExecFile.mockImplementation(
