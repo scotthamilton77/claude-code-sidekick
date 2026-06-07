@@ -16,6 +16,7 @@
 import { Writable, Readable, PassThrough } from 'node:stream'
 import { mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
@@ -226,6 +227,38 @@ describe('handleUninstallCommand', () => {
       // User setup-status should still exist
       const userStatus = await readFile(path.join(userHome, '.sidekick', USER_STATUS_FILENAME), 'utf-8')
       expect(userStatus).toBeTruthy()
+    })
+  })
+
+  describe('home normalization (empty HOME must not target CWD)', () => {
+    test('with no userHome and empty HOME, resolves user scope under the OS home, not CWD', async () => {
+      // Reproduces the bug class: uninstall defaults userHome to process.env.HOME || ''.
+      // When HOME is unset/empty, '' makes every path.join(userHome, ...) CWD-relative —
+      // catastrophic for a DELETE command. Pin CWD to a sidekick-free dir so the buggy
+      // path provably misses, and spy the OS home to where the real fixture lives.
+      const osHome = `/tmp/claude/uninstall-oshome-${Date.now()}`
+      await mkdir(path.join(osHome, '.sidekick'), { recursive: true })
+      await writeFile(path.join(osHome, '.sidekick', USER_STATUS_FILENAME), JSON.stringify({ version: 1 }))
+
+      const savedHome = process.env.HOME
+      const savedCwd = process.cwd()
+      const homedirSpy = vi.spyOn(os, 'homedir').mockReturnValue(osHome)
+      process.env.HOME = ''
+      process.chdir(tempDir) // tempDir has empty .sidekick/.claude — no user-status marker
+      try {
+        // dryRun skips the confirm prompt AND avoids real deletes; note: NO userHome passed.
+        const result = await handleUninstallCommand(tempDir, logger, stdout, { dryRun: true })
+
+        expect(result.exitCode).toBe(0)
+        expect(stdout.data).not.toContain('No sidekick installation detected')
+        expect(stdout.data).toContain('user')
+      } finally {
+        process.chdir(savedCwd)
+        if (savedHome === undefined) delete process.env.HOME
+        else process.env.HOME = savedHome
+        homedirSpy.mockRestore()
+        await rm(osHome, { recursive: true, force: true })
+      }
     })
   })
 

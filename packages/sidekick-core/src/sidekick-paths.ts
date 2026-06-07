@@ -9,12 +9,26 @@ import { join } from 'node:path'
 import { encodeProjectPath } from './claude-paths.js'
 
 /**
+ * Resolve a user-home directory, coercing an absent OR blank value to the real
+ * OS home.
+ *
+ * Empty/whitespace strings must be treated as "no home given": `join('',
+ * '.sidekick')` evaluates to `'.sidekick'` — a path relative to the CURRENT
+ * WORKING DIRECTORY. That silently points state (and, in the uninstall command,
+ * file deletions) at the wrong place whenever HOME is unset (Windows uses
+ * USERPROFILE) or explicitly empty. `??` alone does not catch `''`; this does.
+ */
+export function resolveHome(home?: string): string {
+  return home && home.trim() ? home : os.homedir()
+}
+
+/**
  * User-scoped Sidekick root: ~/.sidekick (override the home for testing/injection).
  * The default resolves the home inside the body (not as a default-param binding)
  * so the live `os` binding stays redirectable when tests mock os.homedir().
  */
 export function userSidekickRoot(home?: string): string {
-  return join(home ?? os.homedir(), '.sidekick')
+  return join(resolveHome(home), '.sidekick')
 }
 
 /**

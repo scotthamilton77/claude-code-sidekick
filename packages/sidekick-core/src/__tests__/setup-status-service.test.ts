@@ -36,6 +36,9 @@ function createMockChildProcess(): EventEmitter & {
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import * as os from 'node:os'
+// Default import is spyable (the CJS module.exports object is configurable);
+// the `import * as os` namespace above is sealed in ESM and cannot be spied.
+import osDefault from 'node:os'
 import { SetupStatusService, USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME } from '../setup-status-service.js'
 import { projectStateDir } from '../sidekick-paths.js'
 import type { UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
@@ -139,6 +142,25 @@ describe('SetupStatusService', () => {
     it('returns null when no user status file exists', async () => {
       const result = await service.getUserStatus()
       expect(result).toBeNull()
+    })
+
+    it('resolves a blank homeDir to the OS home, not CWD', async () => {
+      // A blank homeDir must NOT make userStatusPath CWD-relative
+      // (join('', '.sidekick', ...) === './.sidekick/...'). Spy the OS home to the
+      // temp home so the coercion target is observable and isolated.
+      const spy = vi.spyOn(osDefault, 'homedir').mockReturnValue(homeDir)
+      try {
+        await writeUserStatus(createUserStatus())
+
+        const blankHomeService = new SetupStatusService(projectDir, { homeDir: '' })
+        const result = await blankHomeService.getUserStatus()
+
+        // With the bug, the read targets CWD → ENOENT → null.
+        expect(result).not.toBeNull()
+        expect(result?.statusline).toBe('user')
+      } finally {
+        spy.mockRestore()
+      }
     })
 
     it('reads and parses valid user status file', async () => {

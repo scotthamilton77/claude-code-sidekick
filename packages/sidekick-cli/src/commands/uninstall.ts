@@ -20,6 +20,7 @@ import {
   USER_STATUS_FILENAME,
   PROJECT_STATUS_FILENAME,
   projectStateDir,
+  resolveHome,
   getPidPath,
   getTokenPath,
   getLockPath,
@@ -65,7 +66,11 @@ export async function handleUninstallCommand(
   stdout: Writable,
   options: UninstallCommandOptions = {}
 ): Promise<{ exitCode: number; output: string }> {
-  const { force = false, dryRun = false, scope, userHome = process.env.HOME || '', stdin = process.stdin } = options
+  const { force = false, dryRun = false, scope, stdin = process.stdin } = options
+  // Normalize the home ONCE, up front: an empty/blank home (HOME unset on
+  // Windows, or explicitly empty) would otherwise make every path.join(userHome,
+  // …) and helper below resolve relative to CWD — and this command DELETES files.
+  const userHome = resolveHome(options.userHome ?? process.env.HOME)
 
   const actions: UninstallAction[] = []
 
