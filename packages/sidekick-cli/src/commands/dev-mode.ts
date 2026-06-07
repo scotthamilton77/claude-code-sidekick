@@ -702,7 +702,7 @@ async function doCleanAllProjects(
   const { force = false, stdin = process.stdin } = options
 
   const registryRoot = path.join(os.homedir(), '.sidekick', 'projects')
-  const registry = new ProjectRegistryService(registryRoot)
+  const registry = new ProjectRegistryService(registryRoot, logger)
   const projects = await registry.list()
 
   if (projects.length === 0) {

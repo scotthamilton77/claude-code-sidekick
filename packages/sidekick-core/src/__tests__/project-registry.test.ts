@@ -3,7 +3,35 @@ import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
+import type { Logger } from '@sidekick/types'
 import { encodeProjectDir, ProjectRegistryService } from '../project-registry.js'
+
+interface LogCall {
+  level: string
+  msg: string
+  meta?: Record<string, unknown>
+}
+
+/** Recording fake logger — lets tests assert what was surfaced vs swallowed. */
+function createFakeLogger(): { logger: Logger; calls: LogCall[] } {
+  const calls: LogCall[] = []
+  const record =
+    (level: string) =>
+    (msg: string, meta?: Record<string, unknown>): void => {
+      calls.push({ level, msg, meta })
+    }
+  const logger: Logger = {
+    trace: record('trace'),
+    debug: record('debug'),
+    info: record('info'),
+    warn: record('warn'),
+    error: record('error'),
+    fatal: record('fatal'),
+    child: () => logger,
+    flush: async () => {},
+  }
+  return { logger, calls }
+}
 
 // --- Encoding ---
 
@@ -177,6 +205,44 @@ describe('ProjectRegistryService', () => {
 
       expect(pruned).toEqual([])
       expect(existsSync(join(sessionsDir, 'session-marker.txt'))).toBe(true)
+    })
+  })
+
+  describe('diagnostics for unreadable entries', () => {
+    it('warns (identifying the entry) when registry.json is corrupt during prune', async () => {
+      const { logger, calls } = createFakeLogger()
+      const svc = new ProjectRegistryService(registryRoot, logger)
+      const entryDir = join(registryRoot, '-Users-scott-corrupt')
+      mkdirSync(entryDir, { recursive: true })
+      writeFileSync(join(entryDir, 'registry.json'), 'not json')
+
+      await svc.prune({ retentionDays: 30 })
+
+      const warnings = calls.filter((c) => c.level === 'warn')
+      expect(warnings).toHaveLength(1)
+      expect(String(warnings[0].meta?.entryFile)).toContain('-Users-scott-corrupt')
+    })
+
+    it('does not warn when registry.json is merely missing (expected pre-daemon state)', async () => {
+      const { logger, calls } = createFakeLogger()
+      const svc = new ProjectRegistryService(registryRoot, logger)
+      mkdirSync(join(registryRoot, '-Users-scott-orphan'), { recursive: true })
+
+      await svc.prune({ retentionDays: 30 })
+
+      expect(calls.filter((c) => c.level === 'warn')).toHaveLength(0)
+    })
+
+    it('warns when a registry entry is corrupt during list', async () => {
+      const { logger, calls } = createFakeLogger()
+      const svc = new ProjectRegistryService(registryRoot, logger)
+      const entryDir = join(registryRoot, '-Users-scott-corrupt')
+      mkdirSync(entryDir, { recursive: true })
+      writeFileSync(join(entryDir, 'registry.json'), 'not json')
+
+      await svc.list()
+
+      expect(calls.filter((c) => c.level === 'warn')).toHaveLength(1)
     })
   })
 })

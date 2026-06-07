@@ -220,7 +220,7 @@ export class Daemon {
     })
     // Project registry for UI discovery (~/.sidekick/projects/)
     const registryRoot = path.join(homedir(), '.sidekick', 'projects')
-    this.registryService = new ProjectRegistryService(registryRoot)
+    this.registryService = new ProjectRegistryService(registryRoot, this.logger)
 
     // Non-caching state service for staging files (cross-process access)
     // CLI writes/deletes staging files, daemon reads them - caching would cause staleness
