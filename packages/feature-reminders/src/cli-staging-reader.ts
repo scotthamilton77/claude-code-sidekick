@@ -47,12 +47,14 @@ export class CLIStagingReader {
   private readonly sessionId: string
 
   constructor(options: StagingReaderOptions) {
-    // State dir is under projectConfigDir (matches Daemon's StagingService)
-    // Consumption handlers only run in project scope, so this is always defined
-    if (!options.paths.projectConfigDir) {
-      throw new Error('CLIStagingReader requires project scope (projectConfigDir must be defined)')
+    // Staged reminders are runtime STATE: the daemon's StagingService writes them
+    // under the project state dir (~/.sidekick/projects/<id>), so the CLI reader
+    // must consume projectStateDir to agree with the writer — NOT projectConfigDir.
+    // Consumption handlers only run in project scope, so this is always defined.
+    if (!options.paths.projectStateDir) {
+      throw new Error('CLIStagingReader requires project scope (projectStateDir must be defined)')
     }
-    this.stateDir = options.paths.projectConfigDir
+    this.stateDir = options.paths.projectStateDir
     this.sessionId = options.sessionId
   }
 

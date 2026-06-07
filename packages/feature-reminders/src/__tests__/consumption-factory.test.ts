@@ -61,7 +61,7 @@ describe('createConsumptionHandler', () => {
     handlers = new MockHandlerRegistry()
 
     // Create staging directory structure
-    // CLIStagingReader uses: projectConfigDir/sessions/sessionId/stage/hook
+    // CLIStagingReader uses: projectStateDir/sessions/sessionId/stage/hook
     const stagingDir = join(testStateDir, 'sessions', sessionId, 'stage')
     mkdirSync(join(stagingDir, 'PreToolUse'), { recursive: true })
     mkdirSync(join(stagingDir, 'Stop'), { recursive: true })
@@ -72,7 +72,7 @@ describe('createConsumptionHandler', () => {
       paths: {
         projectDir: '/mock/project',
         userConfigDir: '/mock/user',
-        projectConfigDir: testStateDir, // CLIStagingReader uses projectConfigDir
+        projectStateDir: testStateDir, // CLIStagingReader uses projectStateDir (runtime state scope)
       },
     })
   })

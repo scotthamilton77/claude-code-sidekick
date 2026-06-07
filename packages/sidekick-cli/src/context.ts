@@ -8,7 +8,7 @@
 
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { HandlerRegistryImpl, DaemonClient } from '@sidekick/core'
+import { HandlerRegistryImpl, DaemonClient, projectStateDir } from '@sidekick/core'
 import type { CLIContext, HandlerContext, RuntimePaths } from '@sidekick/types'
 import type { RuntimeShell } from './runtime.js'
 import { registerConsumptionHandlers } from '@sidekick/feature-reminders'
@@ -42,6 +42,7 @@ export function buildCLIContext(options: BuildCLIContextOptions): CLIContext {
     projectDir: projectRoot,
     userConfigDir: join(homedir(), '.sidekick'),
     projectConfigDir: join(projectRoot, '.sidekick'),
+    projectStateDir: projectStateDir(projectRoot),
   }
 
   const handlers = new HandlerRegistryImpl({

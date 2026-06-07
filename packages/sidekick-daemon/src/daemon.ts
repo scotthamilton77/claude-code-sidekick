@@ -828,7 +828,8 @@ export class Daemon {
         paths: {
           projectDir: this.projectDir,
           userConfigDir: this.userStateService.rootDir(),
-          projectConfigDir: this.stateService.rootDir(),
+          projectConfigDir: path.join(this.projectDir, '.sidekick'),
+          projectStateDir: this.stateService.rootDir(),
         },
         stateService: this.stateService,
         // Remaining DaemonContext fields are not needed by the resolve functions
@@ -1134,7 +1135,8 @@ export class Daemon {
     const paths: RuntimePaths = {
       projectDir: this.projectDir,
       userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
     }
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
@@ -1217,7 +1219,8 @@ export class Daemon {
     const paths: RuntimePaths = {
       projectDir: this.projectDir,
       userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
     }
 
     let llmProvider: LLMProvider = this.llmManager.getBaseProvider()
@@ -1349,7 +1352,8 @@ export class Daemon {
     const paths: RuntimePaths = {
       projectDir: this.projectDir,
       userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
     }
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
@@ -1515,7 +1519,8 @@ export class Daemon {
     const paths: RuntimePaths = {
       projectDir: this.projectDir,
       userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: this.stateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
     }
 
     // Create a registration context with role='daemon' for type guards.
