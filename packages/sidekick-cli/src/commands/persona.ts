@@ -55,6 +55,15 @@ export interface PersonaCommandOptions {
   scope?: 'project' | 'user'
   /** Asset resolver for config validation */
   assets?: AssetResolver
+  /**
+   * Injected user home so session state resolves under the same root as the daemon's.
+   * Session-persona artifacts are CO-OWNED with the daemon (the daemon reads
+   * `session-persona.json` and writes the persona-test messages this command reads
+   * back). Safe only because production's injected home equals `$HOME`, which the
+   * daemon inherits via its env-less spawn — so both sides agree. An injected home
+   * that diverges from the daemon's `os.homedir()` would split the read/write root.
+   */
+  homeDir?: string
 }
 
 export interface PersonaCommandResult {
@@ -192,7 +201,7 @@ async function handlePersonaSet(
   const personas = validation.personas
 
   // Create state service and accessor for direct file write
-  const stateService = new StateService(projectRoot, { cache: false, logger })
+  const stateService = new StateService(projectRoot, { cache: false, logger, homeDir: options.homeDir })
   const personaAccessor = new SessionStateAccessor(stateService, SessionPersonaDescriptor)
 
   try {
@@ -253,7 +262,7 @@ async function handlePersonaClear(
   logger.info('Clearing persona', { sessionId })
 
   // Create state service and accessor for direct file operations
-  const stateService = new StateService(projectRoot, { cache: false, logger })
+  const stateService = new StateService(projectRoot, { cache: false, logger, homeDir: options.homeDir })
   const personaAccessor = new SessionStateAccessor(stateService, SessionPersonaDescriptor)
 
   try {
@@ -338,7 +347,7 @@ async function handlePersonaTest(
 
     // Step 3: Read and output the state file
     const stateFileName = testType === 'snarky' ? 'snarky-message.json' : 'resume-message.json'
-    const stateService = new StateService(projectRoot, { cache: false, logger })
+    const stateService = new StateService(projectRoot, { cache: false, logger, homeDir: options.homeDir })
     const statePath = stateService.sessionStatePath(sessionId, stateFileName)
 
     try {

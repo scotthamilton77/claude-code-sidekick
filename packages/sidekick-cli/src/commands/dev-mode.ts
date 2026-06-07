@@ -79,6 +79,8 @@ export interface DevModeOptions {
   force?: boolean
   /** Input stream for prompts (defaults to process.stdin) */
   stdin?: NodeJS.ReadableStream
+  /** Injected user home so setup-status and state cleanup target the same root. */
+  homeDir?: string
 }
 
 interface ClaudeSettings {
@@ -248,7 +250,11 @@ async function backupSettings(settingsPath: string, stdout: NodeJS.WritableStrea
 /**
  * Enable dev-mode hooks.
  */
-async function doEnable(projectDir: string, stdout: NodeJS.WritableStream): Promise<DevModeCommandResult> {
+async function doEnable(
+  projectDir: string,
+  stdout: NodeJS.WritableStream,
+  home?: string
+): Promise<DevModeCommandResult> {
   log(stdout, 'step', 'Enabling dev-mode hooks...')
 
   const devHooksDir = path.join(projectDir, 'scripts', 'dev-sidekick')
@@ -334,7 +340,7 @@ async function doEnable(projectDir: string, stdout: NodeJS.WritableStream): Prom
   await writeSettingsFile(settingsPath, settings)
 
   // Update devMode flag in project setup-status.json
-  const setupService = new SetupStatusService(projectDir)
+  const setupService = new SetupStatusService(projectDir, { homeDir: home })
   await setupService.setDevMode(true)
   await setupService.updateProjectStatus({ statusline: 'local', gitignore: 'installed' })
 
@@ -358,7 +364,8 @@ async function doEnable(projectDir: string, stdout: NodeJS.WritableStream): Prom
 async function doDisable(
   projectDir: string,
   logger: Logger,
-  stdout: NodeJS.WritableStream
+  stdout: NodeJS.WritableStream,
+  home?: string
 ): Promise<DevModeCommandResult> {
   log(stdout, 'step', 'Disabling dev-mode hooks...')
 
@@ -404,7 +411,7 @@ async function doDisable(
   }
 
   // Update devMode flag in project setup-status.json
-  const setupService = new SetupStatusService(projectDir)
+  const setupService = new SetupStatusService(projectDir, { homeDir: home })
   await setupService.setDevMode(false)
 
   // Write or remove settings file based on remaining content
@@ -524,7 +531,7 @@ async function doClean(
   const { force = false, stdin = process.stdin } = options
   log(stdout, 'step', 'Cleaning up sidekick state...')
 
-  const stateDir = projectStateDir(projectDir)
+  const stateDir = projectStateDir(projectDir, options.homeDir)
   const logsDir = path.join(stateDir, 'logs')
 
   // Kill project-local daemon if running
@@ -536,7 +543,10 @@ async function doClean(
     log(stdout, 'info', 'No running daemon found for this project')
   }
 
-  // Clean up daemon files
+  // Clean up daemon files. These intentionally use the real home (no
+  // options.homeDir), unlike the stateDir cleanup above: the daemon owns these
+  // transport files and writes them under its own os.homedir(). Threading an
+  // injected home here would target the wrong path and miss a real daemon's files.
   const daemonFiles = [getSocketPath(projectDir), getTokenPath(projectDir), getLockPath(projectDir)]
   await Promise.all(daemonFiles.map((file) => unlink(file).catch(() => {})))
 
@@ -609,7 +619,7 @@ async function doCleanAll(
   // First run standard clean (pass options for zombie prompt)
   await doClean(projectDir, logger, stdout, options)
 
-  const stateDir = projectStateDir(projectDir)
+  const stateDir = projectStateDir(projectDir, options.homeDir)
 
   stdout.write('\n')
   log(stdout, 'step', 'Removing logs, sessions, and state directories...')
@@ -774,9 +784,9 @@ export async function handleDevModeCommand(
 ): Promise<DevModeCommandResult> {
   switch (subcommand) {
     case 'enable':
-      return doEnable(projectDir, stdout)
+      return doEnable(projectDir, stdout, options.homeDir)
     case 'disable':
-      return doDisable(projectDir, logger, stdout)
+      return doDisable(projectDir, logger, stdout, options.homeDir)
     case 'status':
       return doStatus(projectDir, stdout)
     case 'clean':

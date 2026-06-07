@@ -20,10 +20,11 @@ export class MockStateService implements MinimalStateService {
   private storage = new Map<string, unknown>()
   private stateBase: string
 
-  constructor(projectRoot = '/mock/project') {
+  constructor(projectRoot = '/mock/project', home?: string) {
     // Match the real StateService project-scope scheme: runtime state lives under
-    // ~/.sidekick/projects/<encoded-id>/, not <projectRoot>/.sidekick/.
-    this.stateBase = projectStateDir(projectRoot)
+    // ~/.sidekick/projects/<encoded-id>/, not <projectRoot>/.sidekick/. Honor the
+    // injected home so fixtures stay consistent with home-threaded production code.
+    this.stateBase = projectStateDir(projectRoot, home)
   }
 
   read<T>(

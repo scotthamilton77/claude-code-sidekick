@@ -1141,12 +1141,14 @@ describe('handleUnifiedHookCommand', () => {
       // Should not crash - exit code should be 0
       expect(result.exitCode).toBe(0)
       expect(mockDaemonStart).toHaveBeenCalledOnce()
-      // Should write daemon health as failed (via updateDaemonHealth)
+      // Should write daemon health as failed (via updateDaemonHealth).
+      // 5th arg is the injected home (undefined here — no home override in this test).
       expect(mockUpdateHealth).toHaveBeenCalledWith(
         '/project',
         'failed',
         expect.anything(),
-        'Daemon failed to start within timeout'
+        'Daemon failed to start within timeout',
+        undefined
       )
       // Hook should still complete
       expect(mockHandleHookCommand).toHaveBeenCalled()

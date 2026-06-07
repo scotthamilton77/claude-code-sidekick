@@ -37,6 +37,8 @@ export interface StatuslineCommandOptions {
   help?: boolean
   /** Signal from dev-mode hooks: bypass conflict detection and auto-correct devMode flag if needed */
   forceDevMode?: boolean
+  /** Injected user home so state/sessions/daemon-health resolve under the same root. */
+  homeDir?: string
 }
 
 const USAGE_TEXT = `Usage: sidekick statusline [options]
@@ -181,8 +183,13 @@ export async function handleStatuslineCommand(
     return { exitCode: 0 }
   }
 
+  // Single home source for all state/config path resolution in this command:
+  // the injected home (production: $HOME via runtime; tests: a programmatic
+  // override), falling back to the ambient $HOME.
+  const homeDir = options.homeDir ?? process.env.HOME
+
   // Dev-mode conflict detection
-  const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline')
+  const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)
   if (devModeGuard === 'bail') {
     stdout.write('\n') // Return empty statusline
     return { exitCode: 0 }
@@ -200,7 +207,7 @@ export async function handleStatuslineCommand(
   const sessionId = options.sessionId ?? 'current'
 
   // Create StateService for state file access
-  const stateService = new StateService(projectDir)
+  const stateService = new StateService(projectDir, { homeDir })
 
   // Wait for persona state file on new sessions.
   // Claude Code fires statusline and SessionStart in parallel; persona state
@@ -244,7 +251,7 @@ export async function handleStatuslineCommand(
   }
 
   // userConfigDir is ~/.sidekick for baseline user context metrics
-  const userConfigDir = process.env.HOME ? path.join(process.env.HOME, '.sidekick') : undefined
+  const userConfigDir = homeDir ? path.join(homeDir, '.sidekick') : undefined
 
   // Sessions directory for artifact discovery (finding previous session's resume message)
   const sessionsDir = stateService.sessionsDir()
@@ -260,7 +267,7 @@ export async function handleStatuslineCommand(
     stateService,
     sessionId,
     cwd,
-    homeDir: process.env.HOME,
+    homeDir,
     isResumedSession: options.isResumed ?? false,
     useColors,
     // Pass hook input directly - service will use these instead of reading state files

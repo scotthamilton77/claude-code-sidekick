@@ -15,6 +15,7 @@ vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
     projectStateDir: actual.projectStateDir,
+    userSidekickRoot: actual.userSidekickRoot,
     HandlerRegistryImpl: vi.fn().mockImplementation(function () {
       return { register: vi.fn(), invokeHook: vi.fn(), setContext: vi.fn() }
     }),
@@ -50,6 +51,9 @@ function createMockRuntime(overrides: Partial<RuntimeShell> = {}): RuntimeShell 
       write: vi.fn(),
       delete: vi.fn(),
       sessionStatePath: vi.fn(),
+      // context.ts now sources projectStateDir from the runtime's StateService,
+      // which already resolves the home-threaded project state dir.
+      rootDir: vi.fn(() => projectStateDir('/project')),
     } as unknown as RuntimeShell['stateService'],
     correlationId: 'test-correlation-id',
     cleanup: vi.fn(),

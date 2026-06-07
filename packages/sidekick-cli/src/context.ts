@@ -7,8 +7,7 @@
  */
 
 import { join } from 'node:path'
-import { homedir } from 'node:os'
-import { HandlerRegistryImpl, DaemonClient, projectStateDir } from '@sidekick/core'
+import { HandlerRegistryImpl, DaemonClient, userSidekickRoot } from '@sidekick/core'
 import type { CLIContext, HandlerContext, RuntimePaths } from '@sidekick/types'
 import type { RuntimeShell } from './runtime.js'
 import { registerConsumptionHandlers } from '@sidekick/feature-reminders'
@@ -40,9 +39,11 @@ export function buildCLIContext(options: BuildCLIContextOptions): CLIContext {
 
   const paths: RuntimePaths = {
     projectDir: projectRoot,
-    userConfigDir: join(homedir(), '.sidekick'),
+    userConfigDir: userSidekickRoot(runtime.homeDir),
     projectConfigDir: join(projectRoot, '.sidekick'),
-    projectStateDir: projectStateDir(projectRoot),
+    // Single source: the runtime's StateService already resolves the project
+    // state dir under the injected home — don't recompute and risk drift.
+    projectStateDir: runtime.stateService.rootDir(),
   }
 
   const handlers = new HandlerRegistryImpl({

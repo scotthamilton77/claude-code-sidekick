@@ -22,6 +22,8 @@ export interface SessionsCommandOptions {
   help?: boolean
   /** Table width in characters (default: 100) */
   width?: number
+  /** Injected user home so the sessions dir resolves under the same root as the daemon's. */
+  homeDir?: string
 }
 
 const USAGE_TEXT = `Usage: sidekick sessions [options]
@@ -110,7 +112,7 @@ export async function handleSessionsCommand(
   }
 
   const format = options.format ?? 'table'
-  const stateService = new StateService(projectRoot)
+  const stateService = new StateService(projectRoot, { homeDir: options.homeDir })
   const sessionsDir = stateService.sessionsDir()
 
   logger.debug('Listing sessions', { sessionsDir })

@@ -27,6 +27,18 @@ describe('PathResolver', () => {
     })
   })
 
+  describe('project scope with an injected home redirects under that home', () => {
+    const root = '/Users/scott/proj'
+    const injectedHome = '/custom/sandbox-home'
+    const r = new PathResolver(root, '.sidekick', injectedHome)
+
+    it('rootDir resolves under the injected home, not os.homedir()', () => {
+      expect(r.rootDir()).toBe(projectStateDir(root, injectedHome))
+      // Must actually honor the injected home — not silently fall back to os.homedir()
+      expect(r.rootDir()).not.toBe(projectStateDir(root))
+    })
+  })
+
   describe("user scope (stateDir '') keeps the absolute base unchanged", () => {
     const userRoot = userSidekickRoot()
     const r = new PathResolver(userRoot, '')

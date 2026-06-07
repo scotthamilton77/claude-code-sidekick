@@ -434,7 +434,7 @@ export class StatuslineService {
     // Check daemon health - if daemon failed, show degraded warning
     // Lower priority than setup issues (checked second)
     if (this.projectDir) {
-      const daemonHealth = await readDaemonHealth(this.projectDir)
+      const daemonHealth = await readDaemonHealth(this.projectDir, this.homeDir)
       if (daemonHealth.status === 'failed') {
         const warning = daemonHealth.error
           ? `Daemon not running: ${daemonHealth.error}. Sidekick features limited.`
@@ -599,6 +599,7 @@ export class StatuslineService {
         const overhead = await readContextOverhead({
           userConfigDir: this.userConfigDir,
           projectDir: this.projectDir,
+          homeDir: this.homeDir,
         })
         this.logger?.debug('Successfully read baseline context overhead metrics', { overhead })
         return overhead

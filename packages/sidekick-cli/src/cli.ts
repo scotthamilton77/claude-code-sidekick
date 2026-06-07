@@ -515,6 +515,7 @@ Examples:
       assets: runtime.assets,
       help: parsed.help,
       forceDevMode: parsed.forceDevMode,
+      homeDir: runtime.homeDir,
     })
     return { exitCode: result.exitCode, stdout: '', stderr: '' }
   }
@@ -550,6 +551,7 @@ Examples:
         width: parsed.width,
         scope: parsed.scope === 'user' || parsed.scope === 'project' ? parsed.scope : undefined,
         assets: runtime.assets,
+        homeDir: runtime.homeDir,
       }
     )
     return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
@@ -574,6 +576,7 @@ Examples:
       format: parsed.format === 'json' || parsed.format === 'table' ? parsed.format : undefined,
       help: parsed.help,
       width: parsed.width,
+      homeDir: runtime.homeDir,
     })
     return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
   }
@@ -587,7 +590,7 @@ Examples:
       runtime.projectRoot || process.cwd(),
       runtime.logger,
       stdout,
-      { force: Boolean(parsed.force) }
+      { force: Boolean(parsed.force), homeDir: runtime.homeDir }
     )
     return { exitCode: result.exitCode, stdout: '', stderr: '' }
   }

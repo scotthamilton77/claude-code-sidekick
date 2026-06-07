@@ -62,6 +62,19 @@ export interface RuntimeShell {
   logger: Logger
   telemetry: Telemetry
   projectRoot?: string
+  /**
+   * Injected user home (production: `$HOME` via env; tests: a programmatic
+   * `homeDir` override), resolved once at bootstrap. Single source for
+   * downstream consumers that build user-scoped state paths so state, logs, and
+   * sessions resolve under the same root. Undefined falls back to `os.homedir()`.
+   *
+   * Invariant: in production this equals `$HOME`, which the daemon also inherits
+   * via its env-less spawn — so CLI and daemon agree on the state root. Any
+   * future change that lets this diverge from the daemon's `os.homedir()` (e.g. a
+   * real `--home` flag) MUST also propagate the home to the daemon spawn, or
+   * daemon-coordinated state (persona, daemon-health) will split.
+   */
+  homeDir?: string
   config: ConfigService
   assets: AssetResolver
   stateService: MinimalStateService
@@ -234,8 +247,10 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   // Create StateService for CLI state operations.
   // Without a project: user scope (base ~/.sidekick, stateDir '' sentinel).
+  // With a project: thread the injected home so the redirected project state dir
+  // resolves under the same root as logs/sessions above.
   const stateService = projectRoot
-    ? new StateService(projectRoot, { logger })
+    ? new StateService(projectRoot, { logger, homeDir: options.homeDir })
     : new StateService(userSidekickRoot(options.homeDir), { stateDir: '', logger })
 
   // Return the runtime shell
@@ -246,6 +261,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
     },
     telemetry,
     projectRoot,
+    homeDir: options.homeDir,
     config,
     assets,
     stateService,

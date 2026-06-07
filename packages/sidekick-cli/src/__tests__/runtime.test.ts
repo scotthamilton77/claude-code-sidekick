@@ -94,6 +94,45 @@ describe('bootstrapRuntime', () => {
     rmSync(projectDir, { recursive: true, force: true })
   })
 
+  describe('home injection', () => {
+    test('exposes the injected home and resolves project state under it, not os.homedir()', () => {
+      const injectedHome = mkdtempSync(join(tmpdir(), 'sidekick-home-'))
+      try {
+        const runtime = bootstrapRuntime({
+          projectDir,
+          stderrSink: stderr,
+          enableFileLogging: false,
+          homeDir: injectedHome,
+        })
+
+        expect(runtime.homeDir).toBe(injectedHome)
+        // Project state must resolve under the injected home so it stays consistent
+        // with logs/sessions in sandboxed/HOME-overridden runs.
+        expect(runtime.stateService.rootDir()).toBe(projectStateDir(projectDir, injectedHome))
+        // Guard against silent fallback to os.homedir() (the original bug).
+        expect(runtime.stateService.rootDir()).not.toBe(projectStateDir(projectDir))
+      } finally {
+        rmSync(injectedHome, { recursive: true, force: true })
+      }
+    })
+
+    test('no-project (user scope) resolves under the injected home', () => {
+      const injectedHome = mkdtempSync(join(tmpdir(), 'sidekick-home-'))
+      try {
+        const runtime = bootstrapRuntime({
+          stderrSink: stderr,
+          enableFileLogging: false,
+          homeDir: injectedHome,
+        })
+
+        expect(runtime.homeDir).toBe(injectedHome)
+        expect(runtime.stateService.rootDir()).toBe(userSidekickRoot(injectedHome))
+      } finally {
+        rmSync(injectedHome, { recursive: true, force: true })
+      }
+    })
+  })
+
   describe('log counts', () => {
     test('initializes with zero counts', () => {
       const runtime = bootstrapRuntime({
