@@ -16,6 +16,6 @@ export interface RuntimePaths {
   userConfigDir: string
   /** Project config directory (<projectRoot>/.sidekick) — committable config */
   projectConfigDir?: string
-  /** Project runtime-state directory (~/.sidekick/projects/<id>) */
+  /** Project runtime-state directory (~/.sidekick/projects/<encoded-id>) */
   projectStateDir?: string
 }
