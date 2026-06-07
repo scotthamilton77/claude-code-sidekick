@@ -6,8 +6,11 @@
  * output formatting logic.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PassThrough } from 'node:stream'
+import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
@@ -683,5 +686,72 @@ describe('runDoctor', () => {
     })
     expect(getOutput()).toContain('No fixable issues found')
     expect(result.exitCode).toBe(0)
+  })
+
+  // --------------------------------------------------------------------------
+  // Legacy state cleanup (--only=legacy-state)
+  //
+  // Unlike other checks, legacy-state cleanup is NOT mocked: it runs real
+  // filesystem logic against a temp project so the safety gate (live legacy
+  // daemon pid) and config-preservation behavior are exercised end-to-end.
+  // --------------------------------------------------------------------------
+
+  describe('legacy-state cleanup', () => {
+    let tmpProject: string
+
+    async function seedLegacy(): Promise<string> {
+      const sk = join(tmpProject, '.sidekick')
+      await mkdir(join(sk, 'sessions'), { recursive: true })
+      await mkdir(join(sk, 'state'), { recursive: true })
+      await mkdir(join(sk, 'logs'), { recursive: true })
+      await writeFile(join(sk, 'core.yaml'), 'logging: {}\n') // config — must survive
+      await writeFile(join(sk, 'setup-status.json'), '{}')
+      return sk
+    }
+
+    beforeEach(async () => {
+      tmpProject = await mkdtemp(join(tmpdir(), 'sk-doctor-legacy-'))
+      mockKillZombieDaemons.mockResolvedValue([])
+    })
+    afterEach(async () => {
+      await rm(tmpProject, { recursive: true, force: true })
+    })
+
+    it('removes legacy state but preserves config on --fix --only=legacy-state', async () => {
+      const sk = await seedLegacy()
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, {
+        homeDir,
+        only: 'legacy-state',
+        fix: true,
+      })
+
+      const output = getOutput()
+      expect(output).toContain('Removed')
+      const left = await readdir(sk)
+      expect(left).toContain('core.yaml') // config preserved
+      expect(left).not.toContain('sessions')
+      expect(left).not.toContain('state')
+      expect(left).not.toContain('setup-status.json')
+    })
+
+    it('refuses removal and removes nothing when a legacy daemon is alive', async () => {
+      const sk = await seedLegacy()
+      await writeFile(join(sk, 'sidekickd.pid'), String(process.pid)) // this process IS alive
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, {
+        homeDir,
+        only: 'legacy-state',
+        fix: true,
+      })
+
+      const output = getOutput()
+      expect(output).toContain('Skipped')
+      expect(output).toMatch(/daemon/i)
+      const left = await readdir(sk)
+      expect(left).toContain('sessions') // nothing deleted
+      expect(left).toContain('state')
+    })
   })
 })

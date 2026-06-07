@@ -29,6 +29,7 @@ import {
 } from '@sidekick/core'
 import { ensurePluginInstalled } from './plugin-installer.js'
 import { detectShell, installAlias, isAliasInRcFile } from './shell-alias.js'
+import { detectLegacyState, cleanLegacyState } from './legacy-state-cleanup.js'
 import {
   type SetupCommandResult,
   statuslineSettingsPath,
@@ -56,6 +57,7 @@ const DOCTOR_CHECK_NAMES = [
   'auto-config',
   'shell-alias',
   'llm-config',
+  'legacy-state',
 ] as const
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 
@@ -196,9 +198,10 @@ async function runDoctorFixes(
     gitignore: string | null
     pluginStatus: PluginInstallationStatus | null
     liveness: PluginLivenessStatus | null
+    legacyState: string[]
   }
 ): Promise<SetupCommandResult> {
-  const { homeDir, filter, doctorResult, gitignore, pluginStatus, liveness } = context
+  const { homeDir, filter, doctorResult, gitignore, pluginStatus, liveness, legacyState } = context
   const isFullMode = filter === null
   const shouldFix = (check: DoctorCheckName): boolean => isFullMode || filter.has(check)
 
@@ -321,6 +324,18 @@ async function runDoctorFixes(
       for (const f of failed) {
         stdout.write(`  ⚠ Failed to kill PID ${f.pid}: ${f.error}\n`)
       }
+    }
+  }
+
+  // Fix: Legacy state cleanup (gated on no live legacy daemon)
+  if (shouldFix('legacy-state') && legacyState.length > 0) {
+    const res = await cleanLegacyState(projectDir)
+    if (res.refused) {
+      stdout.write(`Fixing: Legacy State\n  ⚠ Skipped — ${res.reason}\n`)
+      unfixable.push('legacy-state')
+    } else if (res.removed.length > 0) {
+      stdout.write(`Fixing: Legacy State\n  ✓ Removed ${res.removed.join(', ')}\n`)
+      fixedCount++
     }
   }
 
@@ -508,6 +523,26 @@ export async function runDoctor(
     )
   }
 
+  // Legacy state cleanup check
+  let legacyState: string[] = []
+  if (shouldRun('legacy-state')) {
+    promises.push(
+      detectLegacyState(projectDir)
+        .then((found) => {
+          legacyState = found
+          const icon = found.length === 0 ? '✓' : '⚠'
+          const label =
+            found.length === 0
+              ? 'none — .sidekick is config-only'
+              : `${found.length} legacy state entr${found.length === 1 ? 'y' : 'ies'} in .sidekick (run sidekick doctor --fix --only=legacy-state)`
+          stdout.write(`${icon} Legacy State: ${label}\n`)
+        })
+        .catch((err: unknown) => {
+          stdout.write(`⚠ Legacy State: could not read — ${(err as Error).message}\n`)
+        })
+    )
+  }
+
   await Promise.all(promises)
 
   // --- LLM config migration check (non-blocking WARN) ---
@@ -553,7 +588,8 @@ export async function runDoctor(
       gitignore === 'installed' &&
       isPluginOk &&
       isPluginLive &&
-      zombieCount === 0
+      zombieCount === 0 &&
+      legacyState.length === 0
     const overallIcon = isHealthy ? '✓' : '⚠'
     stdout.write(`${overallIcon} Overall: ${isHealthy ? 'healthy' : 'needs attention'}\n`)
 
@@ -565,6 +601,7 @@ export async function runDoctor(
         gitignore: gitignore!,
         pluginStatus: pluginStatus!,
         liveness,
+        legacyState,
       })
     }
 
@@ -584,6 +621,7 @@ export async function runDoctor(
       gitignore,
       pluginStatus,
       liveness,
+      legacyState,
     })
   }
 
