@@ -19,7 +19,13 @@ import path from 'node:path'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
-import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
+import {
+  USER_STATUS_FILENAME,
+  PROJECT_STATUS_FILENAME,
+  projectStateDir,
+  getPidPath,
+  getTokenPath,
+} from '@sidekick/core'
 
 // CollectingWritable to capture stdout output
 class CollectingWritable extends Writable {
@@ -59,16 +65,23 @@ function createMultiAnswerStdin(...answers: string[]): Readable {
 }
 
 // Hoisted mocks (must be declared before vi.mock factories)
-const { mockDaemonKill, mockDaemonStopAndWait, mockExecFile, mockKillAllDaemons } = vi.hoisted(() => ({
+const { mockDaemonKill, mockDaemonStopAndWait, mockExecFile, mockKillAllDaemons, homeRef } = vi.hoisted(() => ({
   mockDaemonKill: vi.fn().mockResolvedValue({ killed: false }),
   mockDaemonStopAndWait: vi.fn().mockResolvedValue(true),
   mockExecFile: vi.fn(),
   mockKillAllDaemons: vi.fn().mockResolvedValue([]),
+  // Mutable injected home, set per-test so the redirecting transport helpers
+  // resolve under the temp userHome instead of the real ~/.sidekick.
+  homeRef: { value: '' },
 }))
 
 // Mock @sidekick/core
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
+  // Faithful to production: the transport helpers redirect daemon files into the
+  // project state dir. We thread the injected home so they resolve under the temp
+  // root (the real getPidPath etc. take only projectDir and use os.homedir()).
+  const stateFile = (dir: string, name: string): string => path.join(actual.projectStateDir(dir, homeRef.value), name)
   return {
     ...actual,
     Logger: vi.fn(),
@@ -77,9 +90,9 @@ vi.mock('@sidekick/core', async (importOriginal) => {
     }),
     killAllDaemons: mockKillAllDaemons,
     getSocketPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.sock')),
-    getTokenPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.token')),
-    getLockPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.lock')),
-    getPidPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.pid')),
+    getTokenPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.token')),
+    getLockPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.lock')),
+    getPidPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.pid')),
     getUserDaemonsDir: vi.fn(() => '/tmp/claude/nonexistent-daemons-dir'),
   }
 })
@@ -97,21 +110,27 @@ describe('handleUninstallCommand', () => {
   let tempDir: string
   let userHome: string
 
-  // setup-status.json now lives in the user-scoped project state dir
-  // (~/.sidekick/projects/<id>); uninstall threads userHome, so resolve it the same way.
+  // Project runtime state (setup-status.json, logs/, sessions/, state/, daemon
+  // pid/token/lock) lives in the user-scoped project state dir
+  // (~/.sidekick/projects/<id>). All of it resolves under the injected userHome:
+  // setup-status via the 2-arg projectStateDir(dir, userHome); daemon files via the
+  // mocked transport helpers, which thread homeRef.value (= userHome).
   const projectStatusPath = (): string => path.join(projectStateDir(tempDir, userHome), PROJECT_STATUS_FILENAME)
+  /** Redirected project state dir for the current test (under the injected home). */
+  const stateDir = (): string => projectStateDir(tempDir, userHome)
 
   beforeEach(async () => {
     stdout = new CollectingWritable()
     logger = createFakeLogger()
     tempDir = `/tmp/claude/uninstall-test-${Date.now()}`
     userHome = `/tmp/claude/uninstall-home-${Date.now()}`
+    homeRef.value = userHome
     await mkdir(path.join(tempDir, '.claude'), { recursive: true })
     await mkdir(path.join(tempDir, '.sidekick'), { recursive: true })
     await mkdir(path.join(userHome, '.claude'), { recursive: true })
     await mkdir(path.join(userHome, '.sidekick'), { recursive: true })
-    // The redirected project state dir must exist before fixtures write setup-status into it.
-    await mkdir(path.dirname(projectStatusPath()), { recursive: true })
+    // The redirected project state dir must exist before fixtures write state into it.
+    await mkdir(stateDir(), { recursive: true })
 
     mockDaemonKill.mockClear()
     mockDaemonStopAndWait.mockClear()
@@ -555,11 +574,11 @@ describe('handleUninstallCommand', () => {
   })
 
   describe('transient data removal', () => {
-    test('removes logs, sessions, and state directories', async () => {
-      await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
-      await mkdir(path.join(tempDir, '.sidekick', 'sessions'), { recursive: true })
-      await mkdir(path.join(tempDir, '.sidekick', 'state'), { recursive: true })
-      await writeFile(path.join(tempDir, '.sidekick', 'logs', 'sidekick.log'), 'test log')
+    test('removes logs, sessions, and state directories from the project state dir', async () => {
+      await mkdir(path.join(stateDir(), 'logs'), { recursive: true })
+      await mkdir(path.join(stateDir(), 'sessions'), { recursive: true })
+      await mkdir(path.join(stateDir(), 'state'), { recursive: true })
+      await writeFile(path.join(stateDir(), 'logs', 'sidekick.log'), 'test log')
       await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
@@ -569,7 +588,9 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', 'logs', 'sidekick.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'logs', 'sidekick.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'sessions'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'state'), 'utf-8')).rejects.toThrow()
     })
   })
 
@@ -611,8 +632,8 @@ describe('handleUninstallCommand', () => {
 
   describe('daemon handling', () => {
     test('kills project daemon during uninstall (graceful fails, falls back to kill)', async () => {
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), '12345')
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.token'), 'test-token')
+      await writeFile(getPidPath(tempDir), '12345')
+      await writeFile(getTokenPath(tempDir), 'test-token')
       await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockResolvedValue(false) // Graceful fails
       mockDaemonKill.mockResolvedValue({ killed: true })
@@ -626,9 +647,9 @@ describe('handleUninstallCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(mockDaemonStopAndWait).toHaveBeenCalledWith(3000)
       expect(mockDaemonKill).toHaveBeenCalled()
-      // PID and token files should be cleaned up
-      await expect(readFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), 'utf-8')).rejects.toThrow()
-      await expect(readFile(path.join(tempDir, '.sidekick', 'sidekickd.token'), 'utf-8')).rejects.toThrow()
+      // PID and token files should be cleaned up from the redirected project state dir
+      await expect(readFile(getPidPath(tempDir), 'utf-8')).rejects.toThrow()
+      await expect(readFile(getTokenPath(tempDir), 'utf-8')).rejects.toThrow()
     })
 
     test('attempts graceful stop before kill during uninstall', async () => {
@@ -781,7 +802,7 @@ describe('handleUninstallCommand', () => {
       mockDaemonKill.mockResolvedValue({ killed: true })
 
       await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
-      await writeFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), '12345')
+      await writeFile(getPidPath(tempDir), '12345')
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -799,7 +820,7 @@ describe('handleUninstallCommand', () => {
       const uninstallCall = mockExecFile.mock.calls.find((call: any[]) => call[1]?.includes('uninstall'))
       expect(uninstallCall).toBeUndefined()
       // Files should still exist
-      const pid = await readFile(path.join(tempDir, '.sidekick', 'sidekickd.pid'), 'utf-8')
+      const pid = await readFile(getPidPath(tempDir), 'utf-8')
       expect(pid).toBe('12345')
     })
 
@@ -933,8 +954,8 @@ describe('handleUninstallCommand', () => {
 
     test('still allows transient data removal when dev-mode is active', async () => {
       await writeDevModeStatus()
-      await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
-      await writeFile(path.join(tempDir, '.sidekick', 'logs', 'test.log'), 'log data')
+      await mkdir(path.join(stateDir(), 'logs'), { recursive: true })
+      await writeFile(path.join(stateDir(), 'logs', 'test.log'), 'log data')
 
       const result = await handleUninstallCommand(tempDir, logger, stdout, {
         force: true,
@@ -943,7 +964,7 @@ describe('handleUninstallCommand', () => {
       })
 
       expect(result.exitCode).toBe(0)
-      await expect(readFile(path.join(tempDir, '.sidekick', 'logs', 'test.log'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(path.join(stateDir(), 'logs', 'test.log'), 'utf-8')).rejects.toThrow()
     })
 
     test('still allows user-scope cleanup when dev-mode is active at project scope', async () => {

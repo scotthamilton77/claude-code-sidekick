@@ -20,6 +20,9 @@ import {
   USER_STATUS_FILENAME,
   PROJECT_STATUS_FILENAME,
   projectStateDir,
+  getPidPath,
+  getTokenPath,
+  getLockPath,
 } from '@sidekick/core'
 import type { KillResult } from '@sidekick/core'
 import { promptConfirm } from '../utils/prompt.js'
@@ -190,19 +193,17 @@ export async function handleUninstallCommand(
 
   // Step 6: Remove transient data
   if (projectDetected) {
-    await removeDir(path.join(projectDir, '.sidekick', 'logs'), 'project', 'logs/', actions, { dryRun })
-    await removeDir(path.join(projectDir, '.sidekick', 'sessions'), 'project', 'sessions/', actions, { dryRun })
-    await removeDir(path.join(projectDir, '.sidekick', 'state'), 'project', 'state/', actions, { dryRun })
-    // Daemon files (pid, token, lock)
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.pid'), 'project', 'sidekickd.pid', actions, {
-      dryRun,
-    })
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.token'), 'project', 'sidekickd.token', actions, {
-      dryRun,
-    })
-    await removeFile(path.join(projectDir, '.sidekick', 'sidekickd.lock'), 'project', 'sidekickd.lock', actions, {
-      dryRun,
-    })
+    // Runtime state lives in the user-scoped project state dir
+    // (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
+    const stateDir = projectStateDir(projectDir, userHome)
+    await removeDir(path.join(stateDir, 'logs'), 'project', 'logs/', actions, { dryRun })
+    await removeDir(path.join(stateDir, 'sessions'), 'project', 'sessions/', actions, { dryRun })
+    await removeDir(path.join(stateDir, 'state'), 'project', 'state/', actions, { dryRun })
+    // Daemon files (pid, token, lock) — use the transport helpers so the location
+    // stays in lockstep with the daemon's own writers.
+    await removeFile(getPidPath(projectDir), 'project', 'sidekickd.pid', actions, { dryRun })
+    await removeFile(getTokenPath(projectDir), 'project', 'sidekickd.token', actions, { dryRun })
+    await removeFile(getLockPath(projectDir), 'project', 'sidekickd.lock', actions, { dryRun })
   }
   if (userDetected) {
     await removeDir(path.join(userHome, '.sidekick', 'state'), 'user', 'state/', actions, { dryRun })
@@ -360,8 +361,8 @@ async function collectDetectionSummary(
       summary.project.push({ label: 'Settings', details: [...new Set(settingsDetails)].join(', ') })
     }
 
-    // Daemon
-    if (await fileExists(path.join(projectDir, '.sidekick', 'sidekickd.pid'))) {
+    // Daemon — pid file lives in the user-scoped project state dir.
+    if (await fileExists(getPidPath(projectDir))) {
       summary.project.push({ label: 'Daemon', details: 'pid file found' })
     }
 
