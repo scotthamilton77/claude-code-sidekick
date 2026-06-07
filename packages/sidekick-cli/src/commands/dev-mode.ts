@@ -524,8 +524,9 @@ async function doClean(
   const { force = false, stdin = process.stdin } = options
   log(stdout, 'step', 'Cleaning up sidekick state...')
 
-  const sidekickDir = path.join(projectDir, '.sidekick')
-  const logsDir = path.join(sidekickDir, 'logs')
+  // Runtime state lives under ~/.sidekick/projects/<id>, not <projectDir>/.sidekick (config-only).
+  const stateDir = projectStateDir(projectDir)
+  const logsDir = path.join(stateDir, 'logs')
 
   // Kill project-local daemon if running
   const daemonClient = new DaemonClient(projectDir, logger)
@@ -559,7 +560,7 @@ async function doClean(
   }
 
   // Clean state folders
-  await cleanStateFolder(path.join(sidekickDir, 'state'), 'Project', stdout)
+  await cleanStateFolder(path.join(stateDir, 'state'), 'Project', stdout)
   await cleanStateFolder(path.join(os.homedir(), '.sidekick', 'state'), 'Global', stdout)
 
   // Check for zombie daemon processes using @sidekick/core
@@ -609,16 +610,17 @@ async function doCleanAll(
   // First run standard clean (pass options for zombie prompt)
   await doClean(projectDir, logger, stdout, options)
 
-  const sidekickDir = path.join(projectDir, '.sidekick')
+  // Runtime state lives under ~/.sidekick/projects/<id>, not <projectDir>/.sidekick (config-only).
+  const stateDir = projectStateDir(projectDir)
 
   stdout.write('\n')
   log(stdout, 'step', 'Removing logs, sessions, and state directories...')
 
   // Delete logs directory (no prompt needed - logs are transient)
-  await removeDirectory(path.join(sidekickDir, 'logs'), 'logs', stdout)
+  await removeDirectory(path.join(stateDir, 'logs'), 'logs', stdout)
 
   // Sessions directory needs special handling - prompt for confirmation
-  const sessionsDir = path.join(sidekickDir, 'sessions')
+  const sessionsDir = path.join(stateDir, 'sessions')
   if (await fileExists(sessionsDir)) {
     try {
       const sessions = await readdir(sessionsDir)
@@ -648,7 +650,7 @@ async function doCleanAll(
     log(stdout, 'info', 'No sessions directory found')
   }
 
-  await removeDirectory(path.join(sidekickDir, 'state'), 'state', stdout)
+  await removeDirectory(path.join(stateDir, 'state'), 'state', stdout)
 
   // Remove setup-status.json (created by dev-mode enable). It lives in the
   // user-scoped project state dir (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.

@@ -79,8 +79,10 @@ describe('handleDevModeCommand', () => {
     await mkdir(tempDir, { recursive: true })
     // Create minimal project structure
     await mkdir(path.join(tempDir, '.claude'), { recursive: true })
-    await mkdir(path.join(tempDir, '.sidekick', 'logs'), { recursive: true })
-    await mkdir(path.join(tempDir, '.sidekick', 'state'), { recursive: true })
+    // Runtime state (logs/sessions/state) lives in the user-scoped project state dir,
+    // not <projectDir>/.sidekick (which is config-only).
+    await mkdir(path.join(projectStateDir(tempDir), 'logs'), { recursive: true })
+    await mkdir(path.join(projectStateDir(tempDir), 'state'), { recursive: true })
     await mkdir(path.join(tempDir, 'scripts', 'dev-sidekick'), { recursive: true })
     await mkdir(path.join(tempDir, 'packages', 'sidekick-cli', 'dist'), { recursive: true })
     // Create mock hook scripts
@@ -530,9 +532,9 @@ describe('handleDevModeCommand', () => {
   })
 
   describe('clean subcommand', () => {
-    test('truncates log files', async () => {
-      // Create a log file with content
-      const logPath = path.join(tempDir, '.sidekick', 'logs', 'cli.log')
+    test('truncates log files in the user-scoped project state dir', async () => {
+      // Create a log file with content in the redirected state location
+      const logPath = path.join(projectStateDir(tempDir), 'logs', 'cli.log')
       await writeFile(logPath, 'some log content\n')
 
       const result = await handleDevModeCommand('clean', tempDir, logger, stdout, { force: true })
@@ -543,15 +545,17 @@ describe('handleDevModeCommand', () => {
       expect(content).toBe('')
     })
 
-    test('cleans state files', async () => {
-      // Create state files
-      const statePath = path.join(tempDir, '.sidekick', 'state', 'test.json')
+    test('cleans state files in the user-scoped project state dir', async () => {
+      // Create state files in the redirected state location
+      const statePath = path.join(projectStateDir(tempDir), 'state', 'test.json')
       await writeFile(statePath, '{}')
 
       const result = await handleDevModeCommand('clean', tempDir, logger, stdout, { force: true })
 
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('state')
+      // The redirected state file is removed (cleanStateFolder unlinks contents).
+      await expect(access(statePath, constants.F_OK)).rejects.toMatchObject({ code: 'ENOENT' })
     })
 
     test('shows --force in help', async () => {
@@ -572,8 +576,8 @@ describe('handleDevModeCommand', () => {
     })
 
     test('removes sessions directory with --force', async () => {
-      // Create sessions dir
-      const sessionsDir = path.join(tempDir, '.sidekick', 'sessions')
+      // Create sessions dir in the redirected state location
+      const sessionsDir = path.join(projectStateDir(tempDir), 'sessions')
       await mkdir(sessionsDir, { recursive: true })
       await mkdir(path.join(sessionsDir, 'session-123'), { recursive: true })
 
@@ -582,11 +586,12 @@ describe('handleDevModeCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('session')
       expect(stdout.data).toContain('Removed')
+      await expect(access(sessionsDir, constants.F_OK)).rejects.toMatchObject({ code: 'ENOENT' })
     })
 
     test('skips session cleanup without confirmation', async () => {
-      // Create sessions dir
-      const sessionsDir = path.join(tempDir, '.sidekick', 'sessions')
+      // Create sessions dir in the redirected state location
+      const sessionsDir = path.join(projectStateDir(tempDir), 'sessions')
       await mkdir(sessionsDir, { recursive: true })
       await mkdir(path.join(sessionsDir, 'session-123'), { recursive: true })
 

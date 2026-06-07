@@ -18,6 +18,15 @@ import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import { handleDevModeCommand } from '../dev-mode'
+import { projectStateDir } from '@sidekick/core'
+
+// Runtime state now lives in the user-scoped project state dir (~/.sidekick/projects/<id>),
+// so mock os.homedir() to a per-test temp home. This keeps the redirected paths under the
+// temp tree (no real ~/.sidekick pollution) and lets projectStateDir() resolve correctly.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  return { ...actual, default: { ...actual, homedir: vi.fn(actual.homedir) }, homedir: vi.fn(actual.homedir) }
+})
 
 // CollectingWritable to capture stdout output
 class CollectingWritable extends Writable {
@@ -68,6 +77,7 @@ describe('handleDevModeCommand clean-all-projects', () => {
   let stdout: CollectingWritable
   let logger: Logger
   let tempDir: string
+  let homeDir: string
   let registryDir: string
   let projectADir: string
   let projectBDir: string
@@ -76,6 +86,10 @@ describe('handleDevModeCommand clean-all-projects', () => {
     stdout = new CollectingWritable()
     logger = createFakeLogger()
     tempDir = `/tmp/claude/dev-mode-cap-test-${Date.now()}`
+    // Isolated temp home so the redirected project state dirs stay under /tmp/claude.
+    homeDir = `/tmp/claude/dev-mode-cap-home-${Date.now()}`
+    vi.mocked(os.homedir).mockReturnValue(homeDir)
+    await mkdir(homeDir, { recursive: true })
 
     // Create a fake registry root and two project directories
     registryDir = path.join(tempDir, 'registry')
@@ -83,14 +97,18 @@ describe('handleDevModeCommand clean-all-projects', () => {
     projectBDir = path.join(tempDir, 'project-b')
 
     await mkdir(registryDir, { recursive: true })
-    await mkdir(path.join(projectADir, '.sidekick', 'logs'), { recursive: true })
-    await mkdir(path.join(projectADir, '.sidekick', 'state'), { recursive: true })
-    await mkdir(path.join(projectBDir, '.sidekick', 'logs'), { recursive: true })
-    await mkdir(path.join(projectBDir, '.sidekick', 'state'), { recursive: true })
+    // Project dirs themselves must exist (stat check), but runtime state (logs/state)
+    // lives in the user-scoped project state dir, not <projectDir>/.sidekick.
+    await mkdir(projectADir, { recursive: true })
+    await mkdir(projectBDir, { recursive: true })
+    await mkdir(path.join(projectStateDir(projectADir), 'logs'), { recursive: true })
+    await mkdir(path.join(projectStateDir(projectADir), 'state'), { recursive: true })
+    await mkdir(path.join(projectStateDir(projectBDir), 'logs'), { recursive: true })
+    await mkdir(path.join(projectStateDir(projectBDir), 'state'), { recursive: true })
 
-    // Create some log files in each project
-    await writeFile(path.join(projectADir, '.sidekick', 'logs', 'cli.log'), 'log-a content\n')
-    await writeFile(path.join(projectBDir, '.sidekick', 'logs', 'cli.log'), 'log-b content\n')
+    // Create some log files in each project's redirected state dir
+    await writeFile(path.join(projectStateDir(projectADir), 'logs', 'cli.log'), 'log-a content\n')
+    await writeFile(path.join(projectStateDir(projectBDir), 'logs', 'cli.log'), 'log-b content\n')
 
     // Clear mock call counts
     vi.mocked(ProjectRegistryService).mockClear()
@@ -98,6 +116,8 @@ describe('handleDevModeCommand clean-all-projects', () => {
 
   afterEach(async () => {
     await rm(tempDir, { recursive: true, force: true })
+    await rm(homeDir, { recursive: true, force: true })
+    vi.mocked(os.homedir).mockReset()
   })
 
   test('shows message when no projects are registered', async () => {
