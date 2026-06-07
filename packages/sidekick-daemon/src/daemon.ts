@@ -145,6 +145,15 @@ export class Daemon {
     return personaId
   }
 
+  private buildRuntimePaths(): RuntimePaths {
+    return {
+      projectDir: this.projectDir,
+      userConfigDir: this.userStateService.rootDir(),
+      projectConfigDir: path.join(this.projectDir, '.sidekick'),
+      projectStateDir: this.stateService.rootDir(),
+    }
+  }
+
   constructor(projectDir: string) {
     const startTime = Date.now()
     this.projectDir = projectDir
@@ -825,12 +834,7 @@ export class Daemon {
         },
         logger: log,
         assets: this.assetResolver,
-        paths: {
-          projectDir: this.projectDir,
-          userConfigDir: this.userStateService.rootDir(),
-          projectConfigDir: path.join(this.projectDir, '.sidekick'),
-          projectStateDir: this.stateService.rootDir(),
-        },
+        paths: this.buildRuntimePaths(),
         stateService: this.stateService,
         // Remaining DaemonContext fields are not needed by the resolve functions
         handlers: this.handlerRegistry,
@@ -1132,12 +1136,7 @@ export class Daemon {
 
     const resolvedTranscriptPath = transcriptPath ?? reconstructTranscriptPath(this.projectDir, sessionId)
     this.logger.debug('Resolved transcript path for classification', { transcriptPath: resolvedTranscriptPath })
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: path.join(this.projectDir, '.sidekick'),
-      projectStateDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
     const instrumentedProfileFactory = this.llmManager.createInstrumentedProfileFactory(sessionId, sessionDir)
@@ -1216,12 +1215,7 @@ export class Daemon {
    */
   private async getContextForTask(sessionId?: string): Promise<DaemonContext> {
     // Build runtime paths
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: path.join(this.projectDir, '.sidekick'),
-      projectStateDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     let llmProvider: LLMProvider = this.llmManager.getBaseProvider()
     let profileFactory: ProfileProviderFactoryInterface = this.llmManager.getProfileFactory()
@@ -1349,12 +1343,7 @@ export class Daemon {
     }
 
     // Build runtime paths
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: path.join(this.projectDir, '.sidekick'),
-      projectStateDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     const sessionDir = this.stateService.sessionRootDir(sessionId)
     const instrumentedProvider = await this.llmManager.getOrCreateInstrumentedProvider(sessionId, sessionDir, log)
@@ -1516,12 +1505,7 @@ export class Daemon {
    */
   private registerStagingHandlers(): void {
     // Build RuntimePaths for the context
-    const paths: RuntimePaths = {
-      projectDir: this.projectDir,
-      userConfigDir: this.userStateService.rootDir(),
-      projectConfigDir: path.join(this.projectDir, '.sidekick'),
-      projectStateDir: this.stateService.rootDir(),
-    }
+    const paths = this.buildRuntimePaths()
 
     // Create a registration context with role='daemon' for type guards.
     // Services (staging, transcript, llm) aren't available yet - they're created

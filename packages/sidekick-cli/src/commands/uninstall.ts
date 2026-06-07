@@ -155,8 +155,6 @@ export async function handleUninstallCommand(
 
   // Step 4: Remove config files
   if (projectDetected) {
-    // setup-status.json is per-machine runtime state — it lives in the user-scoped
-    // project state dir (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
     const projectStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
     if (devModeActive) {
       actions.push({
@@ -193,8 +191,6 @@ export async function handleUninstallCommand(
 
   // Step 6: Remove transient data
   if (projectDetected) {
-    // Runtime state lives in the user-scoped project state dir
-    // (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
     const stateDir = projectStateDir(projectDir, userHome)
     await removeDir(path.join(stateDir, 'logs'), 'project', 'logs/', actions, { dryRun })
     await removeDir(path.join(stateDir, 'sessions'), 'project', 'sessions/', actions, { dryRun })
@@ -267,7 +263,6 @@ export async function handleUninstallCommand(
 
 async function detectProjectScope(projectDir: string, userHome: string): Promise<boolean> {
   try {
-    // setup-status.json now lives in the user-scoped project state dir.
     await fs.access(path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME))
     return true
   } catch {
@@ -366,7 +361,6 @@ async function collectDetectionSummary(
       summary.project.push({ label: 'Daemon', details: 'pid file found' })
     }
 
-    // Config — setup-status.json lives in the user-scoped project state dir.
     if (!devModeActive) {
       const setupStatusPath = path.join(projectStateDir(projectDir, userHome), PROJECT_STATUS_FILENAME)
       if (await fileExists(setupStatusPath)) {

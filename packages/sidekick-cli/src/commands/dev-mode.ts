@@ -524,7 +524,6 @@ async function doClean(
   const { force = false, stdin = process.stdin } = options
   log(stdout, 'step', 'Cleaning up sidekick state...')
 
-  // Runtime state lives under ~/.sidekick/projects/<id>, not <projectDir>/.sidekick (config-only).
   const stateDir = projectStateDir(projectDir)
   const logsDir = path.join(stateDir, 'logs')
 
@@ -610,7 +609,6 @@ async function doCleanAll(
   // First run standard clean (pass options for zombie prompt)
   await doClean(projectDir, logger, stdout, options)
 
-  // Runtime state lives under ~/.sidekick/projects/<id>, not <projectDir>/.sidekick (config-only).
   const stateDir = projectStateDir(projectDir)
 
   stdout.write('\n')
@@ -652,9 +650,8 @@ async function doCleanAll(
 
   await removeDirectory(path.join(stateDir, 'state'), 'state', stdout)
 
-  // Remove setup-status.json (created by dev-mode enable). It lives in the
-  // user-scoped project state dir (~/.sidekick/projects/<id>), not <projectDir>/.sidekick.
-  const setupStatusPath = path.join(projectStateDir(projectDir), PROJECT_STATUS_FILENAME)
+  // Remove setup-status.json (created by dev-mode enable).
+  const setupStatusPath = path.join(stateDir, PROJECT_STATUS_FILENAME)
   if (await fileExists(setupStatusPath)) {
     await unlink(setupStatusPath)
     log(stdout, 'info', `Removed ${setupStatusPath}`)

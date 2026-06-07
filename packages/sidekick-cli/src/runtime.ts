@@ -234,8 +234,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
   logger.debug('Asset resolver initialized', { cascadeLayers: assets.cascadeLayers })
 
   // Create StateService for CLI state operations.
-  // With a project: state is redirected to ~/.sidekick/projects/<id> via PathResolver.
-  // Without a project: user scope (base ~/.sidekick, stateDir '').
+  // Without a project: user scope (base ~/.sidekick, stateDir '' sentinel).
   const stateService = projectRoot
     ? new StateService(projectRoot, { logger })
     : new StateService(userSidekickRoot(), { stateDir: '', logger })
