@@ -4,13 +4,17 @@
  * Project *config* lives in <projectRoot>/.sidekick/ (committable).
  * Project *runtime state* lives under the user home, keyed by encoded project path.
  */
-import { homedir } from 'node:os'
+import os from 'node:os'
 import { join } from 'node:path'
 import { encodeProjectPath } from './claude-paths.js'
 
-/** User-scoped Sidekick root: ~/.sidekick (override the home for testing/injection). */
-export function userSidekickRoot(home: string = homedir()): string {
-  return join(home, '.sidekick')
+/**
+ * User-scoped Sidekick root: ~/.sidekick (override the home for testing/injection).
+ * The default resolves the home inside the body (not as a default-param binding)
+ * so the live `os` binding stays redirectable when tests mock os.homedir().
+ */
+export function userSidekickRoot(home?: string): string {
+  return join(home ?? os.homedir(), '.sidekick')
 }
 
 /**
@@ -19,6 +23,6 @@ export function userSidekickRoot(home: string = homedir()): string {
  * Accepts an explicit home so callers that thread an injected home (e.g.
  * SetupStatusService.homeDir) keep user- and project-scope paths under one root.
  */
-export function projectStateDir(projectRoot: string, home: string = homedir()): string {
+export function projectStateDir(projectRoot: string, home?: string): string {
   return join(userSidekickRoot(home), 'projects', encodeProjectPath(projectRoot))
 }

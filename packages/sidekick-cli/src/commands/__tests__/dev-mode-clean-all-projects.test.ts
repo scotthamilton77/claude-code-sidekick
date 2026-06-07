@@ -25,7 +25,10 @@ import { projectStateDir } from '@sidekick/core'
 // temp tree (no real ~/.sidekick pollution) and lets projectStateDir() resolve correctly.
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>()
-  return { ...actual, default: { ...actual, homedir: vi.fn(actual.homedir) }, homedir: vi.fn(actual.homedir) }
+  // One shared homedir mock backs BOTH the namespace and default exports so every
+  // import style resolves the same spy.
+  const homedir = vi.fn(actual.homedir)
+  return { ...actual, homedir, default: { ...actual, homedir } }
 })
 
 // CollectingWritable to capture stdout output

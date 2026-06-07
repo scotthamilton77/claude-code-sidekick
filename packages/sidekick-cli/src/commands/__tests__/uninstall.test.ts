@@ -25,6 +25,7 @@ import {
   projectStateDir,
   getPidPath,
   getTokenPath,
+  getLockPath,
 } from '@sidekick/core'
 
 // CollectingWritable to capture stdout output
@@ -79,9 +80,12 @@ const { mockDaemonKill, mockDaemonStopAndWait, mockExecFile, mockKillAllDaemons,
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   // Faithful to production: the transport helpers redirect daemon files into the
-  // project state dir. We thread the injected home so they resolve under the temp
-  // root (the real getPidPath etc. take only projectDir and use os.homedir()).
-  const stateFile = (dir: string, name: string): string => path.join(actual.projectStateDir(dir, homeRef.value), name)
+  // project state dir, keyed by an injectable home. Production threads `userHome`
+  // as the second arg; the mock HONORS that arg (falling back to homeRef.value only
+  // when production omits it) so a regression where production drops `userHome`
+  // would surface as files resolving under the wrong root.
+  const stateFile = (dir: string, name: string, home?: string): string =>
+    path.join(actual.projectStateDir(dir, home ?? homeRef.value), name)
   return {
     ...actual,
     Logger: vi.fn(),
@@ -90,9 +94,9 @@ vi.mock('@sidekick/core', async (importOriginal) => {
     }),
     killAllDaemons: mockKillAllDaemons,
     getSocketPath: vi.fn((dir: string) => path.join(dir, '.sidekick', 'sidekickd.sock')),
-    getTokenPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.token')),
-    getLockPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.lock')),
-    getPidPath: vi.fn((dir: string) => stateFile(dir, 'sidekickd.pid')),
+    getTokenPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.token', home)),
+    getLockPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.lock', home)),
+    getPidPath: vi.fn((dir: string, home?: string) => stateFile(dir, 'sidekickd.pid', home)),
     getUserDaemonsDir: vi.fn(() => '/tmp/claude/nonexistent-daemons-dir'),
   }
 })
@@ -652,6 +656,23 @@ describe('handleUninstallCommand', () => {
       await expect(readFile(getTokenPath(tempDir), 'utf-8')).rejects.toThrow()
     })
 
+    test('threads injected userHome into the daemon-file transport helpers', async () => {
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
+
+      const result = await handleUninstallCommand(tempDir, logger, stdout, {
+        force: true,
+        scope: 'project',
+        userHome,
+      })
+
+      expect(result.exitCode).toBe(0)
+      // Step 6 must thread the injected userHome so daemon files resolve under the
+      // same root as the rest of the project state — not the real os.homedir().
+      expect(vi.mocked(getPidPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(vi.mocked(getTokenPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(vi.mocked(getLockPath)).toHaveBeenCalledWith(tempDir, userHome)
+    })
+
     test('attempts graceful stop before kill during uninstall', async () => {
       await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
       mockDaemonStopAndWait.mockResolvedValue(true)
@@ -1137,6 +1158,24 @@ describe('handleUninstallCommand', () => {
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('Sidekick uninstalled.')
     }, 5000)
+
+    test('detection summary finds the daemon pid file under the injected userHome', async () => {
+      await writeFile(projectStatusPath(), JSON.stringify({ version: 1 }))
+      // Write a pid file in the redirected (injected-home) project state dir.
+      await writeFile(getPidPath(tempDir, userHome), '4242')
+
+      const result = await handleUninstallCommand(tempDir, logger, stdout, {
+        scope: 'project',
+        stdin: createAutoStdin('y'),
+        userHome,
+      })
+
+      expect(result.exitCode).toBe(0)
+      // The detection summary's daemon check must resolve the pid path under the
+      // injected userHome (getPidPath(projectDir, userHome)), not the real home.
+      expect(vi.mocked(getPidPath)).toHaveBeenCalledWith(tempDir, userHome)
+      expect(stdout.data).toContain('Daemon:')
+    })
 
     test('shows plugin in summary when plugin is installed', async () => {
       mockExecFile.mockImplementation(

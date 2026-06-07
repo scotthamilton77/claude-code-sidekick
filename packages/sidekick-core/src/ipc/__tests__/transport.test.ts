@@ -183,6 +183,12 @@ describe('transport', () => {
       expect(tokenPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(tokenPath).toContain('sidekickd.token')
     })
+
+    it('resolves under an injected home when one is passed', () => {
+      const tokenPath = getTokenPath('/Users/test/project', '/tmp/injected-home')
+      expect(tokenPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.token'))
+      expect(tokenPath.startsWith('/tmp/injected-home/')).toBe(true)
+    })
   })
 
   describe('getPidPath', () => {
@@ -197,6 +203,12 @@ describe('transport', () => {
       expect(pidPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(pidPath).toContain('sidekickd.pid')
     })
+
+    it('resolves under an injected home when one is passed', () => {
+      const pidPath = getPidPath('/Users/test/project', '/tmp/injected-home')
+      expect(pidPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.pid'))
+      expect(pidPath.startsWith('/tmp/injected-home/')).toBe(true)
+    })
   })
 
   describe('getLockPath', () => {
@@ -210,6 +222,12 @@ describe('transport', () => {
       expect(lockPath).toBe(path.join(projectStateDir('/any/path'), 'sidekickd.lock'))
       expect(lockPath).not.toContain(path.join('/any/path', '.sidekick'))
       expect(lockPath).toContain('sidekickd.lock')
+    })
+
+    it('resolves under an injected home when one is passed', () => {
+      const lockPath = getLockPath('/Users/test/project', '/tmp/injected-home')
+      expect(lockPath).toBe(path.join(projectStateDir('/Users/test/project', '/tmp/injected-home'), 'sidekickd.lock'))
+      expect(lockPath.startsWith('/tmp/injected-home/')).toBe(true)
     })
   })
 

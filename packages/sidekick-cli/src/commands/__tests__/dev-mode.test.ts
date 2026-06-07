@@ -25,9 +25,12 @@ import { DaemonClient, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekic
 // so the tests mock os.homedir() to a per-test temp home. This keeps the redirected path
 // under the temp tree (no real ~/.sidekick pollution) and lets fixtures resolve it via
 // projectStateDir(projectDir), which reads the mocked homedir.
+// One shared homedir mock backs BOTH the namespace and default exports so every import
+// style (named `{ homedir }`, namespace `* as os`, default `os`) resolves the same spy.
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>()
-  return { ...actual, default: { ...actual, homedir: vi.fn(actual.homedir) }, homedir: vi.fn(actual.homedir) }
+  const homedir = vi.fn(actual.homedir)
+  return { ...actual, homedir, default: { ...actual, homedir } }
 })
 
 // CollectingWritable to capture stdout output

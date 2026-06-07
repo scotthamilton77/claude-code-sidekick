@@ -402,6 +402,78 @@ describe('bootstrapRuntime', () => {
       )
       expect(calledWithLogPath).toBe(true)
     })
+
+    test('injected homeDir redirects the project-scoped log file path', () => {
+      const injectedHome = mkdtempSync(join(tmpdir(), 'sidekick-home-'))
+      try {
+        bootstrapRuntime({
+          projectDir,
+          homeDir: injectedHome,
+          stderrSink: stderr,
+          enableFileLogging: true,
+        })
+
+        const expected = join(projectStateDir(projectDir, injectedHome), 'logs', 'sidekick.log')
+        const calledWithLogPath = (createLogManager as unknown as ReturnType<typeof vi.fn>).mock.calls.some(
+          (args: unknown[]) =>
+            (args[0] as { destinations?: { file?: { path?: string } } })?.destinations?.file?.path === expected
+        )
+        expect(calledWithLogPath).toBe(true)
+      } finally {
+        rmSync(injectedHome, { recursive: true, force: true })
+      }
+    })
+
+    test('injected homeDir redirects the no-project log file path', () => {
+      const injectedHome = mkdtempSync(join(tmpdir(), 'sidekick-home-'))
+      try {
+        bootstrapRuntime({
+          homeDir: injectedHome,
+          stderrSink: stderr,
+          enableFileLogging: true,
+        })
+
+        const expected = join(userSidekickRoot(injectedHome), 'logs', 'sidekick.log')
+        const calledWithLogPath = (createLogManager as unknown as ReturnType<typeof vi.fn>).mock.calls.some(
+          (args: unknown[]) =>
+            (args[0] as { destinations?: { file?: { path?: string } } })?.destinations?.file?.path === expected
+        )
+        expect(calledWithLogPath).toBe(true)
+      } finally {
+        rmSync(injectedHome, { recursive: true, force: true })
+      }
+    })
+  })
+
+  describe('no-project state path injection', () => {
+    test('injected homeDir redirects no-project session state path under the injected home', async () => {
+      const injectedHome = mkdtempSync(join(tmpdir(), 'sidekick-home-'))
+      try {
+        const runtime = bootstrapRuntime({
+          homeDir: injectedHome,
+          stderrSink: stderr,
+          enableFileLogging: false,
+        })
+
+        // No project: StateService base is userSidekickRoot(injectedHome). Writing
+        // session log metrics must land under the injected home, not the real ~/.sidekick.
+        const sessionId = 'no-project-session'
+        const stateDir = join(userSidekickRoot(injectedHome), 'sessions', sessionId, 'state')
+        mkdirSync(stateDir, { recursive: true })
+        writeFileSync(
+          join(stateDir, 'cli-log-metrics.json'),
+          JSON.stringify({ sessionId, warningCount: 6, errorCount: 2, lastUpdatedAt: Date.now() })
+        )
+
+        await runtime.loadExistingLogCounts(sessionId)
+
+        const counts = runtime.getLogCounts()
+        expect(counts.warnings).toBe(6)
+        expect(counts.errors).toBe(2)
+      } finally {
+        rmSync(injectedHome, { recursive: true, force: true })
+      }
+    })
   })
 
   describe('correlation ID', () => {

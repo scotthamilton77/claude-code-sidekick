@@ -196,10 +196,11 @@ export async function handleUninstallCommand(
     await removeDir(path.join(stateDir, 'sessions'), 'project', 'sessions/', actions, { dryRun })
     await removeDir(path.join(stateDir, 'state'), 'project', 'state/', actions, { dryRun })
     // Daemon files (pid, token, lock) — use the transport helpers so the location
-    // stays in lockstep with the daemon's own writers.
-    await removeFile(getPidPath(projectDir), 'project', 'sidekickd.pid', actions, { dryRun })
-    await removeFile(getTokenPath(projectDir), 'project', 'sidekickd.token', actions, { dryRun })
-    await removeFile(getLockPath(projectDir), 'project', 'sidekickd.lock', actions, { dryRun })
+    // stays in lockstep with the daemon's own writers. Thread userHome so they
+    // resolve under the same injected root as the rest of the project state.
+    await removeFile(getPidPath(projectDir, userHome), 'project', 'sidekickd.pid', actions, { dryRun })
+    await removeFile(getTokenPath(projectDir, userHome), 'project', 'sidekickd.token', actions, { dryRun })
+    await removeFile(getLockPath(projectDir, userHome), 'project', 'sidekickd.lock', actions, { dryRun })
   }
   if (userDetected) {
     await removeDir(path.join(userHome, '.sidekick', 'state'), 'user', 'state/', actions, { dryRun })
@@ -356,8 +357,8 @@ async function collectDetectionSummary(
       summary.project.push({ label: 'Settings', details: [...new Set(settingsDetails)].join(', ') })
     }
 
-    // Daemon — pid file lives in the user-scoped project state dir.
-    if (await fileExists(getPidPath(projectDir))) {
+    // Daemon — pid file lives in the user-scoped project state dir (keyed by userHome).
+    if (await fileExists(getPidPath(projectDir, userHome))) {
       summary.project.push({ label: 'Daemon', details: 'pid file found' })
     }
 

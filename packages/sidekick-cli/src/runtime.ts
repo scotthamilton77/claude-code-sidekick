@@ -44,7 +44,6 @@ import {
 } from '@sidekick/core'
 import { LogMetricsStateSchema, type MinimalStateService } from '@sidekick/types'
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 
@@ -92,11 +91,11 @@ export interface RuntimeShell {
   loadExistingLogCounts: (sessionId: string) => Promise<void>
 }
 
-function getLogFilePath(projectRoot: string | undefined): string {
+function getLogFilePath(projectRoot: string | undefined, homeDir?: string): string {
   if (projectRoot) {
-    return join(projectStateDir(projectRoot), 'logs', 'sidekick.log')
+    return join(projectStateDir(projectRoot, homeDir), 'logs', 'sidekick.log')
   }
-  return join(homedir(), '.sidekick', 'logs', 'sidekick.log')
+  return join(userSidekickRoot(homeDir), 'logs', 'sidekick.log')
 }
 
 export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
@@ -148,7 +147,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
   }
 
   // Upgrade to full Pino logger with config-driven settings
-  const logFilePath = getLogFilePath(projectRoot)
+  const logFilePath = getLogFilePath(projectRoot, options.homeDir)
   const isInteractive = options.interactive ?? process.env.SIDEKICK_INTERACTIVE === '1'
   const enableFileLogging = options.enableFileLogging ?? true
 
@@ -210,8 +209,8 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
 
   // Initialize per-session log writer (activated when sessionId is bound)
   const sessionsDir = projectRoot
-    ? join(projectStateDir(projectRoot), 'sessions')
-    : join(homedir(), '.sidekick', 'sessions')
+    ? join(projectStateDir(projectRoot, options.homeDir), 'sessions')
+    : join(userSidekickRoot(options.homeDir), 'sessions')
   const sessionLogWriter = new SessionLogWriter({
     sessionsDir,
     maxHandles: 2, // CLI typically has 1 session
@@ -237,7 +236,7 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
   // Without a project: user scope (base ~/.sidekick, stateDir '' sentinel).
   const stateService = projectRoot
     ? new StateService(projectRoot, { logger })
-    : new StateService(userSidekickRoot(), { stateDir: '', logger })
+    : new StateService(userSidekickRoot(options.homeDir), { stateDir: '', logger })
 
   // Return the runtime shell
   // Use getter for logger so bindSessionId updates are reflected
