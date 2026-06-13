@@ -1,0 +1,11 @@
+# caveman-mode.yaml
+# Replaces remember-your-persona on SessionStart and UserPromptSubmit when caveman
+# mode is active. Persona voice is suppressed in Claude's main responses; sidekick's
+# own snarky commentary stays in persona voice on a separate channel.
+id: caveman-mode
+blocking: false
+priority: 5
+persistent: false
+
+additionalContext: |
+  {{caveman_directive}}
