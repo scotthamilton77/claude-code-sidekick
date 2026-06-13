@@ -19,6 +19,7 @@ import {
   MockStateService,
 } from '@sidekick/testing-fixtures'
 import type { DaemonContext, CavemanModeState, StagedReminder } from '@sidekick/types'
+import { LastStagedPersonaSchema } from '@sidekick/types'
 import { stagePersonaRemindersForSession } from '../stage-persona-reminders'
 import { createRemindersState } from '../../../state'
 
@@ -197,5 +198,22 @@ describe('caveman staging branch', () => {
     const throttle = await createRemindersState(stateService).reminderThrottle.read(sessionId)
     expect(throttle.data['caveman-mode']).toBeDefined()
     expect(throttle.data['caveman-mode'].targetHook).toBe('UserPromptSubmit')
+  })
+
+  it('preserves last-staged-persona state when caveman is active (does not clear it)', async () => {
+    // Regression for PR #196: the caveman branch must NOT null last-staged-persona.
+    // The persona stays selected; only its reminder is replaced. Clearing it would
+    // make persona-change detection misfire (persona "changed from none") once
+    // caveman is turned off again.
+    setupCavemanState(stateService, { level: 'full', source: 'cli', updatedAt: 'x' })
+    setupPersonaState(stateService, 'glados')
+    const lastStagedPath = stateService.sessionStatePath(sessionId, 'last-staged-persona.json')
+    stateService.setStored(lastStagedPath, { personaId: 'glados' })
+    mockCreatePersonaLoader.mockReturnValue({ discover: () => new Map([['glados', testPersona]]) })
+
+    await stagePersonaRemindersForSession(ctx, sessionId)
+
+    const after = await stateService.read(lastStagedPath, LastStagedPersonaSchema, null)
+    expect(after.data).toEqual({ personaId: 'glados' })
   })
 })

@@ -143,6 +143,37 @@ async function clearCavemanReminder(ctx: DaemonContext, sessionId: string): Prom
 }
 
 /**
+ * Suppress the persona-voice reminders so the caveman directive stands alone.
+ * Unlike clearPersonaReminders, this does NOT clear last-staged-persona state and
+ * does NOT log 'persona_cleared': in caveman mode the persona remains selected, only
+ * its reminder is replaced. Clearing the state would corrupt persona-change detection
+ * when caveman is later turned off (it would look like the persona changed from none).
+ */
+async function suppressPersonaRemindersForCaveman(ctx: DaemonContext, sessionId: string): Promise<void> {
+  const eventContext = { sessionId }
+  for (const hook of PERSONA_REMINDER_HOOKS) {
+    await ctx.staging.deleteReminder(hook, ReminderIds.REMEMBER_YOUR_PERSONA)
+    logEvent(
+      ctx.logger,
+      ReminderEvents.reminderUnstaged(eventContext, {
+        reminderName: ReminderIds.REMEMBER_YOUR_PERSONA,
+        hookName: hook,
+        reason: 'replaced_by_caveman',
+      })
+    )
+  }
+  await ctx.staging.deleteReminder('UserPromptSubmit', ReminderIds.PERSONA_CHANGED)
+  logEvent(
+    ctx.logger,
+    ReminderEvents.reminderUnstaged(eventContext, {
+      reminderName: ReminderIds.PERSONA_CHANGED,
+      hookName: 'UserPromptSubmit',
+      reason: 'replaced_by_caveman',
+    })
+  )
+}
+
+/**
  * Build persona template context from a PersonaDefinition.
  * Inlined here rather than importing the session-summary builder to keep the
  * persona-reminder shape owned by this handler.
@@ -281,7 +312,7 @@ export async function stagePersonaRemindersForSession(
     ctx.config.getFeature<PersonaInjectionConfig>('session-summary').settings?.personas?.cavemanMode
   )
   if (cavemanLevel !== 'off') {
-    await clearPersonaReminders(ctx, sessionId)
+    await suppressPersonaRemindersForCaveman(ctx, sessionId)
     const reminder = resolveReminder(ReminderIds.CAVEMAN_MODE, {
       context: { caveman_directive: buildCavemanDirective(cavemanLevel) },
       assets: ctx.assets,
