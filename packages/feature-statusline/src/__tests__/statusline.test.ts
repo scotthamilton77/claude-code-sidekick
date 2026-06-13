@@ -24,7 +24,7 @@ import {
   getThresholdStatus,
 } from '../formatter.js'
 import { StateService, projectStateDir } from '@sidekick/core'
-import type { MinimalAssetResolver } from '@sidekick/types'
+import type { CavemanLevel, MinimalAssetResolver, MinimalConfigService } from '@sidekick/types'
 import { getDefaultOverhead, readContextOverhead } from '../context-overhead-reader.js'
 import { createStateReader } from '../state-reader.js'
 import { discoverPreviousResumeMessage } from '../resume-discovery.js'
@@ -3522,6 +3522,118 @@ describe('StatuslineService', () => {
 
       expect(result.displayMode).toBe('resume_message')
       expect(result.viewModel.summary).toBe('Back already? Shocking.')
+    })
+  })
+
+  describe('caveman decoration of rendered persona name', () => {
+    /** Seed session-persona.json with a real persona id so the loader resolves a display_name. */
+    async function seedPersona(personaId: string): Promise<void> {
+      await fs.writeFile(
+        path.join(stateDir, 'session-persona.json'),
+        JSON.stringify({
+          persona_id: personaId,
+          selected_from: [personaId],
+          timestamp: new Date().toISOString(),
+        })
+      )
+    }
+
+    /** Seed caveman-mode.json (the per-session source of truth). */
+    async function seedCavemanMode(level: CavemanLevel): Promise<void> {
+      await fs.writeFile(
+        path.join(stateDir, 'caveman-mode.json'),
+        JSON.stringify({ level, source: 'cli', updatedAt: new Date().toISOString() })
+      )
+    }
+
+    /** MinimalConfigService whose session-summary feature carries a caveman default. */
+    function configWithCavemanDefault(cavemanMode: CavemanLevel): MinimalConfigService {
+      return {
+        core: { logging: { level: 'info', components: {} }, development: { enabled: false } },
+        llm: { defaultProfile: 'default', profiles: {}, fallbackProfiles: {} },
+        getAll: () => ({}),
+        getFeature: <T>(name: string): { enabled: boolean; settings: T } => {
+          if (name === 'session-summary') {
+            return { enabled: true, settings: { personas: { cavemanMode } } as T }
+          }
+          return { enabled: true, settings: {} as T }
+        },
+      }
+    }
+
+    it('decorates the persona name from per-session caveman state', async () => {
+      await seedPersona('glados')
+      await seedCavemanMode('full')
+
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        projectDir: projectRoot,
+      })
+
+      const result = await service.render()
+
+      expect(result.viewModel.personaName).toBe('GLaDOS (caveman)')
+    })
+
+    it('decorates the persona name from the config default when no per-session state', async () => {
+      await seedPersona('glados')
+      // No caveman-mode.json — fall back to the config default.
+
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        projectDir: projectRoot,
+        configService: configWithCavemanDefault('lite'),
+      })
+
+      const result = await service.render()
+
+      expect(result.viewModel.personaName).toBe('GLaDOS (caveman-lite)')
+    })
+
+    it('leaves the persona name undecorated when caveman is off everywhere', async () => {
+      await seedPersona('glados')
+      // No per-session caveman state and config default is off.
+
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        projectDir: projectRoot,
+        configService: configWithCavemanDefault('off'),
+      })
+
+      const result = await service.render()
+
+      expect(result.viewModel.personaName).toBe('GLaDOS')
+    })
+
+    it('per-session state wins over the config default', async () => {
+      await seedPersona('glados')
+      await seedCavemanMode('ultra')
+
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        projectDir: projectRoot,
+        configService: configWithCavemanDefault('lite'),
+      })
+
+      const result = await service.render()
+
+      expect(result.viewModel.personaName).toBe('GLaDOS (caveman-ultra)')
     })
   })
 

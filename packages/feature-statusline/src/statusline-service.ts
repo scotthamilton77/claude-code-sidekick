@@ -471,6 +471,7 @@ export class StatuslineService {
       baseline,
       logMetricsResult,
       personaResult,
+      cavemanState,
     ] = await Promise.all([
       this.stateReader.getTranscriptMetrics(),
       this.stateReader.getSessionSummary(),
@@ -480,14 +481,15 @@ export class StatuslineService {
       this.readBaselineMetrics(),
       this.stateReader.getLogMetrics(),
       this.stateReader.getSessionPersona(),
+      // Per-session caveman state — read in parallel to stay off the <50ms hot path.
+      new SessionStateAccessor(this.stateService, CavemanModeDescriptor).read(this.sessionId),
     ])
 
     // Load persona definition if persona is selected
     const persona = this.loadPersonaDefinition(personaResult.data)
 
     // Resolve the active caveman level (per-session state wins, else config default).
-    // Read here (async, alongside the persona state) since buildViewModel is sync.
-    const cavemanState = await new SessionStateAccessor(this.stateService, CavemanModeDescriptor).read(this.sessionId)
+    // The async read happens in the Promise.all above; the rest is sync.
     const cavemanDefault =
       this.configService?.getFeature<SessionSummaryConfig>('session-summary').settings?.personas?.cavemanMode
     const cavemanLevel = resolveCavemanLevel(cavemanState.data, cavemanDefault)
