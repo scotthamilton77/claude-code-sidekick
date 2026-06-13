@@ -69,16 +69,17 @@ export function detectCavemanProseDirective(
 }
 
 /**
- * Register the prose caveman detector (daemon-only). Runs at the
- * `UserPromptSubmit` hook above persona staging so the state update lands
- * before reminders are staged for the same turn.
+ * Register the prose caveman detector (daemon-only) on the `UserPromptSubmit`
+ * hook. On a detected change it writes state and re-stages via
+ * `applyDetectedCaveman`, so the level takes effect this turn regardless of
+ * handler order — staging is idempotent-by-id, so re-staging never duplicates.
  */
 export function registerCavemanProseDetection(context: RuntimeContext): void {
   if (!isDaemonContext(context)) return
 
   context.handlers.register({
     id: 'reminders:caveman-detect-prose',
-    priority: 60, // higher than persona staging (40) so state updates first in-turn
+    priority: 60, // run detection early among UserPromptSubmit handlers; exact order is not load-bearing
     filter: { kind: 'hook', hooks: ['UserPromptSubmit'] },
     handler: async (event: SidekickEvent, ctx: HandlerContext) => {
       if (!isHookEvent(event) || !isUserPromptSubmitEvent(event)) return
