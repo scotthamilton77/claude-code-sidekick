@@ -218,13 +218,17 @@ describe('caveman detection side effects', () => {
       return reg.handler(event, ctx as unknown as HandlerContext)
     }
 
-    function toolCallEvent(entry: Record<string, unknown>): TranscriptEvent {
+    function toolCallEvent(entry: Record<string, unknown>, opts?: { bulk?: boolean }): TranscriptEvent {
       return {
         kind: 'transcript',
         eventType: 'ToolCall',
         context: { sessionId, timestamp: Date.now() },
         payload: { lineNumber: 1, entry, toolName: typeof entry.name === 'string' ? entry.name : undefined },
-        metadata: { transcriptPath: '/test/transcript.jsonl', metrics: createDefaultMetrics() },
+        metadata: {
+          transcriptPath: '/test/transcript.jsonl',
+          metrics: createDefaultMetrics(),
+          isBulkProcessing: opts?.bulk,
+        },
       }
     }
 
@@ -253,6 +257,14 @@ describe('caveman detection side effects', () => {
 
     it('ignores unrelated tool calls (no state written)', async () => {
       await fire(toolCallEvent({ type: 'tool_use', name: 'Read', input: { file_path: '/x' } }))
+
+      expect(await readCaveman(stateService)).toBeNull()
+      expect(cavemanStaged(staging, 'UserPromptSubmit')).toBe(false)
+    })
+
+    it('skips caveman signals during bulk transcript replay (daemon restart)', async () => {
+      // Replayed historical entries must not re-write state or re-stage.
+      await fire(toolCallEvent({ type: 'tool_use', name: 'Skill', input: { skill: 'caveman', args: 'ultra' } }, { bulk: true }))
 
       expect(await readCaveman(stateService)).toBeNull()
       expect(cavemanStaged(staging, 'UserPromptSubmit')).toBe(false)

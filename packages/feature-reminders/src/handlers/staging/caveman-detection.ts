@@ -95,6 +95,9 @@ export function registerCavemanDetection(context: RuntimeContext): void {
     handler: async (event: SidekickEvent, ctx: HandlerContext) => {
       if (!isDaemonContext(ctx as unknown as RuntimeContext)) return
       if (!isTranscriptEvent(event)) return
+      // Skip replayed history on daemon restart — re-detecting old signals would
+      // re-write state and re-stage reminders (matches sibling staging handlers).
+      if (event.metadata.isBulkProcessing) return
       const detected =
         event.eventType === 'ToolCall'
           ? classifyCavemanSkillToolUse(event.payload.entry)
