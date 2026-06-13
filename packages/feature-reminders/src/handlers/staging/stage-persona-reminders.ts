@@ -10,9 +10,26 @@
  * @see docs/plans/2026-02-16-persona-injection.md
  */
 import type { RuntimeContext } from '@sidekick/core'
-import { createPersonaLoader, getDefaultPersonasDir, logEvent, LogEvents, toErrorMessage } from '@sidekick/core'
+import {
+  createPersonaLoader,
+  getDefaultPersonasDir,
+  logEvent,
+  LogEvents,
+  SessionStateAccessor,
+  toErrorMessage,
+} from '@sidekick/core'
+import { buildCavemanDirective, CavemanModeDescriptor, resolveCavemanLevel } from '@sidekick/feature-session-summary'
 import { ReminderEvents } from '../../events.js'
-import type { DaemonContext, HookName, Logger, PersonaDefinition, SidekickEvent, HandlerContext } from '@sidekick/types'
+import type {
+  CavemanLevel,
+  CavemanModeState,
+  DaemonContext,
+  HookName,
+  Logger,
+  PersonaDefinition,
+  SidekickEvent,
+  HandlerContext,
+} from '@sidekick/types'
 import {
   isDaemonContext,
   isHookEvent,
@@ -53,6 +70,7 @@ export async function restagePersonaRemindersForActiveSessions(
 interface PersonaInjectionConfig {
   personas?: {
     injectPersonaIntoClaude?: boolean
+    cavemanMode?: CavemanLevel
   }
 }
 
@@ -95,8 +113,39 @@ async function clearPersonaReminders(ctx: DaemonContext, sessionId: string): Pro
 }
 
 /**
+ * Read the session's caveman mode state.
+ * Returns null when caveman has never been set for the session.
+ */
+async function readCavemanState(ctx: DaemonContext, sessionId: string): Promise<CavemanModeState | null> {
+  const accessor = new SessionStateAccessor(ctx.stateService, CavemanModeDescriptor)
+  const result = await accessor.read(sessionId)
+  return result.data
+}
+
+/**
+ * Remove the caveman-mode reminder from staging across persona hooks.
+ * Mirror of clearPersonaReminders, but targets the caveman-mode reminder.
+ * Used when caveman is off so a stale caveman directive does not linger.
+ */
+async function clearCavemanReminder(ctx: DaemonContext, sessionId: string): Promise<void> {
+  const eventContext = { sessionId }
+  for (const hook of PERSONA_REMINDER_HOOKS) {
+    await ctx.staging.deleteReminder(hook, ReminderIds.CAVEMAN_MODE)
+    logEvent(
+      ctx.logger,
+      ReminderEvents.reminderUnstaged(eventContext, {
+        reminderName: ReminderIds.CAVEMAN_MODE,
+        hookName: hook,
+        reason: 'caveman_cleared',
+      })
+    )
+  }
+}
+
+/**
  * Build persona template context from a PersonaDefinition.
- * Inlined here to avoid cross-feature dependency on @sidekick/feature-session-summary.
+ * Inlined here rather than importing the session-summary builder to keep the
+ * persona-reminder shape owned by this handler.
  */
 function buildPersonaTemplateContext(persona: PersonaDefinition): Record<string, string> {
   return {
@@ -224,6 +273,35 @@ export async function stagePersonaRemindersForSession(
   sessionId: string,
   options?: { includeChangedReminder?: boolean }
 ): Promise<void> {
+  // Caveman mode: when active, replace the persona-voice reminder with a compact
+  // caveman directive — regardless of the injection toggle or persona presence.
+  const cavemanState = await readCavemanState(ctx, sessionId)
+  const cavemanLevel = resolveCavemanLevel(
+    cavemanState,
+    ctx.config.getFeature<PersonaInjectionConfig>('session-summary').settings?.personas?.cavemanMode
+  )
+  if (cavemanLevel !== 'off') {
+    await clearPersonaReminders(ctx, sessionId)
+    const reminder = resolveReminder(ReminderIds.CAVEMAN_MODE, {
+      context: { caveman_directive: buildCavemanDirective(cavemanLevel) },
+      assets: ctx.assets,
+      logger: ctx.logger,
+    })
+    if (reminder) {
+      for (const targetHook of PERSONA_REMINDER_HOOKS) {
+        await stageReminder(ctx, targetHook, reminder)
+        if (targetHook === 'UserPromptSubmit') {
+          await registerThrottledReminder(ctx, sessionId, ReminderIds.CAVEMAN_MODE, 'UserPromptSubmit', reminder)
+        }
+      }
+    } else {
+      ctx.logger.warn('Failed to resolve caveman reminder', { sessionId, level: cavemanLevel })
+    }
+    return
+  }
+  // Caveman off: drop any stale caveman reminder before the persona path.
+  await clearCavemanReminder(ctx, sessionId)
+
   if (!isPersonaInjectionEnabled(ctx)) {
     logEvent(
       ctx.logger,
