@@ -7,14 +7,15 @@
  *
  * @see docs/design/FEATURE-REMINDERS.md
  */
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { resolveReminder } from '../reminder-utils'
 import { ReminderIds } from '../types'
 
 // Repo's real shipped assets: src/__tests__ -> repo root is four levels up.
-const repoAssetsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'assets', 'sidekick')
+// Use __dirname (CommonJS global) not import.meta — tests are typechecked under
+// tsconfig.base's module:CommonJS, which forbids import.meta (TS1343).
+const repoAssetsDir = join(__dirname, '..', '..', '..', '..', 'assets', 'sidekick')
 
 describe('caveman-mode reminder', () => {
   it('resolves the shipped asset and interpolates the directive', () => {
