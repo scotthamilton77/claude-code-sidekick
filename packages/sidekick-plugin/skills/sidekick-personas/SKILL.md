@@ -32,6 +32,7 @@ Sidekick personas give Claude a distinct character voice during your coding sess
 - "create a custom persona", "add a pirate persona"
 - "configure persona LLM", "use a different model for personas"
 - "set up my persona preferences"
+- "caveman mode", "talk like a caveman", "be terse", "ultra caveman", "turn off caveman"
 
 ## Scope Question (Required for Persistent Changes)
 
@@ -52,6 +53,7 @@ Maps to `--scope=user|project|local` on `config set`, or `~/.sidekick/personas/`
 npx @scotthamilton77/sidekick persona set <id> --session-id=<session-id>
 npx @scotthamilton77/sidekick persona clear --session-id=<session-id>
 npx @scotthamilton77/sidekick persona test <id> --session-id=<session-id> [--type=snarky|resume]
+npx @scotthamilton77/sidekick persona caveman <off|lite|full|ultra> --session-id=<session-id>
 npx @scotthamilton77/sidekick persona list [--format=table]
 
 # Persistent config (requires scope question first)
@@ -157,6 +159,26 @@ npx @scotthamilton77/sidekick config set features.session-summary.settings.perso
 ```
 
 When disabled, personas still appear in the statusline but Claude won't adopt the character's voice in responses.
+
+### Set Caveman Mode
+
+**Questions:** 1 (scope) — only for the persistent default. The session command needs none.
+
+Caveman mode replaces the persona-voice reminder injected into Claude's main responses with a compact "caveman" directive (terse, article-dropping prose; code, error strings, and safety/irreversible-action steps stay in full prose). Snarky comments, resume messages, and the statusline keep the normal persona voice. Levels: `off` (default), `lite`, `full`, `ultra`. The statusline tags the active level — e.g. `[GLaDOS (caveman-ultra)]`, or a bare `[caveman]` when no persona is selected.
+
+```bash
+# This session only (ephemeral — no scope question)
+npx @scotthamilton77/sidekick persona caveman ultra --session-id=<session-id>
+npx @scotthamilton77/sidekick persona caveman off --session-id=<session-id>    # turn it off
+
+# Persistent default for new sessions (scope question required)
+npx @scotthamilton77/sidekick config set features.session-summary.settings.personas.cavemanMode full --scope=user
+
+# Verify
+npx @scotthamilton77/sidekick config get features.session-summary.settings.personas.cavemanMode --format=json
+```
+
+**Precedence:** a per-session `persona caveman` setting overrides the persistent `cavemanMode` default for that session. Caveman mode applies even when persona injection is off or no persona is selected.
 
 ### Curate the Pool
 
