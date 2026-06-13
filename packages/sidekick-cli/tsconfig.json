@@ -17,6 +17,9 @@
     },
     {
       "path": "../feature-statusline"
+    },
+    {
+      "path": "../feature-session-summary"
     }
   ]
 }

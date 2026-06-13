@@ -29,8 +29,10 @@ import {
   toErrorMessage,
 } from '@sidekick/core'
 import type { AssetResolver } from '@sidekick/core'
+import { CavemanModeDescriptor } from '@sidekick/feature-session-summary'
 import type { PersonaDefinition } from '@sidekick/types'
 import type { SessionPersonaState } from '@sidekick/types'
+import { CAVEMAN_LEVELS, type CavemanLevel } from '@sidekick/types'
 import { SessionPersonaStateSchema } from '@sidekick/types'
 import { renderTable, renderEmptyTable } from './table.js'
 
@@ -234,6 +236,56 @@ async function handlePersonaSet(
   } catch (err) {
     const errorMsg = toErrorMessage(err)
     logger.error('Failed to set persona', { error: errorMsg })
+    return writeJsonResponse(stdout, { success: false, error: errorMsg }, 1)
+  }
+}
+
+/**
+ * Handle the persona caveman subcommand.
+ *
+ * Writes the per-session caveman level directly to caveman-mode.json,
+ * bypassing daemon IPC (mirrors handlePersonaSet's direct-write approach).
+ */
+async function handlePersonaCaveman(
+  level: string,
+  projectRoot: string,
+  logger: Logger,
+  stdout: Writable,
+  options: PersonaCommandOptions
+): Promise<PersonaCommandResult> {
+  const { sessionId } = options
+
+  if (!sessionId) {
+    const error = 'Error: persona caveman requires --session-id'
+    stdout.write(error + '\n')
+    stdout.write('Usage: sidekick persona caveman <off|lite|full|ultra> --session-id=<id>\n')
+    return { exitCode: 1, output: error }
+  }
+
+  if (!(CAVEMAN_LEVELS as readonly string[]).includes(level)) {
+    const error = `Error: invalid caveman level '${level}' (expected off|lite|full|ultra)`
+    stdout.write(error + '\n')
+    return { exitCode: 1, output: error }
+  }
+
+  logger.info('Setting caveman level', { level, sessionId })
+
+  const stateService = new StateService(projectRoot, { cache: false, logger, homeDir: options.homeDir })
+  const cavemanAccessor = new SessionStateAccessor(stateService, CavemanModeDescriptor)
+
+  try {
+    await cavemanAccessor.write(sessionId, {
+      level: level as CavemanLevel,
+      source: 'cli',
+      updatedAt: new Date().toISOString(),
+    })
+
+    logger.info('[persona-lifecycle] CavemanSet', { sessionId, level })
+
+    return writeJsonResponse(stdout, { success: true, level }, 0)
+  } catch (err) {
+    const errorMsg = toErrorMessage(err)
+    logger.error('Failed to set caveman level', { error: errorMsg })
     return writeJsonResponse(stdout, { success: false, error: errorMsg }, 1)
   }
 }
@@ -473,6 +525,7 @@ Subcommands:
   pin <persona-id>              Pin persona for all new sessions
   unpin                         Remove pinned persona
   test <persona-id>             Test persona voice (requires --session-id)
+  caveman <level>               Set session caveman level off|lite|full|ultra (requires --session-id)
 
 Options:
   --session-id=<id>             Session ID for set/clear/test commands
@@ -491,6 +544,7 @@ Examples:
   sidekick persona set marvin --session-id=abc123
   sidekick persona clear --session-id=abc123
   sidekick persona test skippy --session-id=abc123 --type=snarky
+  sidekick persona caveman ultra --session-id=abc123
 `)
   return { exitCode, output: '' }
 }
@@ -547,6 +601,17 @@ export async function handlePersonaCommand(
 
     case 'unpin':
       return handlePersonaUnpin(projectRoot, logger, stdout, options)
+
+    case 'caveman': {
+      const level = args[0] as string | undefined
+      if (!level) {
+        const error = 'Error: persona caveman requires a level (off|lite|full|ultra)'
+        stdout.write(error + '\n')
+        stdout.write('Usage: sidekick persona caveman <off|lite|full|ultra> --session-id=<id>\n')
+        return { exitCode: 1, output: error }
+      }
+      return handlePersonaCaveman(level, projectRoot, logger, stdout, options)
+    }
 
     case 'help':
     case '--help':
