@@ -84,6 +84,11 @@ export function registerCavemanProseDetection(context: RuntimeContext): void {
     handler: async (event: SidekickEvent, ctx: HandlerContext) => {
       if (!isDaemonContext(ctx as unknown as RuntimeContext)) return
       if (!isHookEvent(event) || !isUserPromptSubmitEvent(event)) return
+      // Cheap anchor pre-check: the matcher can't fire without the literal
+      // "caveman" token, so skip the state read + config resolve entirely for
+      // prompts that lack it (the overwhelming common case). Substring rather
+      // than \b so we never skip a prompt the tokenizer would still anchor.
+      if (!event.payload.prompt.toLowerCase().includes('caveman')) return
       const dctx = ctx as unknown as DaemonContext
       const sessionId = event.context.sessionId
       const perSession = (await new SessionStateAccessor(dctx.stateService, CavemanModeDescriptor).read(sessionId)).data
