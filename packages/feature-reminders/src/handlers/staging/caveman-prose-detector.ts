@@ -82,6 +82,7 @@ export function registerCavemanProseDetection(context: RuntimeContext): void {
     priority: 60, // run detection early among UserPromptSubmit handlers; exact order is not load-bearing
     filter: { kind: 'hook', hooks: ['UserPromptSubmit'] },
     handler: async (event: SidekickEvent, ctx: HandlerContext) => {
+      if (!isDaemonContext(ctx as unknown as RuntimeContext)) return
       if (!isHookEvent(event) || !isUserPromptSubmitEvent(event)) return
       const dctx = ctx as unknown as DaemonContext
       const sessionId = event.context.sessionId

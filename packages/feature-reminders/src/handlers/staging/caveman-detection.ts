@@ -93,6 +93,7 @@ export function registerCavemanDetection(context: RuntimeContext): void {
     priority: 50,
     filter: { kind: 'transcript', eventTypes: ['ToolCall', 'UserPrompt'] },
     handler: async (event: SidekickEvent, ctx: HandlerContext) => {
+      if (!isDaemonContext(ctx as unknown as RuntimeContext)) return
       if (!isTranscriptEvent(event)) return
       const detected =
         event.eventType === 'ToolCall'
