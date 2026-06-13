@@ -82,6 +82,8 @@ export interface SessionSummaryConfig {
     weights?: Record<string, number | string>
     /** Preserve persona across /clear instead of re-rolling (default: true) */
     persistThroughClear?: boolean
+    /** Persona-reminder caveman mode level (default 'off'). When non-off, the persona-voice reminder is replaced by a compact caveman directive and the statusline shows the level. */
+    cavemanMode?: 'off' | 'lite' | 'full' | 'ultra'
   }
 }
 
@@ -124,6 +126,7 @@ export const DEFAULT_SESSION_SUMMARY_CONFIG: SessionSummaryConfig = {
     llmProfiles: {},
     weights: {},
     persistThroughClear: true,
+    cavemanMode: 'off',
   },
 }
 
