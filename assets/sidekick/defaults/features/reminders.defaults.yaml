@@ -17,6 +17,7 @@ settings:
   reminder_thresholds:
     user-prompt-submit: 10
     remember-your-persona: 20
+    caveman-mode: 20
 
   # Command runner prefixes that trigger unanchored pattern matching.
   # When a bash command starts with one of these prefixes, the tool pattern

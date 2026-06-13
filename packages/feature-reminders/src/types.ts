@@ -322,6 +322,7 @@ export const DEFAULT_REMINDERS_SETTINGS: RemindersSettings = {
   reminder_thresholds: {
     'user-prompt-submit': 10,
     'remember-your-persona': 20,
+    'caveman-mode': 20,
   },
   command_runners: [
     // Python
