@@ -16,6 +16,8 @@ import { registerUnstageVerifyCompletion } from './unstage-verify-completion'
 import { registerStagePersonaReminders } from './stage-persona-reminders'
 import { registerStageUserProfileReminders } from './stage-user-profile-reminders'
 import { registerCleanupOnStop } from './cleanup-on-stop'
+import { registerCavemanDetection } from './caveman-detection'
+import { registerCavemanProseDetection } from './caveman-prose-detector'
 
 /**
  * Register all staging handlers
@@ -29,4 +31,7 @@ export function registerStagingHandlers(context: RuntimeContext): void {
   registerStagePersonaReminders(context)
   registerStageUserProfileReminders(context)
   registerCleanupOnStop(context)
+  // Caveman detection: mirror the external skill's activation into per-session state.
+  registerCavemanDetection(context)
+  registerCavemanProseDetection(context)
 }
