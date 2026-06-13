@@ -28,6 +28,7 @@ export default feature
 export * from './types'
 export * from './handlers/index.js'
 export * from './state.js'
+export * from './caveman.js'
 
 // Re-export event factories for logging
 export { SessionSummaryEvents, type EventLogContext as SummaryEventLogContext } from './events.js'
