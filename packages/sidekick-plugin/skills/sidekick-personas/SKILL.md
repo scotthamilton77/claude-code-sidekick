@@ -164,7 +164,7 @@ When disabled, personas still appear in the statusline but Claude won't adopt th
 
 **Questions:** 1 (scope) — only for the persistent default. The session command needs none.
 
-Caveman mode replaces the persona-voice reminder injected into Claude's main responses with a compact "caveman" directive (terse, article-dropping prose; code, error strings, and safety/irreversible-action steps stay in full prose). Snarky comments, resume messages, and the statusline keep the normal persona voice. Levels: `off` (default), `lite`, `full`, `ultra`. The statusline tags the active level — e.g. `[GLaDOS (caveman-ultra)]`, or a bare `[caveman]` when no persona is selected.
+Caveman mode replaces the persona-voice reminder injected into Claude's main responses with a compact "caveman" directive (terse, article-dropping prose; code, error strings, and safety/irreversible-action steps stay in full prose). Snarky comments, resume messages, and the statusline keep the normal persona voice. Levels: `off` (default), `lite`, `full`, `ultra`. The statusline tags the active level — e.g. `[GLaDOS (caveman-ultra)]`, or just the level tag (`[caveman]` for `full`, `[caveman-lite]`, `[caveman-ultra]`) when no persona is selected.
 
 ```bash
 # This session only (ephemeral — no scope question)
