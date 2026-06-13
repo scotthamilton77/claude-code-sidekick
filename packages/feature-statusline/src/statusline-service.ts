@@ -489,7 +489,6 @@ export class StatuslineService {
     const persona = this.loadPersonaDefinition(personaResult.data)
 
     // Resolve the active caveman level (per-session state wins, else config default).
-    // The async read happens in the Promise.all above; the rest is sync.
     const cavemanDefault =
       this.configService?.getFeature<SessionSummaryConfig>('session-summary').settings?.personas?.cavemanMode
     const cavemanLevel = resolveCavemanLevel(cavemanState.data, cavemanDefault)

@@ -268,8 +268,6 @@ async function handlePersonaCaveman(
     return { exitCode: 1, output: error }
   }
 
-  logger.info('Setting caveman level', { level, sessionId })
-
   const stateService = new StateService(projectRoot, { cache: false, logger, homeDir: options.homeDir })
   const cavemanAccessor = new SessionStateAccessor(stateService, CavemanModeDescriptor)
 

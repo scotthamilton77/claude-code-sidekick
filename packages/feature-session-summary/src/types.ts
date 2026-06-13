@@ -4,7 +4,7 @@
  * @see docs/design/FEATURE-RESUME.md
  */
 
-import type { ResumeMessageState, SessionSummaryState, SummaryCountdownState } from '@sidekick/types'
+import type { CavemanLevel, ResumeMessageState, SessionSummaryState, SummaryCountdownState } from '@sidekick/types'
 
 export type { ResumeMessageState, SessionSummaryState, SummaryCountdownState }
 
@@ -83,7 +83,7 @@ export interface SessionSummaryConfig {
     /** Preserve persona across /clear instead of re-rolling (default: true) */
     persistThroughClear?: boolean
     /** Persona-reminder caveman mode level (default 'off'). When non-off, the persona-voice reminder is replaced by a compact caveman directive and the statusline shows the level. */
-    cavemanMode?: 'off' | 'lite' | 'full' | 'ultra'
+    cavemanMode?: CavemanLevel
   }
 }
 
