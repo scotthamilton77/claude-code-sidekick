@@ -15,15 +15,22 @@ import type {
   SessionPersonaState,
   PersonaDefinition,
   ApiKeyHealth,
+  CavemanLevel,
 } from '@sidekick/types'
 import {
   createPersonaLoader,
   getDefaultPersonasDir,
   readDaemonHealth,
   SetupStatusService,
+  SessionStateAccessor,
   type ApiKeyName,
   type SetupState,
 } from '@sidekick/core'
+import {
+  resolveCavemanLevel,
+  CavemanModeDescriptor,
+  type SessionSummaryConfig,
+} from '@sidekick/feature-session-summary'
 import * as path from 'node:path'
 import {
   Formatter,
@@ -194,6 +201,8 @@ export class StatuslineService {
   private readonly userConfigDir?: string
   private readonly projectDir?: string
   private readonly assets?: MinimalAssetResolver
+  /** Config service for reading the persistent caveman-mode default */
+  private readonly configService?: MinimalConfigService
   /** Resume freshness in hours (default: 4) */
   private readonly resumeFreshnessHours: number
   /** Setup status service for health checking */
@@ -213,6 +222,7 @@ export class StatuslineService {
     this.userConfigDir = serviceConfig.userConfigDir
     this.projectDir = serviceConfig.projectDir
     this.assets = serviceConfig.assets
+    this.configService = serviceConfig.configService
     this.resumeFreshnessHours = serviceConfig.personaConfig?.resumeFreshnessHours ?? 4
 
     this.stateService = serviceConfig.stateService
@@ -461,6 +471,7 @@ export class StatuslineService {
       baseline,
       logMetricsResult,
       personaResult,
+      cavemanState,
     ] = await Promise.all([
       this.stateReader.getTranscriptMetrics(),
       this.stateReader.getSessionSummary(),
@@ -470,10 +481,17 @@ export class StatuslineService {
       this.readBaselineMetrics(),
       this.stateReader.getLogMetrics(),
       this.stateReader.getSessionPersona(),
+      // Per-session caveman state — read in parallel to stay off the <50ms hot path.
+      new SessionStateAccessor(this.stateService, CavemanModeDescriptor).read(this.sessionId),
     ])
 
     // Load persona definition if persona is selected
     const persona = this.loadPersonaDefinition(personaResult.data)
+
+    // Resolve the active caveman level (per-session state wins, else config default).
+    const cavemanDefault =
+      this.configService?.getFeature<SessionSummaryConfig>('session-summary').settings?.personas?.cavemanMode
+    const cavemanLevel = resolveCavemanLevel(cavemanState.data, cavemanDefault)
 
     // Build state: use hook input if available, but always include currentContextTokens from transcript
     const stateResult = hasHookInput
@@ -532,7 +550,8 @@ export class StatuslineService {
       baseline,
       logMetricsResult.data,
       emptySessionMessage,
-      persona
+      persona,
+      cavemanLevel
     )
 
     // Format output
@@ -632,7 +651,8 @@ export class StatuslineService {
     baseline: ContextOverhead,
     logMetrics: LogMetricsState,
     emptySessionMessage: string,
-    persona: PersonaDefinition | null
+    persona: PersonaDefinition | null,
+    cavemanLevel: CavemanLevel
   ): StatuslineViewModel {
     // Determine display mode
     const displayMode = this.determineDisplayMode(summary, resume)
@@ -713,8 +733,9 @@ export class StatuslineService {
           ? 'warning'
           : 'normal'
 
-    // Get persona name (empty if no persona or disabled)
-    const personaName = persona && persona.id !== 'disabled' ? persona.display_name : ''
+    // Get persona name (empty if no persona or disabled), decorated with the active caveman level
+    const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
+    const personaName = decoratePersonaName(baseName, cavemanLevel)
 
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree
@@ -880,6 +901,18 @@ export class StatuslineService {
  */
 export function createStatuslineService(config: StatuslineServiceConfig): StatuslineService {
   return new StatuslineService(config)
+}
+
+/**
+ * Decorate the persona name with the active caveman level.
+ * `off` leaves the name untouched; `full` renders a bare "(caveman)" tag;
+ * other levels render "(caveman-<level>)". With no persona selected, returns
+ * just the caveman tag.
+ */
+export function decoratePersonaName(personaName: string, level: CavemanLevel): string {
+  if (level === 'off') return personaName
+  const tag = level === 'full' ? 'caveman' : `caveman-${level}`
+  return personaName ? `${personaName} (${tag})` : tag
 }
 
 /**

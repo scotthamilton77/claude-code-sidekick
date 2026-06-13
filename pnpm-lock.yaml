@@ -59,6 +59,9 @@ importers:
       '@sidekick/core':
         specifier: workspace:*
         version: link:../sidekick-core
+      '@sidekick/feature-session-summary':
+        specifier: workspace:*
+        version: link:../feature-session-summary
       '@sidekick/types':
         specifier: workspace:*
         version: link:../types
@@ -180,6 +183,9 @@ importers:
       '@sidekick/feature-reminders':
         specifier: workspace:*
         version: link:../feature-reminders
+      '@sidekick/feature-session-summary':
+        specifier: workspace:*
+        version: link:../feature-session-summary
       '@sidekick/feature-statusline':
         specifier: workspace:*
         version: link:../feature-statusline
@@ -356,7 +362,7 @@ importers:
         specifier: ^28.1.0
         version: 28.1.0
       postcss:
-        specifier: ^8.5.13
+        specifier: ^8.5.10
         version: 8.5.13
       tailwindcss:
         specifier: ^3.4.19

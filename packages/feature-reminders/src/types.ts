@@ -322,6 +322,7 @@ export const DEFAULT_REMINDERS_SETTINGS: RemindersSettings = {
   reminder_thresholds: {
     'user-prompt-submit': 10,
     'remember-your-persona': 20,
+    'caveman-mode': 20,
   },
   command_runners: [
     // Python
@@ -360,6 +361,7 @@ export const ReminderIds = {
   VC_TEST: 'vc-test',
   VC_LINT: 'vc-lint',
   REMEMBER_YOUR_PERSONA: 'remember-your-persona',
+  CAVEMAN_MODE: 'caveman-mode',
   PERSONA_CHANGED: 'persona-changed',
   USER_PROFILE: 'user-profile',
 } as const

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@sidekick/core": "workspace:*",
+    "@sidekick/feature-session-summary": "workspace:*",
     "@sidekick/types": "workspace:*",
     "js-yaml": "^4.1.1",
     "picomatch": "^4.0.4",

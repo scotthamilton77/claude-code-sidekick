@@ -303,6 +303,51 @@ describe('throttle-restage handlers use invocation-time context', () => {
     expect(stored[ReminderIds.USER_PROMPT_SUBMIT].messagesSinceLastStaging).toBe(0)
   })
 
+  it('re-stages the caveman-mode reminder via its default throttle threshold', async () => {
+    // Regression: caveman-mode reminder is persistent:false, so it survives
+    // re-injection ONLY via the throttle-replay loop. That loop hard-skips any
+    // reminder whose ID has no entry in reminder_thresholds. Use a context that
+    // relies on the PRODUCTION default thresholds (no reminder_thresholds
+    // override) so this exercises DEFAULT_REMINDERS_SETTINGS — the real bug.
+    const defaultsConfig = new MockConfigService()
+    const defaultsCtx = createMockDaemonContext({
+      staging: new MockStagingService(),
+      stateService: new MockStateService(),
+      config: defaultsConfig,
+    }) as DaemonContext & { staging: MockStagingService; stateService: MockStateService }
+
+    // Seed a caveman-mode throttle entry one tick below the persona threshold (20).
+    const throttleStatePath = defaultsCtx.stateService.sessionStatePath(SESSION_ID, 'reminder-throttle.json')
+    defaultsCtx.stateService.setStored(throttleStatePath, {
+      [ReminderIds.CAVEMAN_MODE]: {
+        messagesSinceLastStaging: 19, // threshold is 20; one more triggers re-stage
+        targetHook: 'UserPromptSubmit',
+        cachedReminder: {
+          name: ReminderIds.CAVEMAN_MODE,
+          blocking: false,
+          priority: 5,
+          persistent: false,
+        },
+      },
+    } satisfies ReminderThrottleState)
+
+    const stageSpy = vi.spyOn(defaultsCtx.staging, 'stageReminder')
+
+    const handler = registrationCtx.handlers.getHandler('reminders:throttle-restage')
+    expect(handler).toBeDefined()
+
+    const event = createTranscriptEvent('UserPrompt', SESSION_ID)
+    await handler!.handler(event, defaultsCtx as unknown as Record<string, unknown>)
+
+    expect(stageSpy).toHaveBeenCalledTimes(1)
+    expect(stageSpy).toHaveBeenCalledWith(
+      'UserPromptSubmit',
+      ReminderIds.CAVEMAN_MODE,
+      expect.objectContaining({ name: ReminderIds.CAVEMAN_MODE }),
+      undefined
+    )
+  })
+
   it('proves handlers use ctx param not closed-over registration context', async () => {
     // The registration and invocation contexts are DIFFERENT objects
     expect(registrationCtx).not.toBe(invocationCtx)
