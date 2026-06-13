@@ -180,6 +180,8 @@ npx @scotthamilton77/sidekick config get features.session-summary.settings.perso
 
 **Precedence:** a per-session `persona caveman` setting overrides the persistent `cavemanMode` default for that session. Caveman mode applies even when persona injection is off or no persona is selected.
 
+**Detection (automatic):** sidekick also follows the real external caveman skill. The session level updates on its own when you run `/caveman <level>`, when Claude invokes the caveman Skill, or — *only while caveman is already active* — when you change it in prose (e.g. "make caveman ultra", "stop caveman"). Activating caveman from prose alone is intentionally not auto-detected in v1, and a bare "normal mode" / "be brief" without the word "caveman" is ignored; use `/caveman` or the CLI to turn it on. The statusline always shows the live level, so any detection is visible.
+
 ### Curate the Pool
 
 **Questions:** 0-1 (confirm list if ambiguous). Then scope question.
