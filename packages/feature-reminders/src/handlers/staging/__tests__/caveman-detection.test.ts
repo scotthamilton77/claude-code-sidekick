@@ -264,7 +264,9 @@ describe('caveman detection side effects', () => {
 
     it('skips caveman signals during bulk transcript replay (daemon restart)', async () => {
       // Replayed historical entries must not re-write state or re-stage.
-      await fire(toolCallEvent({ type: 'tool_use', name: 'Skill', input: { skill: 'caveman', args: 'ultra' } }, { bulk: true }))
+      await fire(
+        toolCallEvent({ type: 'tool_use', name: 'Skill', input: { skill: 'caveman', args: 'ultra' } }, { bulk: true })
+      )
 
       expect(await readCaveman(stateService)).toBeNull()
       expect(cavemanStaged(staging, 'UserPromptSubmit')).toBe(false)
