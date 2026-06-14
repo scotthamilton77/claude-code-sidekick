@@ -265,6 +265,8 @@ export interface StatuslineViewModel {
   logStatus: ThresholdStatus
   /** Persona name for session (empty if no persona or disabled) */
   personaName: string
+  /** Dev-mode indicator label ('🛠 dev') when running a dev build; empty string otherwise. */
+  devMode: string
 }
 
 // ============================================================================

@@ -795,6 +795,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('[{model}] | {tokenUsageActual} | {summary}', viewModel)
@@ -832,6 +833,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     // Empty {title} between two separators should be cleaned up
@@ -870,6 +872,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     // Empty {title} between newline separators should be cleaned up
@@ -908,6 +911,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{title} | {summary}', viewModel)
@@ -945,6 +949,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     // Multiple empty tokens should all be cleaned up
@@ -983,6 +988,7 @@ describe('Formatter class', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     // Template: {cwd}{branch} | {title} - branch is empty but separator should be preserved
@@ -1018,6 +1024,7 @@ const makeViewModel = (overrides: Record<string, unknown> = {}): StatuslineViewM
   errorCount: 0,
   logStatus: 'normal' as const,
   personaName: '',
+  devMode: '',
   ...overrides,
 })
 
@@ -1229,6 +1236,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1267,6 +1275,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1304,6 +1313,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1344,6 +1354,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{model}', viewModel)
@@ -1384,6 +1395,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1431,6 +1443,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     // Should not throw, should return text without color codes for model
@@ -1470,6 +1483,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1541,6 +1555,7 @@ describe('Formatter with colors enabled', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{branch}', viewModel)
@@ -1775,6 +1790,7 @@ describe('Formatter.convertMarkdown', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1813,6 +1829,7 @@ describe('Formatter.convertMarkdown', () => {
       branchWT: 'main',
       logStatus: 'normal' as const,
       personaName: '',
+      devMode: '',
     }
 
     const result = formatter.format('{title}', viewModel)

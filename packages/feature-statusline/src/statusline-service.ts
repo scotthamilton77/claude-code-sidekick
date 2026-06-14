@@ -23,6 +23,7 @@ import {
   readDaemonHealth,
   SetupStatusService,
   SessionStateAccessor,
+  computeBuildIdentity,
   type ApiKeyName,
   type SetupState,
 } from '@sidekick/core'
@@ -104,6 +105,7 @@ const EMPTY_STATUSLINE_VIEWMODEL: Omit<StatuslineViewModel, 'summary'> = {
   errorCount: 0,
   logStatus: 'normal',
   personaName: '',
+  devMode: '',
 } as const
 
 // ============================================================================
@@ -737,6 +739,11 @@ export class StatuslineService {
     const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
     const personaName = decoratePersonaName(baseName, cavemanLevel)
 
+    // Compute dev-mode indicator label
+    const buildId = computeBuildIdentity()
+    const devMode =
+      this.config.devIndicator.enabled && buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
+
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree
     const projectRoot = worktree?.original_cwd || this.hookInput?.workspace?.project_dir || this.cwd
@@ -775,6 +782,7 @@ export class StatuslineService {
       errorCount: logMetrics.errorCount,
       logStatus,
       personaName,
+      devMode,
     }
   }
 
