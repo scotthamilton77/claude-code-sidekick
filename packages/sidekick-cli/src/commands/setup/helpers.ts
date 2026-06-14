@@ -47,6 +47,8 @@ export interface SetupCommandOptions {
   userProfileInterests?: string // comma-separated
   // Testing override - allows tests to specify home directory
   homeDir?: string
+  /** Detect current state and write status files only — no config mutation. */
+  writeStatus?: boolean
 }
 
 // ============================================================================

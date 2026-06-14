@@ -672,6 +672,10 @@ export async function handleSetupCommand(
     stdout.write(USAGE_TEXT)
     return { exitCode: 0 }
   }
+  if (options.writeStatus) {
+    const { runWriteStatus } = await import('./write-status.js')
+    return runWriteStatus(projectDir, logger, stdout, { homeDir: options.homeDir })
+  }
   if (options.checkOnly) {
     return runDoctor(projectDir, logger, stdout, { homeDir: options.homeDir, only: options.only, fix: options.fix })
   }
