@@ -178,7 +178,20 @@ A lightweight string interpolator.
 - **Yellow**: >= Warning Threshold && < Critical Threshold
 - **Red**: >= Critical Threshold
 
-### 6.2 Log Metrics Indicator
+### 6.2 Dev-Mode Indicator (`{devMode}`)
+
+The `{devMode}` placeholder emits the dev indicator label (e.g., `🛠 dev`) when the running bundle is a dev build (build identity starts with `dev:`). It renders as an empty string when the running bundle is the published npm package, so the placeholder is safe to leave in the default format string for all users.
+
+**Configuration** — `statusline.devIndicator`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | boolean | `true` | Whether to show the indicator |
+| `label` | string | `'🛠 dev'` | The text to display |
+
+The indicator is populated by reading the build identity at CLI startup via `computeBuildIdentity()`. If `enabled` is false the placeholder always renders as an empty string regardless of build type.
+
+### 6.3 Log Metrics Indicator
 
 The `{logs}` placeholder displays warning and error counts from Sidekick's structured logging system. Counts are aggregated from three sources:
 
@@ -197,7 +210,7 @@ The `{logs}` placeholder displays warning and error counts from Sidekick's struc
 
 **Hookable Logger**: Both CLI and Daemon use `createHookableLogger()` from `@sidekick/core` to intercept warn/error/fatal log calls and increment counters. See `docs/.archive/STATUS_LOGS.md` for the original implementation design.
 
-### 6.3 Summary Selection
+### 6.4 Summary Selection
 
 The statusline displays different content based on session state. Per `docs/design/flow.md`, there are three distinct states:
 
@@ -213,13 +226,13 @@ The statusline displays different content based on session state. Per `docs/desi
 2.  If `snarky-message.txt` exists → Append snarky message content.
 3.  Else if `latest_intent` exists in `session-summary.json` → Append `latest_intent`.
 
-### 6.4 Git Integration
+### 6.5 Git Integration
 
 - Run `git branch --show-current` with a **10ms timeout**.
 - If it times out or fails (not a git repo), return empty string.
 - This prevents the statusline from hanging the shell in slow/networked filesystems.
 
-### 6.5 Context Bar Calculation
+### 6.6 Context Bar Calculation
 
 The statusline displays context utilization as a visual bar (e.g., `[████████░░]`). To accurately represent available capacity, it accounts for Claude Code's context window overhead.
 

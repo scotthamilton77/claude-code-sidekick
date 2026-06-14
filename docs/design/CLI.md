@@ -187,6 +187,31 @@ The CLI determines the project root from the `--project-dir` parameter, which is
 
 **Note**: Claude Code handles hook deduplication via the `$CLAUDE_PROJECT_DIR` environment variable, so Sidekick does not need to implement dual-install detection.
 
+## 6.1 Setup Subcommands
+
+### `setup --write-status`
+
+Detects current configuration state (API keys, statusline) and writes the user and project `setup-status.json` files without mutating any configuration. No plugin install, no statusline change, no gitignore, no alias.
+
+Use this to repair a missing or stale status file after `dev-mode enable`, or to initialize the user status file without running the full setup wizard:
+
+    pnpm sidekick setup --write-status
+
+The command preserves any pre-existing `devMode` flag in the project status file.
+
+## 6.2 Doctor Subcommands
+
+### `doctor --only=build-identity`
+
+Checks whether the running build is a dev build or published bundle, whether dev-mode hooks are registered, and whether the project `devMode` flag is consistent. Reports one of three verdicts:
+
+- `✓ dev-mode active & consistent` — dev hooks registered and devMode flag is true
+- `⚠ dev hooks installed but devMode flag is off` — dev hooks registered but flag is false (use `--fix` to repair)
+- `✓ published install` — no dev hooks registered
+
+    pnpm sidekick doctor --only=build-identity
+    pnpm sidekick doctor --only=build-identity --fix   # re-asserts the devMode flag when off
+
 ## 7. Daemon Lifecycle Management
 
 Daemon process should self-terminate after a configurable idle timeout (default: 5 minutes). Configure via `daemon.idleTimeoutMs` in config; set to `0` to disable.
