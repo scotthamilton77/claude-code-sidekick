@@ -71,6 +71,7 @@ import {
   VERSION,
   diffConfigs,
   resolveTranscriptPath,
+  getCavemanConfigDefault,
   getPersonaInjectionEnabled,
   shouldRunStartupCleanup,
 } from './daemon-helpers.js'
@@ -506,6 +507,8 @@ export class Daemon {
       // Detect persona injection config change before reassigning configService
       const oldInjection = getPersonaInjectionEnabled(this.configService)
       const newInjection = getPersonaInjectionEnabled(newConfigService)
+      const oldCavemanDefault = getCavemanConfigDefault(this.configService)
+      const newCavemanDefault = getCavemanConfigDefault(newConfigService)
 
       // Update stored config service
       this.configService = newConfigService
@@ -521,6 +524,18 @@ export class Daemon {
         this.logger.info('Persona injection config changed, restaging reminders', {
           oldValue: oldInjection,
           newValue: newInjection,
+          activeSessions: activeSessionIds.length,
+        })
+        void restagePersonaRemindersForActiveSessions(this.getContextForTask.bind(this), activeSessionIds, this.logger)
+      }
+
+      // Restage persona reminders when the persistent caveman default changes so
+      // the new directive (or its absence) is injected on the next prompt.
+      if (oldCavemanDefault !== newCavemanDefault) {
+        const activeSessionIds = this.logMetrics.getActiveSessionIds()
+        this.logger.info('[caveman] Caveman config default changed, restaging reminders', {
+          oldValue: oldCavemanDefault,
+          newValue: newCavemanDefault,
           activeSessions: activeSessionIds.length,
         })
         void restagePersonaRemindersForActiveSessions(this.getContextForTask.bind(this), activeSessionIds, this.logger)

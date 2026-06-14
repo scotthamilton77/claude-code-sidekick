@@ -83,3 +83,9 @@ export function getPersonaInjectionEnabled(config: ConfigService): boolean {
   type PersonaSettings = { personas?: { injectPersonaIntoClaude?: boolean } }
   return config.getFeature<PersonaSettings>('session-summary').settings?.personas?.injectPersonaIntoClaude ?? true
 }
+
+/** Read persistent caveman mode default from config (undefined if unset). */
+export function getCavemanConfigDefault(config: ConfigService): string | undefined {
+  type CavemanSettings = { personas?: { cavemanMode?: string } }
+  return config.getFeature<CavemanSettings>('session-summary').settings?.personas?.cavemanMode
+}
