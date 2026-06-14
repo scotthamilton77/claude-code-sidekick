@@ -108,7 +108,7 @@ export async function checkDevModeConflict(
       stderrWarned = true
       process.stderr.write(
         `[sidekick] dev-mode hooks installed but ${reason}; published bundle is deferring. ` +
-          `Run 'pnpm sidekick doctor --only=build-identity' to inspect.\n`
+          `Run 'sidekick doctor --only=build-identity' to inspect.\n`
       )
     }
     return 'bail'
