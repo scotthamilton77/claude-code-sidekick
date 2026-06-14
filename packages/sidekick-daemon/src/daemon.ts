@@ -61,6 +61,7 @@ import { homedir } from 'os'
 import path from 'path'
 import { ConfigChangeEvent, ConfigWatcher } from './config-watcher.js'
 import { PersonaChangeEvent, SessionPersonaWatcher } from './session-persona-watcher.js'
+import { CavemanChangeEvent, SessionCavemanWatcher } from './session-caveman-watcher.js'
 import { ContextMetricsService, createContextMetricsService } from './context-metrics/index.js'
 import { registerStandardTaskHandlers } from './task-handlers.js'
 import { TaskRegistry } from './task-registry.js'
@@ -70,6 +71,7 @@ import {
   VERSION,
   diffConfigs,
   resolveTranscriptPath,
+  getCavemanConfigDefault,
   getPersonaInjectionEnabled,
   shouldRunStartupCleanup,
 } from './daemon-helpers.js'
@@ -103,6 +105,7 @@ export class Daemon {
   private ipcServer: IpcServer
   private configWatcher: ConfigWatcher
   private personaWatcher: SessionPersonaWatcher
+  private cavemanWatcher: SessionCavemanWatcher
   private handlerRegistry: HandlerRegistry
   private serviceFactory: ServiceFactory
   private assetResolver: AssetResolver
@@ -253,6 +256,13 @@ export class Daemon {
       this.handlePersonaChange.bind(this)
     )
 
+    // Watch for caveman-mode.json changes (CLI writes directly, bypassing daemon cache)
+    this.cavemanWatcher = new SessionCavemanWatcher(
+      { sidekickDir: this.stateService.rootDir() },
+      this.logger,
+      this.handleCavemanChange.bind(this)
+    )
+
     // Initialize Handler Registry
     this.handlerRegistry = new HandlerRegistryImpl({
       logger: this.logger,
@@ -369,6 +379,7 @@ export class Daemon {
 
       // 8b. Start persona watcher for CLI-written persona changes
       this.personaWatcher.start()
+      this.cavemanWatcher.start()
 
       // Enqueue a startup cleanup unless one ran within the interval
       const cleanupCfg = this.configService.core.daemon.cleanup
@@ -416,8 +427,9 @@ export class Daemon {
     // Stop config watcher
     this.configWatcher.stop()
 
-    // Stop persona watcher
+    // Stop persona and caveman watchers
     this.personaWatcher.stop()
+    this.cavemanWatcher.stop()
 
     try {
       await this.llmManager.shutdownAll()
@@ -495,6 +507,8 @@ export class Daemon {
       // Detect persona injection config change before reassigning configService
       const oldInjection = getPersonaInjectionEnabled(this.configService)
       const newInjection = getPersonaInjectionEnabled(newConfigService)
+      const oldCavemanDefault = getCavemanConfigDefault(this.configService)
+      const newCavemanDefault = getCavemanConfigDefault(newConfigService)
 
       // Update stored config service
       this.configService = newConfigService
@@ -510,6 +524,18 @@ export class Daemon {
         this.logger.info('Persona injection config changed, restaging reminders', {
           oldValue: oldInjection,
           newValue: newInjection,
+          activeSessions: activeSessionIds.length,
+        })
+        void restagePersonaRemindersForActiveSessions(this.getContextForTask.bind(this), activeSessionIds, this.logger)
+      }
+
+      // Restage persona reminders when the persistent caveman default changes so
+      // the new directive (or its absence) is injected on the next prompt.
+      if (oldCavemanDefault !== newCavemanDefault) {
+        const activeSessionIds = this.logMetrics.getActiveSessionIds()
+        this.logger.info('[caveman] Caveman config default changed, restaging reminders', {
+          oldValue: oldCavemanDefault,
+          newValue: newCavemanDefault,
           activeSessions: activeSessionIds.length,
         })
         void restagePersonaRemindersForActiveSessions(this.getContextForTask.bind(this), activeSessionIds, this.logger)
@@ -555,6 +581,39 @@ export class Daemon {
 
     // Fire-and-forget regeneration (don't block the watcher callback)
     void this.regenerateMessagesForSession(event.sessionId)
+  }
+
+  /**
+   * Handle caveman-mode.json file changes written directly by the CLI.
+   *
+   * Invalidates the daemon's cached state so the prose detector and staging
+   * code read the fresh value from disk, then re-stages persona reminders so
+   * the caveman directive takes effect on the next prompt.
+   */
+  private handleCavemanChange(event: CavemanChangeEvent): void {
+    this.logger.info('[caveman] CavemanWatcher: file change received by daemon handler', {
+      sessionId: event.sessionId,
+      eventType: event.eventType,
+    })
+
+    // Invalidate cached caveman state so subsequent reads go to disk
+    const cavemanPath = this.stateService.sessionStatePath(event.sessionId, 'caveman-mode.json')
+    this.stateService.invalidateCache(cavemanPath)
+
+    // Re-stage persona reminders so the caveman directive is injected next turn
+    void this.stageCavemanRemindersOnChange(event.sessionId)
+  }
+
+  private async stageCavemanRemindersOnChange(sessionId: string): Promise<void> {
+    try {
+      const ctx = await this.getContextForTask(sessionId)
+      await stagePersonaRemindersForSession(ctx, sessionId)
+    } catch (err) {
+      this.logger.error('[caveman] Failed to stage reminders after caveman change', {
+        sessionId,
+        error: toErrorMessage(err),
+      })
+    }
   }
 
   /**

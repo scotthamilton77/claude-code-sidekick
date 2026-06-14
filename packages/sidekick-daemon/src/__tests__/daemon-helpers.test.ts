@@ -13,6 +13,7 @@ import {
   diffConfigs,
   resolveTranscriptPath,
   getPersonaInjectionEnabled,
+  getCavemanConfigDefault,
 } from '../daemon-helpers.js'
 import type { SidekickConfig, ConfigService, Logger } from '@sidekick/core'
 
@@ -145,5 +146,28 @@ describe('getPersonaInjectionEnabled', () => {
 
   it('should default to true when config is missing', () => {
     expect(getPersonaInjectionEnabled(makeConfig())).toBe(true)
+  })
+})
+
+// ── getCavemanConfigDefault ──────────────────────────────────────────────────
+
+describe('getCavemanConfigDefault', () => {
+  function makeConfig(level?: string): ConfigService {
+    return {
+      getFeature: () => ({
+        enabled: true,
+        settings: level !== undefined ? { personas: { cavemanMode: level } } : {},
+      }),
+    } as unknown as ConfigService
+  }
+
+  it('returns the configured caveman level', () => {
+    expect(getCavemanConfigDefault(makeConfig('ultra'))).toBe('ultra')
+    expect(getCavemanConfigDefault(makeConfig('lite'))).toBe('lite')
+    expect(getCavemanConfigDefault(makeConfig('off'))).toBe('off')
+  })
+
+  it('returns undefined when cavemanMode is not set', () => {
+    expect(getCavemanConfigDefault(makeConfig())).toBeUndefined()
   })
 })

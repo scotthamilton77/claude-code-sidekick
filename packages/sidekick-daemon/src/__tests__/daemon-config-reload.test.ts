@@ -20,6 +20,14 @@ import os from 'node:os'
 import type { ConfigService, LogManager } from '@sidekick/core'
 import type { ConfigChangeEvent } from '../config-watcher.js'
 
+vi.mock('@sidekick/feature-reminders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@sidekick/feature-reminders')>()
+  return {
+    ...actual,
+    restagePersonaRemindersForActiveSessions: vi.fn().mockResolvedValue(undefined),
+  }
+})
+
 let tmpDir: string
 
 describe('Daemon config reload', () => {
@@ -114,6 +122,43 @@ describe('Daemon config reload', () => {
     expect(() => {
       sup.handleConfigChange(makeConfigChangeEvent('core.yaml', tmpDir))
     }).not.toThrow()
+  })
+
+  it('cavemanMode config change triggers restage for active sessions', async () => {
+    const { restagePersonaRemindersForActiveSessions } = await import('@sidekick/feature-reminders')
+    const restage = vi.mocked(restagePersonaRemindersForActiveSessions)
+    restage.mockClear()
+
+    const { sup } = await createTestDaemon(tmpDir)
+
+    // Write features.yaml with cavemanMode set — must include `settings:` level
+    await fs.writeFile(
+      join(tmpDir, '.sidekick', 'features.local.yaml'),
+      'session-summary:\n  settings:\n    personas:\n      cavemanMode: ultra\n'
+    )
+
+    sup.handleConfigChange(makeConfigChangeEvent('features.local.yaml', tmpDir))
+
+    // Allow fire-and-forget promise to settle
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(restage).toHaveBeenCalled()
+  })
+
+  it('cavemanMode unchanged config does not trigger restage', async () => {
+    const { restagePersonaRemindersForActiveSessions } = await import('@sidekick/feature-reminders')
+    const restage = vi.mocked(restagePersonaRemindersForActiveSessions)
+    restage.mockClear()
+
+    const { sup } = await createTestDaemon(tmpDir)
+
+    // Same config twice — second reload has no cavemanMode change
+    await fs.writeFile(join(tmpDir, '.sidekick', 'core.yaml'), 'logging:\n  level: info\n')
+    sup.handleConfigChange(makeConfigChangeEvent('core.yaml', tmpDir))
+
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(restage).not.toHaveBeenCalled()
   })
 
   it('multiple config changes in sequence apply the last config', async () => {
