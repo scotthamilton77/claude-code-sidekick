@@ -79,14 +79,14 @@ describe('checkDevModeConflict — stderr debounce', () => {
     freshCheck = m.checkDevModeConflict
   })
 
-  const debouceTmpDirs: string[] = []
+  const debounceTmpDirs: string[] = []
   afterEach(async () => {
     delete process.env.SIDEKICK_FORCE_PUBLISHED
-    await Promise.all(debouceTmpDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })))
+    await Promise.all(debounceTmpDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })))
   })
   async function tmp2(): Promise<string> {
     const d = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-guard-db-'))
-    debouceTmpDirs.push(d)
+    debounceTmpDirs.push(d)
     return d
   }
 
