@@ -739,7 +739,6 @@ export class StatuslineService {
     const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
     const personaName = decoratePersonaName(baseName, cavemanLevel)
 
-    // Compute dev-mode indicator label
     const buildId = computeBuildIdentity()
     const devMode = this.config.devIndicator.enabled && buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
 

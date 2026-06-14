@@ -279,7 +279,7 @@ export async function runDoctorCheck(
   const isDevBuild = identity.startsWith('dev:')
   const devHooksRegistered = await detectDevModeFromSettings(projectDir, homeDir)
   const projectStatusForBi = await io.getProjectStatus()
-  const devModeFlag = (projectStatusForBi as { devMode?: boolean } | null)?.devMode ?? false
+  const devModeFlag = projectStatusForBi?.devMode ?? false
   const biVerdict: DoctorBuildIdentityResult['verdict'] = !devHooksRegistered
     ? 'published'
     : devModeFlag

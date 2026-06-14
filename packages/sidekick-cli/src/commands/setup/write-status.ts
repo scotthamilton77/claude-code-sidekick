@@ -1,15 +1,4 @@
 // packages/sidekick-cli/src/commands/setup/write-status.ts
-/**
- * setup --write-status: detect-only path that writes both status files.
- *
- * Detects current configuration state and writes:
- *   - ~/.sidekick/user-setup-status.json
- *   - ~/.sidekick/projects/<encoded-id>/setup-status.json
- *
- * Does NOT mutate any config (no plugin install, no statusline change,
- * no gitignore, no alias). Preserves fields owned by other subsystems
- * (notably the devMode flag set by `dev-mode enable/disable`).
- */
 import os from 'node:os'
 import type { Logger } from '@sidekick/types'
 import type { UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
@@ -38,8 +27,10 @@ export async function runWriteStatus(
   ])
 
   // Read existing status to preserve managed fields
-  const existingUser = await setupService.getUserStatus()
-  const existingProject = await setupService.getProjectStatus()
+  const [existingUser, existingProject] = await Promise.all([
+    setupService.getUserStatus(),
+    setupService.getProjectStatus(),
+  ])
   const now = new Date().toISOString()
 
   const userStatus: UserSetupStatus = {
