@@ -39,6 +39,7 @@ const {
   mockInstallAlias,
   mockIsAliasInRcFile,
   mockConfigureStatusline,
+  mockSetDevMode,
 } = vi.hoisted(() => ({
   mockRunDoctorCheck: vi.fn(),
   mockDetectPluginInstallation: vi.fn(),
@@ -58,6 +59,7 @@ const {
   mockInstallAlias: vi.fn(),
   mockIsAliasInRcFile: vi.fn(),
   mockConfigureStatusline: vi.fn(),
+  mockSetDevMode: vi.fn(),
 }))
 
 // ============================================================================
@@ -75,6 +77,7 @@ vi.mock('@sidekick/core', async (importOriginal) => {
       writeUserStatus: mockWriteUserStatus,
       writeProjectStatus: mockWriteProjectStatus,
       getProjectStatus: mockGetProjectStatus,
+      setDevMode: mockSetDevMode,
     }
   })
   // Preserve static methods used by doctor.ts (runDoctorFixes creates a UserSetupStatus)
@@ -140,6 +143,13 @@ function healthyDoctorResult() {
       },
     },
     statusline: { actual: 'user' },
+    buildIdentity: {
+      identity: '1.2.3',
+      isDevBuild: false,
+      devHooksRegistered: false,
+      devModeFlag: false,
+      verdict: 'published' as const,
+    },
   }
 }
 
@@ -158,6 +168,13 @@ function unhealthyDoctorResult() {
       },
     },
     statusline: { actual: 'none' },
+    buildIdentity: {
+      identity: '1.2.3',
+      isDevBuild: false,
+      devHooksRegistered: false,
+      devModeFlag: false,
+      verdict: 'published' as const,
+    },
   }
 }
 
@@ -192,6 +209,7 @@ describe('runDoctor', () => {
     mockInstallAlias.mockClear()
     mockIsAliasInRcFile.mockClear()
     mockConfigureStatusline.mockClear()
+    mockSetDevMode.mockClear()
 
     // Default healthy state
     mockRunDoctorCheck.mockResolvedValue(healthyDoctorResult())
@@ -202,6 +220,7 @@ describe('runDoctor', () => {
     mockGetUserStatus.mockResolvedValue(null)
     mockDetectShell.mockReturnValue({ name: 'zsh', rcFile: '.zshrc' })
     mockIsAliasInRcFile.mockReturnValue(true)
+    mockSetDevMode.mockResolvedValue(undefined)
   })
 
   // --------------------------------------------------------------------------
@@ -338,6 +357,99 @@ describe('runDoctor', () => {
     const { stdout, getOutput } = createStdout()
     await runDoctor(projectDir, logger, stdout, { homeDir })
     expect(getOutput()).toContain('unsupported shell')
+  })
+
+  // --------------------------------------------------------------------------
+  // Build identity check
+  // --------------------------------------------------------------------------
+
+  describe('build-identity check', () => {
+    it('renders build-identity verdict line with --only=build-identity (published)', async () => {
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: '1.2.3',
+          isDevBuild: false,
+          devHooksRegistered: false,
+          devModeFlag: false,
+          verdict: 'published' as const,
+        },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'build-identity' })
+      const output = getOutput()
+      expect(output).toMatch(/Build identity/i)
+      expect(output).toContain('published install')
+    })
+
+    it('renders dev-consistent verdict when dev hooks and devMode flag are both on', async () => {
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: 'dev:abc123',
+          isDevBuild: true,
+          devHooksRegistered: true,
+          devModeFlag: true,
+          verdict: 'dev-consistent' as const,
+        },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'build-identity' })
+      const output = getOutput()
+      expect(output).toMatch(/Build identity/i)
+      expect(output).toContain('dev-mode active & consistent')
+    })
+
+    it('renders dev-flag-off verdict when dev hooks installed but devMode flag is off', async () => {
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: 'dev:abc123',
+          isDevBuild: true,
+          devHooksRegistered: true,
+          devModeFlag: false,
+          verdict: 'dev-flag-off' as const,
+        },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'build-identity' })
+      const output = getOutput()
+      expect(output).toMatch(/Build identity/i)
+      expect(output).toContain('dev hooks installed but devMode flag is off')
+    })
+
+    it('re-asserts devMode flag via --fix --only=build-identity when verdict is dev-flag-off', async () => {
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: 'dev:abc123',
+          isDevBuild: true,
+          devHooksRegistered: true,
+          devModeFlag: false,
+          verdict: 'dev-flag-off' as const,
+        },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, {
+        homeDir,
+        only: 'build-identity',
+        fix: true,
+      })
+      const output = getOutput()
+      expect(mockSetDevMode).toHaveBeenCalledWith(true)
+      expect(output).toContain('devMode flag re-asserted')
+    })
+
+    it('does not call setDevMode when verdict is not dev-flag-off', async () => {
+      // Default healthyDoctorResult has verdict 'published'
+      const { stdout } = createStdout()
+      await runDoctor(projectDir, logger, stdout, {
+        homeDir,
+        only: 'build-identity',
+        fix: true,
+      })
+      expect(mockSetDevMode).not.toHaveBeenCalled()
+    })
   })
 
   // --------------------------------------------------------------------------

@@ -142,6 +142,13 @@ function healthyDoctorResult() {
       },
     },
     statusline: { actual: 'user' },
+    buildIdentity: {
+      identity: '1.2.3',
+      isDevBuild: false,
+      devHooksRegistered: false,
+      devModeFlag: false,
+      verdict: 'published' as const,
+    },
   }
 }
 

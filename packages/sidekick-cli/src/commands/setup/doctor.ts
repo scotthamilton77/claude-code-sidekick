@@ -58,6 +58,7 @@ const DOCTOR_CHECK_NAMES = [
   'shell-alias',
   'llm-config',
   'legacy-state',
+  'build-identity',
 ] as const
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 
@@ -356,6 +357,15 @@ async function runDoctorFixes(
     }
   }
 
+  // Fix: Build identity — re-assert devMode flag when dev hooks installed but flag is off
+  if (shouldFix('build-identity') && doctorResult?.buildIdentity.verdict === 'dev-flag-off') {
+    stdout.write('Fixing: Build identity (re-asserting devMode flag)\n')
+    const setupService = new SetupStatusService(projectDir, { homeDir, logger })
+    await setupService.setDevMode(true)
+    stdout.write('  ✓ devMode flag re-asserted to true\n')
+    fixedCount++
+  }
+
   // Unfixable items (only tracked in full mode)
   if (isFullMode && doctorResult) {
     const openRouterHealth = doctorResult.apiKeys.OPENROUTER_API_KEY.actual
@@ -422,9 +432,9 @@ export async function runDoctor(
 
   const promises: Promise<unknown>[] = []
 
-  // api-keys and statusline share runDoctorCheck(); run it if either is requested
+  // api-keys, statusline, and build-identity share runDoctorCheck(); run it if any is requested
   let doctorResult: DoctorCheckResultType | null = null
-  if (shouldRun('api-keys') || shouldRun('statusline')) {
+  if (shouldRun('api-keys') || shouldRun('statusline') || shouldRun('build-identity')) {
     promises.push(
       setupService.runDoctorCheck().then((result) => {
         doctorResult = result
@@ -452,6 +462,17 @@ export async function runDoctor(
         if (shouldRun('statusline')) {
           const statuslineIcon = result.statusline.actual !== 'none' ? '✓' : '⚠'
           stdout.write(`${statuslineIcon} Statusline: ${result.statusline.actual}\n`)
+        }
+        if (shouldRun('build-identity')) {
+          const bi = result.buildIdentity
+          const biIcon = bi.verdict === 'dev-flag-off' ? '⚠' : '✓'
+          const biDetail =
+            bi.verdict === 'dev-consistent'
+              ? 'dev-mode active & consistent'
+              : bi.verdict === 'dev-flag-off'
+                ? 'dev hooks installed but devMode flag is off'
+                : 'published install'
+          stdout.write(`${biIcon} Build identity: ${bi.identity} — ${biDetail}\n`)
         }
         if (!result.userSetupExists) {
           const setupIcon = '⚠'
