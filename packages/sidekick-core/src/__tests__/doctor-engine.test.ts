@@ -527,6 +527,21 @@ describe('runDoctorCheck — build-identity', () => {
     expect(result.buildIdentity.verdict).toBe('dev-flag-off')
   })
 
+  it('verdict "dev-consistent" requires dev hooks, devMode flag, and a dev build', async () => {
+    const pd = await tmp()
+    const hd = await tmp()
+    await withDevHooks(pd)
+    // In the vitest environment computeBuildIdentity() returns a 'dev:...' identity,
+    // so isDevBuild is true here — all three conditions are satisfied.
+    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: true } as unknown as BiProjectStatus), {
+      skipValidation: true,
+    })
+    expect(result.buildIdentity.devHooksRegistered).toBe(true)
+    expect(result.buildIdentity.devModeFlag).toBe(true)
+    expect(result.buildIdentity.isDevBuild).toBe(true)
+    expect(result.buildIdentity.verdict).toBe('dev-consistent')
+  })
+
   it('verdict "published" when no dev hooks present', async () => {
     const pd = await tmp()
     const hd = await tmp()

@@ -282,7 +282,7 @@ export async function runDoctorCheck(
   const devModeFlag = projectStatusForBi?.devMode ?? false
   const biVerdict: DoctorBuildIdentityResult['verdict'] = !devHooksRegistered
     ? 'published'
-    : devModeFlag
+    : devModeFlag && isDevBuild
       ? 'dev-consistent'
       : 'dev-flag-off'
   const buildIdentity: DoctorBuildIdentityResult = {
