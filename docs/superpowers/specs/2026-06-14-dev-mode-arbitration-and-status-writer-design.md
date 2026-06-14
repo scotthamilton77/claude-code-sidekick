@@ -58,13 +58,16 @@ config.
   `devMode === true` *and* dev-mode markers are present, bail (defer to the dev
   hook) instead of proceeding. This eliminates the silent-wrong-output class:
   inside a dev-mode project the published bundle never runs.
-- **Marker = dev hooks in `.claude/settings.local.json`**, detected by the existing
-  `isDevModeEnabled()` / `isDevHookCommand()` (`dev-mode.ts:226-234`), not the
-  `devMode` flag and not a new marker file. That file is exactly what makes the dev
-  hook fire, so "markers present" is true precisely when a dev hook is also handling
-  the event. Self-consistent and immune to the stale/missing-flag fragility that
-  caused the bug. Missing/unreadable settings file → no markers → proceed (correct:
-  a genuine published-only install).
+- **Marker = dev hooks in the Claude settings files**, detected by core's existing
+  `detectDevModeFromSettings()` (`plugin-detector.ts:262`, exported for reuse), not
+  the `devMode` flag and not a new marker file. It checks both
+  `~/.claude/settings.json` and `<project>/.claude/settings.local.json` for
+  `dev-sidekick` hook commands — exactly what makes the dev hook fire, so "markers
+  present" is true precisely when a dev hook is also handling the event.
+  Self-consistent and immune to the stale/missing-flag fragility that caused the
+  bug. Missing/unreadable settings files → no markers → proceed (correct: a genuine
+  published-only install). Core is the shared home so both the guard (CLI) and the
+  doctor check (C2, core) reuse one detector — no duplication.
 - **Escape hatch: `SIDEKICK_FORCE_PUBLISHED=1`** forces `'proceed'` even with dev
   markers, for intentionally exercising the published bundle inside a dev-mode
   project.
@@ -97,11 +100,12 @@ read devMode flag
      no markers                  → 'proceed'       (genuine published-only install)
 ```
 
-**Marker detection** is extracted from `dev-mode.ts` into a shared CLI util (e.g.
-`packages/sidekick-cli/src/utils/dev-mode-detection.ts`) exporting `isDevModeEnabled` /
-`isDevHookCommand`; the guard reads `.claude/settings.local.json` under `projectRoot`
-and runs the check. `dev-mode.ts` imports from the new module (no behavior change
-there). Read is resilient: missing/unreadable/parse-error → treat as no markers.
+**Marker detection** reuses core's `detectDevModeFromSettings(projectRoot, homeDir)`
+(`plugin-detector.ts:262`), exported from `@sidekick/core`. It reads both Claude
+settings files and returns true when any `dev-sidekick` hook command is present.
+Read is resilient: missing/unreadable/parse-error → treat as no markers. The
+pre-existing in-memory `isDevModeEnabled()` in `dev-mode.ts` is left untouched
+(separate concern operating on an already-parsed settings object).
 
 **Cost:** the settings read happens only in the anomaly window — once the dev hook
 auto-corrects `devMode = true`, the healthy `devMode === true` branch returns before
