@@ -62,7 +62,11 @@ describe('runWriteStatus', () => {
       preferences: { autoConfigureProjects: false, defaultStatuslineScope: 'user', defaultApiKeyScope: 'user' },
       statusline: 'none',
       apiKeys: {
-        OPENROUTER_API_KEY: { used: null, status: 'not-required', scopes: { user: 'not-required', env: 'not-required' } },
+        OPENROUTER_API_KEY: {
+          used: null,
+          status: 'not-required',
+          scopes: { user: 'not-required', env: 'not-required' },
+        },
         OPENAI_API_KEY: { used: null, status: 'not-required', scopes: { user: 'not-required', env: 'not-required' } },
       },
       pluginDetected: true,
@@ -73,8 +77,16 @@ describe('runWriteStatus', () => {
       autoConfigured: true,
       statusline: 'none',
       apiKeys: {
-        OPENROUTER_API_KEY: { used: null, status: 'not-required', scopes: { project: 'not-required', user: 'not-required', env: 'not-required' } },
-        OPENAI_API_KEY: { used: null, status: 'not-required', scopes: { project: 'not-required', user: 'not-required', env: 'not-required' } },
+        OPENROUTER_API_KEY: {
+          used: null,
+          status: 'not-required',
+          scopes: { project: 'not-required', user: 'not-required', env: 'not-required' },
+        },
+        OPENAI_API_KEY: {
+          used: null,
+          status: 'not-required',
+          scopes: { project: 'not-required', user: 'not-required', env: 'not-required' },
+        },
       },
       gitignore: 'installed',
       pluginDetected: true,

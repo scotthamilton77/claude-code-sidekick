@@ -101,10 +101,9 @@ export async function checkDevModeConflict(
   const markersPresent = await detectDevModeFromSettings(projectRoot, home ?? os.homedir()).catch(() => false)
   if (markersPresent) {
     const reason = flagReadable ? 'devMode flag is off' : 'devMode flag is unreadable'
-    logger.warn(
-      `Dev-mode hooks installed but ${reason}; ${callerLabel} deferring to dev-mode (fail-closed)`,
-      { caller: callerLabel }
-    )
+    logger.warn(`Dev-mode hooks installed but ${reason}; ${callerLabel} deferring to dev-mode (fail-closed)`, {
+      caller: callerLabel,
+    })
     if (!stderrWarned) {
       stderrWarned = true
       process.stderr.write(

@@ -51,7 +51,8 @@ Options:
   --check                       Check configuration status (alias: sidekick doctor)
   --fix                         Auto-fix detected issues (use with --check or doctor)
   --only=<checks>               Run only specific doctor checks (comma-separated)
-                                Valid checks: api-keys, statusline, gitignore, plugin, liveness, zombies, auto-config, shell-alias
+                                Valid checks: api-keys, statusline, gitignore, plugin, liveness, zombies,
+                                             auto-config, shell-alias, build-identity, llm-config, legacy-state
   --force                       Apply all defaults non-interactively
   --help                        Show this help message
 
@@ -70,6 +71,7 @@ Scripting Flags (for non-interactive/partial setup):
   --user-profile-name=<name>    Set user profile name (creates ~/.sidekick/user.yaml)
   --user-profile-role=<role>    Set user profile role (e.g., "Software Architect")
   --user-profile-interests=<i>  Set user interests (comma-separated)
+  --write-status                Detect current state and write status files only (no config changes)
 
 Examples:
   sidekick setup                              Interactive wizard

@@ -431,7 +431,13 @@ describe('detectDevModeFromSettings (exported)', () => {
     await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
     await fs.writeFile(
       path.join(projectDir, '.claude', 'settings.local.json'),
-      JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick/session-start' }] }] } })
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            { hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick/session-start' }] },
+          ],
+        },
+      })
     )
     expect(await detectDevModeFromSettings(projectDir, homeDir)).toBe(true)
   })

@@ -484,14 +484,14 @@ import type { ProjectSetupStatus as BiProjectStatus } from '@sidekick/types'
 
 function fakeIO(project: BiProjectStatus | null = null): StatusFileIO {
   return {
-    getUserStatus: async () => null,
-    getProjectStatus: async () => project,
-    writeUserStatus: async () => {},
-    writeProjectStatus: async () => {},
-    updateUserStatus: async () => {},
-    updateProjectStatus: async () => {},
-    getEffectiveApiKeyHealth: async () => 'missing',
-    getStatuslineStatus: async () => 'none',
+    getUserStatus: () => Promise.resolve(null),
+    getProjectStatus: () => Promise.resolve(project),
+    writeUserStatus: () => Promise.resolve(),
+    writeProjectStatus: () => Promise.resolve(),
+    updateUserStatus: () => Promise.resolve(),
+    updateProjectStatus: () => Promise.resolve(),
+    getEffectiveApiKeyHealth: () => Promise.resolve('missing' as const),
+    getStatuslineStatus: () => Promise.resolve('none' as const),
   }
 }
 

@@ -74,8 +74,6 @@ export async function runWriteStatus(
   }
   await setupService.writeProjectStatus(projectStatus)
 
-  stdout.write(
-    `Wrote user + project setup-status.json (no config changed). statusline=${statusline}\n`
-  )
+  stdout.write(`Wrote user + project setup-status.json (no config changed). statusline=${statusline}\n`)
   return { exitCode: 0 }
 }

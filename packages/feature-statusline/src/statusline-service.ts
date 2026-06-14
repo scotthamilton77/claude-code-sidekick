@@ -741,8 +741,7 @@ export class StatuslineService {
 
     // Compute dev-mode indicator label
     const buildId = computeBuildIdentity()
-    const devMode =
-      this.config.devIndicator.enabled && buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
+    const devMode = this.config.devIndicator.enabled && buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
 
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree
