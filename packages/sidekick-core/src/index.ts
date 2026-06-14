@@ -176,6 +176,7 @@ export {
 export {
   spawnWithTimeout,
   detectActualStatusline,
+  detectDevModeFromSettings,
   detectPluginInstallation,
   detectPluginLiveness,
 } from './plugin-detector'
