@@ -473,3 +473,71 @@ describe('doctor-engine', () => {
     })
   })
 })
+
+// ---------------------------------------------------------------------------
+// Build-identity / dev-mode consistency tests
+// These use a lightweight in-memory IO stub (no file-backed SetupStatusService)
+// to keep them fast and isolated from the existing doctor-engine tests above.
+// ---------------------------------------------------------------------------
+
+import type { ProjectSetupStatus as BiProjectStatus } from '@sidekick/types'
+
+function fakeIO(project: BiProjectStatus | null = null): StatusFileIO {
+  return {
+    getUserStatus: async () => null,
+    getProjectStatus: async () => project,
+    writeUserStatus: async () => {},
+    writeProjectStatus: async () => {},
+    updateUserStatus: async () => {},
+    updateProjectStatus: async () => {},
+    getEffectiveApiKeyHealth: async () => 'missing',
+    getStatuslineStatus: async () => 'none',
+  }
+}
+
+describe('runDoctorCheck — build-identity', () => {
+  const tmpDirs: string[] = []
+  afterEach(async () => {
+    await Promise.all(tmpDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })))
+  })
+  async function tmp(): Promise<string> {
+    const d = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-doc-bi-'))
+    tmpDirs.push(d)
+    return d
+  }
+  async function withDevHooks(projectDir: string): Promise<void> {
+    await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
+    await fs.writeFile(
+      path.join(projectDir, '.claude', 'settings.local.json'),
+      JSON.stringify({
+        hooks: { Stop: [{ hooks: [{ type: 'command', command: 'scripts/dev-sidekick/stop' }] }] },
+      })
+    )
+  }
+
+  it('verdict "dev-flag-off" when dev hooks present but flag false', async () => {
+    const pd = await tmp()
+    const hd = await tmp()
+    await withDevHooks(pd)
+    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: false } as unknown as BiProjectStatus), {
+      skipValidation: true,
+    })
+    expect(result.buildIdentity.devHooksRegistered).toBe(true)
+    expect(result.buildIdentity.devModeFlag).toBe(false)
+    expect(result.buildIdentity.verdict).toBe('dev-flag-off')
+  })
+
+  it('verdict "published" when no dev hooks present', async () => {
+    const pd = await tmp()
+    const hd = await tmp()
+    const result = await runDoctorCheck(pd, hd, fakeIO(null), { skipValidation: true })
+    expect(result.buildIdentity.devHooksRegistered).toBe(false)
+    expect(result.buildIdentity.verdict).toBe('published')
+  })
+
+  it('reports the running build identity string', async () => {
+    const result = await runDoctorCheck(await tmp(), await tmp(), fakeIO(null), { skipValidation: true })
+    expect(typeof result.buildIdentity.identity).toBe('string')
+    expect(result.buildIdentity.identity.length).toBeGreaterThan(0)
+  })
+})
