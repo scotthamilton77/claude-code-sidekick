@@ -161,17 +161,17 @@ position is fixed (not configurable — YAGNI).
 
 ### (D) `setup --write-status`
 
-**File:** the setup scripted path (`packages/sidekick-cli/src/commands/setup/scripted.ts`),
+**File:** the write-status command (`packages/sidekick-cli/src/commands/setup/write-status.ts`),
 wired through the flag parser in `setup/index.ts`. Detect-only, no config mutation
 (no plugin install, no statusline config, no gitignore, no alias):
 
-1. Detect: `detectAllApiKeys()`, `detectActualStatusline()`, `detectPluginInstallation()`
-   (re-exported from `setup-status-service.ts`).
-2. Read existing project status; **preserve `devMode`** and any other fields not
-   derived from detection.
+1. Detect: `detectActualStatusline()` and `detectAllApiKeys()` (via
+   `SetupStatusService`).
+2. Read existing user + project status; **preserve `devMode`** and any other fields
+   not derived from detection.
 3. Build `UserSetupStatus` + `ProjectSetupStatus` from detected values and write both
    via `writeUserStatus()` / `writeProjectStatus()`.
-4. Exit. Honors `--json` for structured output of what was written.
+4. Exit, writing a one-line summary of what was written to stdout.
 
 Satisfies the original ask: writes `~/.sidekick/user-setup-status.json` and the
 project `setup-status.json` with correct detected values, without installing
@@ -207,7 +207,7 @@ Unit coverage (per `writing-unit-tests`; concrete cases drafted in the plan):
   empty; `enabled:false` → empty even on dev; custom label honored.
 - **(D) writer:** writes both files from detected state; preserves a pre-existing
   `devMode:true`; performs no config mutation (no calls to plugin/statusline/gitignore/
-  alias installers); `--json` shape.
+  alias installers).
 
 ## Out of scope / noted
 
