@@ -493,6 +493,39 @@ function fakeIO(project: ProjectSetupStatus | null = null): StatusFileIO {
   }
 }
 
+// Baseline-healthy IO stub: user setup exists, statusline configured, and the
+// API key cache reports 'not-required'. With these, overallHealth depends ONLY
+// on buildIdentity.verdict — so a 'dev-flag-off' verdict is the sole thing that
+// can flip overallHealth to 'unhealthy'. (getEffectiveApiKeyHealth feeds the
+// `cached` value; 'not-required' satisfies isApiKeyHealthy regardless of the
+// detected actual key state in the test environment.)
+function healthyFakeIO(project: ProjectSetupStatus | null = null): StatusFileIO {
+  const userStatus: UserSetupStatus = {
+    version: 1,
+    lastUpdatedAt: new Date().toISOString(),
+    preferences: {
+      autoConfigureProjects: false,
+      defaultStatuslineScope: 'user',
+      defaultApiKeyScope: 'user',
+    },
+    statusline: 'user',
+    apiKeys: {
+      OPENROUTER_API_KEY: 'not-required',
+      OPENAI_API_KEY: 'not-required',
+    },
+  }
+  return {
+    getUserStatus: () => Promise.resolve(userStatus),
+    getProjectStatus: () => Promise.resolve(project),
+    writeUserStatus: () => Promise.resolve(),
+    writeProjectStatus: () => Promise.resolve(),
+    updateUserStatus: () => Promise.resolve(),
+    updateProjectStatus: () => Promise.resolve(),
+    getEffectiveApiKeyHealth: () => Promise.resolve('not-required' as const),
+    getStatuslineStatus: () => Promise.resolve('user' as const),
+  }
+}
+
 describe('runDoctorCheck — build-identity', () => {
   const tmpDirs: string[] = []
   afterEach(async () => {
@@ -512,6 +545,22 @@ describe('runDoctorCheck — build-identity', () => {
       })
     )
   }
+  // Merge a sidekick statusLine command into the project's settings.local.json so
+  // detectActualStatusline() resolves to 'project' (not 'none'). isStatuslineHealthy
+  // is derived from real file detection, not the IO stub, so a baseline-healthy
+  // state requires writing a real statusline config. Preserves any existing keys
+  // (e.g. the dev hooks written by withDevHooks).
+  async function withStatusline(projectDir: string): Promise<void> {
+    const settingsPath = path.join(projectDir, '.claude', 'settings.local.json')
+    await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
+    let existing: Record<string, unknown> = {}
+    try {
+      existing = JSON.parse(await fs.readFile(settingsPath, 'utf-8')) as Record<string, unknown>
+    } catch {
+      // No existing settings file — start fresh.
+    }
+    await fs.writeFile(settingsPath, JSON.stringify({ ...existing, statusLine: { command: 'sidekick statusline' } }))
+  }
 
   it('verdict "dev-flag-off" when dev hooks present but flag false', async () => {
     const pd = await tmp()
@@ -525,15 +574,41 @@ describe('runDoctorCheck — build-identity', () => {
     expect(result.buildIdentity.verdict).toBe('dev-flag-off')
   })
 
-  it('reports overallHealth "unhealthy" when verdict is "dev-flag-off"', async () => {
+  it('flips overallHealth from healthy to "unhealthy" solely because verdict is "dev-flag-off"', async () => {
+    // Baseline-healthy IO: every non-buildIdentity health input is satisfied
+    // (user setup exists, statusline configured, API key not-required). Adding
+    // dev hooks with the devMode flag OFF yields a 'dev-flag-off' verdict, which
+    // must be the ONLY reason overallHealth becomes 'unhealthy'.
     const pd = await tmp()
     const hd = await tmp()
     await withDevHooks(pd)
-    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: false } as unknown as ProjectSetupStatus), {
+    await withStatusline(pd)
+    const result = await runDoctorCheck(pd, hd, healthyFakeIO({ devMode: false } as unknown as ProjectSetupStatus), {
       skipValidation: true,
     })
+    // Confirm the baseline is genuinely healthy aside from the verdict gate.
+    expect(result.userSetupExists).toBe(true)
+    expect(result.statusline.actual).not.toBe('none')
+    expect(result.apiKeys.OPENROUTER_API_KEY.cached).toBe('not-required')
+    // The verdict gate is the deciding factor.
     expect(result.buildIdentity.verdict).toBe('dev-flag-off')
     expect(result.overallHealth).toBe('unhealthy')
+  })
+
+  it('keeps overallHealth "healthy" when baseline is healthy and verdict is "dev-consistent"', async () => {
+    // Same baseline-healthy IO, but devMode flag ON + dev hooks + dev build
+    // yields a 'dev-consistent' verdict, so the verdict gate does NOT trip and
+    // overallHealth stays 'healthy'. This is the control proving the previous
+    // test's 'unhealthy' is attributable to the verdict, not the baseline.
+    const pd = await tmp()
+    const hd = await tmp()
+    await withDevHooks(pd)
+    await withStatusline(pd)
+    const result = await runDoctorCheck(pd, hd, healthyFakeIO({ devMode: true } as unknown as ProjectSetupStatus), {
+      skipValidation: true,
+    })
+    expect(result.buildIdentity.verdict).toBe('dev-consistent')
+    expect(result.overallHealth).toBe('healthy')
   })
 
   it('verdict "dev-consistent" requires dev hooks, devMode flag, and a dev build', async () => {
