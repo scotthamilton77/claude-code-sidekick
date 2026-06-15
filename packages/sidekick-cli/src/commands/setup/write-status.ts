@@ -1,8 +1,23 @@
 // packages/sidekick-cli/src/commands/setup/write-status.ts
 import os from 'node:os'
-import type { Logger, UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
+import type { Logger, UserSetupStatus, ProjectSetupStatus, UserApiKeyValue, ProjectApiKeyValue } from '@sidekick/types'
 import { SetupStatusService } from '@sidekick/core'
 import type { SetupCommandResult } from './helpers.js'
+
+/** Extract the overall status from an api-key entry that may be a legacy string or new object format. */
+function apiKeyStatusOf(entry: UserApiKeyValue | ProjectApiKeyValue | undefined): string | undefined {
+  if (entry === undefined) return undefined
+  return typeof entry === 'string' ? entry : entry.status
+}
+
+/**
+ * 'not-required' is a user opt-out preference and 'user' is a project→user delegation marker.
+ * Neither is a detection result — a detect-only command must preserve them rather than clobber.
+ */
+function shouldPreserveApiKey(existing: UserApiKeyValue | ProjectApiKeyValue | undefined): boolean {
+  const status = apiKeyStatusOf(existing)
+  return status === 'not-required' || status === 'user'
+}
 
 /**
  * Detect current state and write the user + project setup-status.json files
@@ -42,8 +57,12 @@ export async function runWriteStatus(
     },
     statusline,
     apiKeys: {
-      OPENROUTER_API_KEY: setupService.buildUserApiKeyStatus(orDetection),
-      OPENAI_API_KEY: setupService.buildUserApiKeyStatus(openAIDetection),
+      OPENROUTER_API_KEY: shouldPreserveApiKey(existingUser?.apiKeys?.OPENROUTER_API_KEY)
+        ? existingUser!.apiKeys.OPENROUTER_API_KEY
+        : setupService.buildUserApiKeyStatus(orDetection),
+      OPENAI_API_KEY: shouldPreserveApiKey(existingUser?.apiKeys?.OPENAI_API_KEY)
+        ? existingUser!.apiKeys.OPENAI_API_KEY
+        : setupService.buildUserApiKeyStatus(openAIDetection),
     },
     ...(existingUser?.pluginDetected !== undefined && { pluginDetected: existingUser.pluginDetected }),
   }
@@ -55,8 +74,12 @@ export async function runWriteStatus(
     autoConfigured: existingProject?.autoConfigured ?? false,
     statusline,
     apiKeys: {
-      OPENROUTER_API_KEY: setupService.buildProjectApiKeyStatus(orDetection),
-      OPENAI_API_KEY: setupService.buildProjectApiKeyStatus(openAIDetection),
+      OPENROUTER_API_KEY: shouldPreserveApiKey(existingProject?.apiKeys?.OPENROUTER_API_KEY)
+        ? existingProject!.apiKeys.OPENROUTER_API_KEY
+        : setupService.buildProjectApiKeyStatus(orDetection),
+      OPENAI_API_KEY: shouldPreserveApiKey(existingProject?.apiKeys?.OPENAI_API_KEY)
+        ? existingProject!.apiKeys.OPENAI_API_KEY
+        : setupService.buildProjectApiKeyStatus(openAIDetection),
     },
     gitignore: existingProject?.gitignore ?? 'unknown',
     ...(existingProject?.pluginDetected !== undefined && { pluginDetected: existingProject.pluginDetected }),

@@ -106,6 +106,71 @@ describe('runWriteStatus', () => {
     expect(project?.gitignore).toBe('installed')
   })
 
+  it('preserves a not-required API key opt-out instead of overwriting it', async () => {
+    const projectDir = await tmp()
+    const homeDir = await tmp()
+    const svc = new SetupStatusService(projectDir, { homeDir })
+
+    // User opted out of OPENAI at user scope; project also recorded not-required.
+    await svc.writeUserStatus({
+      version: 1,
+      lastUpdatedAt: new Date().toISOString(),
+      preferences: { autoConfigureProjects: false, defaultStatuslineScope: 'user', defaultApiKeyScope: 'user' },
+      statusline: 'none',
+      apiKeys: {
+        OPENROUTER_API_KEY: 'missing',
+        OPENAI_API_KEY: 'not-required',
+      },
+    })
+    await svc.writeProjectStatus({
+      version: 1,
+      lastUpdatedAt: new Date().toISOString(),
+      autoConfigured: true,
+      statusline: 'none',
+      apiKeys: {
+        OPENROUTER_API_KEY: 'missing',
+        OPENAI_API_KEY: 'not-required',
+      },
+      gitignore: 'installed',
+    })
+
+    const out = { write: (_: string) => true } as unknown as NodeJS.WritableStream
+    const res = await runWriteStatus(projectDir, logger, out, { homeDir })
+    expect(res.exitCode).toBe(0)
+
+    const user = await svc.getUserStatus()
+    const project = await svc.getProjectStatus()
+    // not-required opt-out preserved verbatim, not clobbered by detection
+    expect(user?.apiKeys.OPENAI_API_KEY).toBe('not-required')
+    expect(project?.apiKeys.OPENAI_API_KEY).toBe('not-required')
+  })
+
+  it('preserves a project user-delegation marker instead of overwriting it', async () => {
+    const projectDir = await tmp()
+    const homeDir = await tmp()
+    const svc = new SetupStatusService(projectDir, { homeDir })
+
+    await svc.writeProjectStatus({
+      version: 1,
+      lastUpdatedAt: new Date().toISOString(),
+      autoConfigured: true,
+      statusline: 'none',
+      apiKeys: {
+        OPENROUTER_API_KEY: 'user', // project defers to user scope
+        OPENAI_API_KEY: 'missing',
+      },
+      gitignore: 'installed',
+    })
+
+    const out = { write: (_: string) => true } as unknown as NodeJS.WritableStream
+    const res = await runWriteStatus(projectDir, logger, out, { homeDir })
+    expect(res.exitCode).toBe(0)
+
+    const project = await svc.getProjectStatus()
+    // 'user' delegation marker preserved, not clobbered by detection
+    expect(project?.apiKeys.OPENROUTER_API_KEY).toBe('user')
+  })
+
   it('writes status files from scratch when no prior state exists', async () => {
     const projectDir = await tmp()
     const homeDir = await tmp()
