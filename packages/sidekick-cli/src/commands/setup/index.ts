@@ -15,8 +15,7 @@
  */
 import * as path from 'node:path'
 import * as os from 'node:os'
-import type { Logger } from '@sidekick/types'
-import type { UserSetupStatus, ProjectSetupStatus, ApiKeyHealth, GitignoreStatus } from '@sidekick/types'
+import type { Logger, UserSetupStatus, ProjectSetupStatus, ApiKeyHealth, GitignoreStatus } from '@sidekick/types'
 import {
   SetupStatusService,
   installGitignoreSection,

@@ -1,7 +1,6 @@
 // packages/sidekick-cli/src/commands/setup/write-status.ts
 import os from 'node:os'
-import type { Logger } from '@sidekick/types'
-import type { UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
+import type { Logger, UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
 import { SetupStatusService } from '@sidekick/core'
 import type { SetupCommandResult } from './helpers.js'
 

@@ -10,8 +10,7 @@
  */
 import * as path from 'node:path'
 import * as os from 'node:os'
-import type { Logger } from '@sidekick/types'
-import type { UserSetupStatus } from '@sidekick/types'
+import type { Logger, UserSetupStatus } from '@sidekick/types'
 import {
   SetupStatusService,
   installGitignoreSection,
