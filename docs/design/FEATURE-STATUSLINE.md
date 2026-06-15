@@ -189,7 +189,7 @@ The `{devMode}` placeholder emits the dev indicator label (e.g., `🛠 dev`) whe
 | `enabled` | boolean | `true` | Whether to show the indicator |
 | `label` | string | `'🛠 dev'` | The text to display |
 
-The indicator is populated by reading the build identity at CLI startup via `computeBuildIdentity()`. If `enabled` is false the placeholder always renders as an empty string regardless of build type.
+The indicator is populated by reading the build identity via `computeBuildIdentity()` when building each statusline view model (currently per render). If `enabled` is false the placeholder always renders as an empty string regardless of build type.
 
 ### 6.3 Log Metrics Indicator
 
