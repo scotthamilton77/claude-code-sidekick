@@ -60,7 +60,7 @@ settings:
   #   Worktree-aware: "{branchWT,prefix=' | '}"                        → " | main" or " | feat/auth [wt]"
   #   Project name:   "{projectDirShort}"                               → "claude-code-sidekick"
   #
-  format: "{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix='] | '}{contextBar} {tokenPercentageActual} | {logs} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
+  format: "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix='] | '}{contextBar} {tokenPercentageActual} | {logs} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
 
   # Threshold configuration for visual warnings
   thresholds:
@@ -114,3 +114,9 @@ settings:
       # branch: magenta  # Optional: if set, overrides pattern-based coloring
       # Pattern-based defaults: main/master=green, feature/*=blue, hotfix/*=red, other=magenta
       # worktreeIndicator: dim  # Optional: color for [wt] suffix in branchWT (default: dim)
+
+  # Dev-mode indicator configuration
+  # Controls the {devMode} token in the format string
+  devIndicator:
+    enabled: true
+    label: '🛠 dev'

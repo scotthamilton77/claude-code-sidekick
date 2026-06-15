@@ -38,6 +38,7 @@ function createMockChildProcess(): EventEmitter & {
 
 import {
   detectActualStatusline,
+  detectDevModeFromSettings,
   detectPluginInstallation,
   detectPluginLiveness,
   spawnWithTimeout,
@@ -410,5 +411,38 @@ describe('plugin-detector', () => {
       expect(capturedProc!.kill).not.toHaveBeenCalledWith('SIGKILL')
       vi.useRealTimers()
     })
+  })
+})
+
+describe('detectDevModeFromSettings (exported)', () => {
+  const tmpDirs: string[] = []
+  afterEach(async () => {
+    await Promise.all(tmpDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })))
+  })
+  async function tmp(): Promise<string> {
+    const d = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-devhooks-'))
+    tmpDirs.push(d)
+    return d
+  }
+
+  it('returns true when project settings.local.json has a dev-sidekick hook', async () => {
+    const projectDir = await tmp()
+    const homeDir = await tmp()
+    await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
+    await fs.writeFile(
+      path.join(projectDir, '.claude', 'settings.local.json'),
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            { hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick/session-start' }] },
+          ],
+        },
+      })
+    )
+    expect(await detectDevModeFromSettings(projectDir, homeDir)).toBe(true)
+  })
+
+  it('returns false when no settings files exist', async () => {
+    expect(await detectDevModeFromSettings(await tmp(), await tmp())).toBe(false)
   })
 })

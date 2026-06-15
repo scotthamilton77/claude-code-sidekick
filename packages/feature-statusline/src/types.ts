@@ -113,6 +113,13 @@ export const StatuslineConfigSchema = z.object({
       branch: z.string().optional(), // Optional: if set, overrides pattern-based coloring
     }),
   }),
+  devIndicator: z
+    .object({
+      enabled: z.boolean(),
+      label: z.string(),
+    })
+    .optional()
+    .default({ enabled: true, label: '🛠 dev' }),
 })
 
 export type StatuslineConfig = z.infer<typeof StatuslineConfigSchema>
@@ -125,7 +132,7 @@ export type StatuslineConfig = z.infer<typeof StatuslineConfigSchema>
 export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
   enabled: true,
   format:
-    "{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix='] | '}{contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
+    "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix='] | '}{contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
   thresholds: {
     tokens: { warning: 100000, critical: 160000 },
     cost: { warning: 0.5, critical: 1.0 },
@@ -143,6 +150,7 @@ export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
       duration: 'white',
     },
   },
+  devIndicator: { enabled: true, label: '🛠 dev' },
 }
 
 // ============================================================================
@@ -257,6 +265,8 @@ export interface StatuslineViewModel {
   logStatus: ThresholdStatus
   /** Persona name for session (empty if no persona or disabled) */
   personaName: string
+  /** Dev-mode indicator label ('🛠 dev') when running a dev build; empty string otherwise. */
+  devMode: string
 }
 
 // ============================================================================

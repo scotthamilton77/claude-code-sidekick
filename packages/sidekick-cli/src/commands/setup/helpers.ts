@@ -8,9 +8,8 @@
  */
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import type { Logger } from '@sidekick/types'
+import type { Logger, ApiKeyHealth } from '@sidekick/types'
 import { readSettingsFile, writeSettingsFile } from '../../utils/settings.js'
-import type { ApiKeyHealth } from '@sidekick/types'
 import type { ApiKeySource, PluginInstallationStatus, PluginLivenessStatus } from '@sidekick/core'
 import type { InstallScope } from './plugin-installer.js'
 
@@ -47,6 +46,8 @@ export interface SetupCommandOptions {
   userProfileInterests?: string // comma-separated
   // Testing override - allows tests to specify home directory
   homeDir?: string
+  /** Detect current state and write status files only — no config mutation. */
+  writeStatus?: boolean
 }
 
 // ============================================================================

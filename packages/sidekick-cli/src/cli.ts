@@ -83,6 +83,8 @@ interface ParsedArgs {
   userProfileName?: string
   userProfileRole?: string
   userProfileInterests?: string
+  // Status writer flag
+  writeStatus?: boolean
 }
 
 interface RunCliOptions {
@@ -125,6 +127,7 @@ const CLI_OPTIONS = {
     'gitignore',
     'personas',
     'alias',
+    'write-status',
   ] as const,
   string: [
     'project-dir',
@@ -224,6 +227,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     userProfileName: parsed['user-profile-name'] as string | undefined,
     userProfileRole: parsed['user-profile-role'] as string | undefined,
     userProfileInterests: parsed['user-profile-interests'] as string | undefined,
+    writeStatus: Boolean(parsed['write-status']),
   }
 }
 
@@ -616,6 +620,7 @@ Examples:
       userProfileName: parsed.userProfileName,
       userProfileRole: parsed.userProfileRole,
       userProfileInterests: parsed.userProfileInterests,
+      writeStatus: parsed.writeStatus,
     })
     return { exitCode: result.exitCode, stdout: '', stderr: '' }
   }

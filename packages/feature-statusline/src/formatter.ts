@@ -220,6 +220,7 @@ export class Formatter {
       title: convertedTitle,
       logs: logsText,
       personaName: viewModel.personaName,
+      devMode: viewModel.devMode,
       // Pre-formatted tokens (already contain ANSI if colors enabled)
       contextBar: formatContextBar(viewModel.contextUsage, this.useColors, symbolMode),
     }
@@ -384,6 +385,8 @@ export class Formatter {
         return this.colorize(value, this.theme.colors.title)
       case 'personaName':
         return this.colorize(value, personaColor)
+      case 'devMode':
+        return this.colorize(value, (this.theme.colors as Record<string, string>).devMode ?? 'yellow')
       case 'contextBar':
         return value // already formatted with colors
       default:

@@ -259,7 +259,7 @@ async function detectPluginFromCLI(
 /**
  * Detect if dev-mode hooks are installed by checking settings files.
  */
-async function detectDevModeFromSettings(projectDir: string, homeDir: string): Promise<boolean> {
+export async function detectDevModeFromSettings(projectDir: string, homeDir: string): Promise<boolean> {
   const settingsPaths = [
     path.join(homeDir, '.claude', 'settings.json'),
     path.join(projectDir, '.claude', 'settings.local.json'),

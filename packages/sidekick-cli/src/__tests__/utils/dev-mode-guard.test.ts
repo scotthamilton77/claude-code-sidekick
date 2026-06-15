@@ -9,11 +9,13 @@ import { checkDevModeConflict } from '../../utils/dev-mode-guard.js'
 // Track mock calls for SetupStatusService
 const mockGetDevMode = vi.fn()
 const mockSetDevMode = vi.fn()
+const mockDetectDevModeFromSettings = vi.fn()
 
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
     toErrorMessage: actual.toErrorMessage,
+    detectDevModeFromSettings: (...args: unknown[]) => mockDetectDevModeFromSettings(...args),
     SetupStatusService: vi.fn().mockImplementation(function () {
       return {
         getDevMode: mockGetDevMode,
@@ -30,6 +32,8 @@ describe('checkDevModeConflict', () => {
     logger = createFakeLogger()
     mockGetDevMode.mockClear()
     mockSetDevMode.mockClear()
+    mockDetectDevModeFromSettings.mockClear()
+    mockDetectDevModeFromSettings.mockResolvedValue(false) // default: no dev markers present
   })
 
   describe('when forceDevMode is true (dev-mode hooks)', () => {
@@ -95,12 +99,22 @@ describe('checkDevModeConflict', () => {
       expect(result).toBe('proceed')
     })
 
-    test('returns "proceed" if getDevMode throws (fail open)', async () => {
+    test('returns "proceed" if getDevMode throws and no dev markers present (fail-closed on markers)', async () => {
       mockGetDevMode.mockRejectedValue(new Error('file not found'))
+      // mockDetectDevModeFromSettings defaults to false (no markers) in beforeEach
 
       const result = await checkDevModeConflict('/project', false, logger, 'test-hook')
 
       expect(result).toBe('proceed')
+    })
+
+    test('returns "bail" if getDevMode throws but dev markers ARE present (fail-closed)', async () => {
+      mockGetDevMode.mockRejectedValue(new Error('file not found'))
+      mockDetectDevModeFromSettings.mockResolvedValue(true)
+
+      const result = await checkDevModeConflict('/project', false, logger, 'test-hook')
+
+      expect(result).toBe('bail')
     })
   })
 })

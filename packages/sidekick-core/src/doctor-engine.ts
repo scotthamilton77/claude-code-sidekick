@@ -8,7 +8,8 @@ import {
   buildProjectApiKeyStatus,
   buildUserApiKeyStatus,
 } from './api-key-detector.js'
-import { detectActualStatusline } from './plugin-detector.js'
+import { detectActualStatusline, detectDevModeFromSettings } from './plugin-detector.js'
+import { computeBuildIdentity } from './build-identity.js'
 
 export interface DoctorCheckOptions {
   /** Skip API key validation (for faster checks or when offline) */
@@ -32,12 +33,26 @@ export interface DoctorApiKeyResult extends DoctorItemResult {
   }
 }
 
+export interface DoctorBuildIdentityResult {
+  /** computeBuildIdentity() of the running process: 'dev:<fp>' or a published version */
+  identity: string
+  /** Whether the running process is an unbundled dev build */
+  isDevBuild: boolean
+  /** Whether dev-mode hooks are registered in settings files */
+  devHooksRegistered: boolean
+  /** The project devMode flag from setup-status.json */
+  devModeFlag: boolean
+  /** Consistency verdict */
+  verdict: 'dev-consistent' | 'dev-flag-off' | 'published'
+}
+
 export interface DoctorCheckResult {
   userSetupExists: boolean
   statusline: DoctorItemResult
   apiKeys: Record<ApiKeyName, DoctorApiKeyResult>
   overallHealth: 'healthy' | 'unhealthy'
   fixes: string[]
+  buildIdentity: DoctorBuildIdentityResult
 }
 
 /**
@@ -259,6 +274,25 @@ export async function runDoctorCheck(
   // Check if user setup-status file exists (reuse read from reconciliation block)
   const userSetupExists = currentUserStatus !== null
 
+  // Build-identity / dev-mode consistency check (read-only)
+  const identity = computeBuildIdentity()
+  const isDevBuild = identity.startsWith('dev:')
+  const devHooksRegistered = await detectDevModeFromSettings(projectDir, homeDir)
+  const projectStatusForBi = await io.getProjectStatus()
+  const devModeFlag = projectStatusForBi?.devMode ?? false
+  const biVerdict: DoctorBuildIdentityResult['verdict'] = !devHooksRegistered
+    ? 'published'
+    : devModeFlag && isDevBuild
+      ? 'dev-consistent'
+      : 'dev-flag-off'
+  const buildIdentity: DoctorBuildIdentityResult = {
+    identity,
+    isDevBuild,
+    devHooksRegistered,
+    devModeFlag,
+    verdict: biVerdict,
+  }
+
   // Determine overall health
   // Statusline is healthy if configured anywhere (not 'none')
   const isStatuslineHealthy = actualStatusline !== 'none'
@@ -267,7 +301,9 @@ export async function runDoctorCheck(
   // API key is healthy if: actual key is present OR user opted out (not-required)
   const isApiKeyHealthy = openRouterActual !== 'missing' || openRouterCached === 'not-required'
   const overallHealth: 'healthy' | 'unhealthy' =
-    userSetupExists && isStatuslineHealthy && isApiKeyHealthy ? 'healthy' : 'unhealthy'
+    userSetupExists && isStatuslineHealthy && isApiKeyHealthy && buildIdentity.verdict !== 'dev-flag-off'
+      ? 'healthy'
+      : 'unhealthy'
 
   return {
     userSetupExists,
@@ -279,5 +315,6 @@ export async function runDoctorCheck(
     apiKeys: apiKeyResults,
     overallHealth,
     fixes,
+    buildIdentity,
   }
 }
