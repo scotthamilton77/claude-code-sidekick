@@ -525,6 +525,17 @@ describe('runDoctorCheck — build-identity', () => {
     expect(result.buildIdentity.verdict).toBe('dev-flag-off')
   })
 
+  it('reports overallHealth "unhealthy" when verdict is "dev-flag-off"', async () => {
+    const pd = await tmp()
+    const hd = await tmp()
+    await withDevHooks(pd)
+    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: false } as unknown as ProjectSetupStatus), {
+      skipValidation: true,
+    })
+    expect(result.buildIdentity.verdict).toBe('dev-flag-off')
+    expect(result.overallHealth).toBe('unhealthy')
+  })
+
   it('verdict "dev-consistent" requires dev hooks, devMode flag, and a dev build', async () => {
     const pd = await tmp()
     const hd = await tmp()

@@ -301,7 +301,9 @@ export async function runDoctorCheck(
   // API key is healthy if: actual key is present OR user opted out (not-required)
   const isApiKeyHealthy = openRouterActual !== 'missing' || openRouterCached === 'not-required'
   const overallHealth: 'healthy' | 'unhealthy' =
-    userSetupExists && isStatuslineHealthy && isApiKeyHealthy ? 'healthy' : 'unhealthy'
+    userSetupExists && isStatuslineHealthy && isApiKeyHealthy && buildIdentity.verdict !== 'dev-flag-off'
+      ? 'healthy'
+      : 'unhealthy'
 
   return {
     userSetupExists,
