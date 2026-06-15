@@ -480,9 +480,7 @@ describe('doctor-engine', () => {
 // to keep them fast and isolated from the existing doctor-engine tests above.
 // ---------------------------------------------------------------------------
 
-import type { ProjectSetupStatus as BiProjectStatus } from '@sidekick/types'
-
-function fakeIO(project: BiProjectStatus | null = null): StatusFileIO {
+function fakeIO(project: ProjectSetupStatus | null = null): StatusFileIO {
   return {
     getUserStatus: () => Promise.resolve(null),
     getProjectStatus: () => Promise.resolve(project),
@@ -519,7 +517,7 @@ describe('runDoctorCheck — build-identity', () => {
     const pd = await tmp()
     const hd = await tmp()
     await withDevHooks(pd)
-    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: false } as unknown as BiProjectStatus), {
+    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: false } as unknown as ProjectSetupStatus), {
       skipValidation: true,
     })
     expect(result.buildIdentity.devHooksRegistered).toBe(true)
@@ -533,7 +531,7 @@ describe('runDoctorCheck — build-identity', () => {
     await withDevHooks(pd)
     // In the vitest environment computeBuildIdentity() returns a 'dev:...' identity,
     // so isDevBuild is true here — all three conditions are satisfied.
-    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: true } as unknown as BiProjectStatus), {
+    const result = await runDoctorCheck(pd, hd, fakeIO({ devMode: true } as unknown as ProjectSetupStatus), {
       skipValidation: true,
     })
     expect(result.buildIdentity.devHooksRegistered).toBe(true)
