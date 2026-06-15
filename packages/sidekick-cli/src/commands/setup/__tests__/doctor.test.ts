@@ -382,6 +382,27 @@ describe('runDoctor', () => {
       expect(output).toContain('published install')
     })
 
+    it('renders dev-build detail when running a dev build with no dev hooks (verdict published)', async () => {
+      // isDevBuild=true but devHooksRegistered=false yields verdict 'published'.
+      // The detail must reflect the dev build, not a contradictory 'published install'.
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: 'dev:abc123',
+          isDevBuild: true,
+          devHooksRegistered: false,
+          devModeFlag: false,
+          verdict: 'published' as const,
+        },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'build-identity' })
+      const output = getOutput()
+      expect(output).toMatch(/Build identity/i)
+      expect(output).toContain('dev build — no dev-mode hooks configured')
+      expect(output).not.toContain('published install')
+    })
+
     it('renders dev-consistent verdict when dev hooks and devMode flag are both on', async () => {
       mockRunDoctorCheck.mockResolvedValue({
         ...healthyDoctorResult(),

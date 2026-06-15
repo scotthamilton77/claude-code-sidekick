@@ -476,7 +476,9 @@ export async function runDoctor(
                 ? 'dev hooks installed but running as published bundle'
                 : bi.verdict === 'dev-flag-off'
                   ? 'dev hooks installed but devMode flag is off'
-                  : 'published install'
+                  : bi.isDevBuild
+                    ? 'dev build — no dev-mode hooks configured'
+                    : 'published install'
           stdout.write(`${biIcon} Build identity: ${bi.identity} — ${biDetail}\n`)
         }
         if (!result.userSetupExists) {
