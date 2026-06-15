@@ -440,6 +440,29 @@ describe('runDoctor', () => {
       expect(output).toContain('devMode flag re-asserted')
     })
 
+    it('does not call setDevMode when verdict is dev-flag-off but devModeFlag is already true', async () => {
+      // Case: dev hooks installed, flag already on, but published bundle is
+      // running (isDevBuild=false). verdict is dev-flag-off, yet re-asserting
+      // the flag is a no-op — the real problem is which bundle runs.
+      mockRunDoctorCheck.mockResolvedValue({
+        ...healthyDoctorResult(),
+        buildIdentity: {
+          identity: 'published',
+          isDevBuild: false,
+          devHooksRegistered: true,
+          devModeFlag: true,
+          verdict: 'dev-flag-off' as const,
+        },
+      })
+      const { stdout } = createStdout()
+      await runDoctor(projectDir, logger, stdout, {
+        homeDir,
+        only: 'build-identity',
+        fix: true,
+      })
+      expect(mockSetDevMode).not.toHaveBeenCalled()
+    })
+
     it('does not call setDevMode when verdict is not dev-flag-off', async () => {
       // Default healthyDoctorResult has verdict 'published'
       const { stdout } = createStdout()

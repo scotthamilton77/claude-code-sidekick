@@ -358,7 +358,11 @@ async function runDoctorFixes(
   }
 
   // Fix: Build identity — re-assert devMode flag when dev hooks installed but flag is off
-  if (shouldFix('build-identity') && doctorResult?.buildIdentity.verdict === 'dev-flag-off') {
+  if (
+    shouldFix('build-identity') &&
+    doctorResult?.buildIdentity.verdict === 'dev-flag-off' &&
+    !doctorResult.buildIdentity.devModeFlag
+  ) {
     stdout.write('Fixing: Build identity (re-asserting devMode flag)\n')
     const setupService = new SetupStatusService(projectDir, { homeDir, logger })
     await setupService.setDevMode(true)
