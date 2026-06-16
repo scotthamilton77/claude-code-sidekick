@@ -741,7 +741,8 @@ export class StatuslineService {
     const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
     const personaName = decoratePersonaName(baseName, cavemanLevel)
 
-    const devMode = this.config.devIndicator.enabled && this.buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
+    const devMode =
+      this.config.devIndicator.enabled && this.buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
 
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree

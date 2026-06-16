@@ -32,9 +32,7 @@ describe('fingerprintBuildInfoFiles', () => {
   })
 
   it('returns the nodist sentinel when the file does not exist', () => {
-    expect(
-      fingerprintBuildInfoFiles([path.join(tmp, 'missing', 'tsconfig.tsbuildinfo')])
-    ).toBe('nodist')
+    expect(fingerprintBuildInfoFiles([path.join(tmp, 'missing', 'tsconfig.tsbuildinfo')])).toBe('nodist')
   })
 
   it('returns a non-sentinel fingerprint when a file exists', () => {
@@ -63,9 +61,7 @@ describe('fingerprintBuildInfoFiles', () => {
   })
 
   it('never throws on an unreadable path', () => {
-    expect(() =>
-      fingerprintBuildInfoFiles([path.join(tmp, 'nope', 'tsconfig.tsbuildinfo')])
-    ).not.toThrow()
+    expect(() => fingerprintBuildInfoFiles([path.join(tmp, 'nope', 'tsconfig.tsbuildinfo')])).not.toThrow()
   })
 })
 
@@ -75,9 +71,7 @@ describe('discoverTsBuildInfoFiles', () => {
     mkdirSync(path.join(tmp, 'packages', 'no-ts'), { recursive: true })
     const files = discoverTsBuildInfoFiles(tmp)
     expect(files).toContain(path.join(tmp, 'packages', 'core', 'tsconfig.tsbuildinfo'))
-    expect(files).not.toContain(
-      path.join(tmp, 'packages', 'no-ts', 'tsconfig.tsbuildinfo')
-    )
+    expect(files).not.toContain(path.join(tmp, 'packages', 'no-ts', 'tsconfig.tsbuildinfo'))
   })
 
   it('returns an empty array when there is no packages directory', () => {
