@@ -9,6 +9,16 @@ import os, { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@sidekick/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@sidekick/core')>()
+  return {
+    ...actual,
+    // Default to a published version so existing tests get devMode: ''.
+    // Individual devMode tests override this per-test.
+    computeBuildIdentity: vi.fn().mockReturnValue('1.0.0'),
+  }
+})
+
 import {
   calculateContextUsage,
   createFormatter,
@@ -23,7 +33,7 @@ import {
   getContextBarStatus,
   getThresholdStatus,
 } from '../formatter.js'
-import { StateService, projectStateDir } from '@sidekick/core'
+import { StateService, projectStateDir, computeBuildIdentity } from '@sidekick/core'
 import type { CavemanLevel, MinimalAssetResolver, MinimalConfigService } from '@sidekick/types'
 import { getDefaultOverhead, readContextOverhead } from '../context-overhead-reader.js'
 import { createStateReader } from '../state-reader.js'
@@ -4339,5 +4349,50 @@ describe('StatuslineService', () => {
       expect(result.text).toContain(ANSI.yellow)
       expect(result.text).toContain(ANSI.reset)
     })
+  })
+})
+
+describe('devMode indicator', () => {
+  afterEach(() => {
+    // Restore the default published-version mock so other tests are unaffected.
+    vi.mocked(computeBuildIdentity).mockReturnValue('1.0.0')
+  })
+
+  it('populates devMode with the configured label when build identity is a dev build', async () => {
+    vi.mocked(computeBuildIdentity).mockReturnValue('dev:test-fingerprint')
+
+    const tmpDir = await fs.mkdtemp(path.join(tmpdir(), 'statusline-devmode-'))
+    try {
+      const service = createStatuslineService({
+        cwd: tmpDir,
+        sessionId: 'test-session',
+        stateService: new StateService(tmpDir),
+        useColors: false,
+        setupService: createMockSetupService(),
+      })
+      const result = await service.render()
+      expect(result.viewModel.devMode).toBe('🛠 dev')
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves devMode empty when build identity is a published build', async () => {
+    vi.mocked(computeBuildIdentity).mockReturnValue('1.2.3')
+
+    const tmpDir = await fs.mkdtemp(path.join(tmpdir(), 'statusline-devmode-'))
+    try {
+      const service = createStatuslineService({
+        cwd: tmpDir,
+        sessionId: 'test-session',
+        stateService: new StateService(tmpDir),
+        useColors: false,
+        setupService: createMockSetupService(),
+      })
+      const result = await service.render()
+      expect(result.viewModel.devMode).toBe('')
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
   })
 })
