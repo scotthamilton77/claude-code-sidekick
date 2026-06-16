@@ -66,12 +66,14 @@ export function discoverTsBuildInfoFiles(repoRoot: string): string[] {
  */
 export function fingerprintBuildInfoFiles(files: string[]): string {
   let maxMtimeMs = 0
+  let anyFound = false
   for (const file of files) {
     try {
       maxMtimeMs = Math.max(maxMtimeMs, statSync(file).mtimeMs)
+      anyFound = true
     } catch {
       // unreadable file — ignore
     }
   }
-  return maxMtimeMs === 0 ? NO_DIST_SENTINEL : Math.floor(maxMtimeMs).toString(36)
+  return !anyFound ? NO_DIST_SENTINEL : Math.floor(maxMtimeMs).toString(36)
 }
