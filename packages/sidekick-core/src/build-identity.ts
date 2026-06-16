@@ -1,4 +1,4 @@
-import { readdirSync, statSync, type Dirent } from 'fs'
+import { readdirSync, statSync } from 'fs'
 import path from 'path'
 
 /**
@@ -28,19 +28,17 @@ export function computeBuildIdentity(
 }
 
 /**
- * Fingerprint the development build output. Anchors the repo root at the same
- * `../../..`-from-dist location the existing handshake code uses, then walks
- * every package's `dist` under `packages`. Only reached when unbundled
- * (no injected version). NOTE: avoid writing the glob with a slash-star-slash
- * sequence in this block comment — it would close the comment early.
+ * Fingerprint the development build output via tsconfig.tsbuildinfo mtimes.
+ * Anchors the repo root at the same `../../..`-from-dist location the existing
+ * handshake code uses. Only reached when unbundled (no injected version).
  */
 export function computeDevFingerprint(): string {
   const repoRoot = path.resolve(__dirname, '../../..')
-  return fingerprintDistDirs(discoverDistDirs(repoRoot))
+  return fingerprintBuildInfoFiles(discoverTsBuildInfoFiles(repoRoot))
 }
 
-/** List existing `dist` directories under `<repoRoot>/packages`. Never throws. */
-export function discoverDistDirs(repoRoot: string): string[] {
+/** List existing `tsconfig.tsbuildinfo` files under `<repoRoot>/packages`. Never throws. */
+export function discoverTsBuildInfoFiles(repoRoot: string): string[] {
   const packagesDir = path.join(repoRoot, 'packages')
   let entries: string[]
   try {
@@ -48,51 +46,34 @@ export function discoverDistDirs(repoRoot: string): string[] {
   } catch {
     return []
   }
-  const dirs: string[] = []
+  const files: string[] = []
   for (const entry of entries) {
-    const distDir = path.join(packagesDir, entry, 'dist')
+    const tsBuildInfo = path.join(packagesDir, entry, 'tsconfig.tsbuildinfo')
     try {
-      if (statSync(distDir).isDirectory()) dirs.push(distDir)
+      if (statSync(tsBuildInfo).isFile()) files.push(tsBuildInfo)
     } catch {
-      // package has no dist — skip
+      // package has no tsbuildinfo — skip
     }
   }
-  return dirs
+  return files
 }
 
 /**
- * Max mtime (ms) across every file under the given dist directories, as a
- * compact base-36 string. Returns the `'nodist'` sentinel when no files are
- * found, and NEVER throws: a thrown fingerprint would make checkVersion() treat
- * every hook as a mismatch and restart-loop the daemon.
+ * Max mtime (ms) across the given tsbuildinfo files, as a compact base-36 string.
+ * Returns the 'nodist' sentinel when no files are found, and NEVER throws: a
+ * thrown fingerprint would make checkVersion() treat every hook as a mismatch
+ * and restart-loop the daemon.
  */
-export function fingerprintDistDirs(distDirs: string[]): string {
+export function fingerprintBuildInfoFiles(files: string[]): string {
   let maxMtimeMs = 0
-  for (const dir of distDirs) {
-    maxMtimeMs = Math.max(maxMtimeMs, maxMtimeInDir(dir))
-  }
-  return maxMtimeMs === 0 ? NO_DIST_SENTINEL : Math.floor(maxMtimeMs).toString(36)
-}
-
-function maxMtimeInDir(dir: string): number {
-  let max = 0
-  let entries: Dirent[]
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return 0 // missing/unreadable dir
-  }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name)
+  let anyFound = false
+  for (const file of files) {
     try {
-      if (entry.isDirectory()) {
-        max = Math.max(max, maxMtimeInDir(full))
-      } else if (entry.isFile()) {
-        max = Math.max(max, statSync(full).mtimeMs)
-      }
+      maxMtimeMs = Math.max(maxMtimeMs, statSync(file).mtimeMs)
+      anyFound = true
     } catch {
-      // unreadable entry — ignore
+      // unreadable file — ignore
     }
   }
-  return max
+  return !anyFound ? NO_DIST_SENTINEL : Math.floor(maxMtimeMs).toString(36)
 }
