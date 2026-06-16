@@ -1,6 +1,6 @@
 {
   "name": "sidekick",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Opinionated AI coding companion with personas, session tracking, and contextual nudges",
   "author": {
     "name": "Scott Hamilton"
