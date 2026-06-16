@@ -42,6 +42,15 @@ import { createStatuslineService, deterministicIndex, type MinimalSetupStatusSer
 import type { ClaudeCodeStatusInput } from '../hook-types.js'
 import { DEFAULT_STATUSLINE_CONFIG, type StatuslineViewModel } from '../types.js'
 
+// Reset the vi.mock() factory mock before every test. vi.restoreAllMocks() only
+// restores vi.spyOn() spies — it does NOT reset vi.fn() implementations set
+// in vi.mock() factories, so without this, a test that calls
+// vi.mocked(computeBuildIdentity).mockReturnValue('dev:...') would leak into
+// the next test.
+beforeEach(() => {
+  vi.mocked(computeBuildIdentity).mockReturnValue('1.0.0')
+})
+
 /** Shared ANSI escape codes for test assertions */
 const ANSI = {
   reset: '\x1b[0m',
