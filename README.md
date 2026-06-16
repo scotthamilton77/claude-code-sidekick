@@ -14,7 +14,8 @@ Sidekick is a TypeScript monorepo that extends [Claude Code](https://claude.com/
 - **Session Summary**: LLM-based conversation analysis with adaptive polling
 - **Statusline**: Token tracking, cost display, git branch, and persona indicator
 - **Reminders**: Two-tier system (pause-and-reflect, verify-completion) for workflow nudges
-- **Personas**: 20 character personalities for response flavor
+- **Personas**: 48 personas for response flavor (Star Trek, Star Wars, Seinfeld, Friends, and more)
+- **Caveman Mode**: Token-efficient terse communication at three intensity levels (`lite`, `full`, `ultra`)
 - **Dual-Scope Parity**: Identical behavior in project (`.claude/`) and user (`~/.claude/`) scopes
 - **Monitoring UI**: React-based time-travel debugging interface
 
@@ -66,7 +67,8 @@ Sidekick is a **TypeScript-based hook system** that enhances Claude Code with se
 - **Session Summary**: LLM-based conversation analysis with adaptive polling
 - **Statusline**: Token tracking, cost display, git branch, persona indicator
 - **Reminders**: Two-tier system (pause-and-reflect, verify-completion)
-- **Personas**: 20 character personalities for response flavor
+- **Personas**: 48 personas for response flavor
+- **Caveman Mode**: Terse-mode directive that replaces persona voice injection at `lite`/`full`/`ultra` intensity
 
 **Architecture**:
 

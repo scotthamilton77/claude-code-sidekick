@@ -407,15 +407,16 @@ The daemon auto-starts when hooks fire. It shuts down after 5 minutes of idle ti
 ### `persona` -- Manage Session Personas
 
 ```bash
-sidekick persona list                          # List all persona IDs
-sidekick persona list --format=table           # Table with display names
-sidekick persona set marvin --session-id=ID    # Set persona for session
-sidekick persona clear --session-id=ID         # Clear (use default)
-sidekick persona test skippy --session-id=ID   # Generate test message
+sidekick persona list                                 # List all persona IDs
+sidekick persona list --format=table                  # Table with display names
+sidekick persona set marvin --session-id=ID           # Set persona for session
+sidekick persona clear --session-id=ID                # Clear (use default)
+sidekick persona test skippy --session-id=ID          # Generate test message
 sidekick persona test skippy --session-id=ID --type=resume
+sidekick persona caveman ultra --session-id=ID        # Set caveman mode (off|lite|full|ultra)
 ```
 
-The `set` and `clear` commands write directly to state files (no daemon IPC required). The `test` command requires the daemon because it triggers LLM generation.
+The `set`, `clear`, and `caveman` commands write directly to state files (no daemon IPC required). The `test` command requires the daemon because it triggers LLM generation.
 
 ### `setup` / `install` -- Run Setup Wizard
 
@@ -526,7 +527,15 @@ A two-tier system:
 
 ### Personas
 
-20 character personalities that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
+48 personas that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
+
+### Caveman Mode
+
+Replaces the persona-voice reminder injected into Claude's system prompt with a terse, article-dropping directive. Code, error strings, and irreversible-action steps stay in full prose. Snarky comments, resume messages, and the statusline keep the normal persona voice.
+
+**Levels:** `off` (default), `lite`, `full`, `ultra`
+
+**Statusline tags:** `[PersonaName (caveman-lite)]`, `[PersonaName (caveman)]` (for `full`), `[PersonaName (caveman-ultra)]`. With no persona: `[caveman-lite]`, `[caveman]`, `[caveman-ultra]`.
 
 ---
 
@@ -534,30 +543,51 @@ A two-tier system:
 
 ### Available Personas
 
+Run `sidekick persona list --format=table` for the authoritative list. Current set (48 personas):
+
 | ID | Display Name | Theme |
 |----|-------------|-------|
+| `adama` | Commander Adama | Commander William Adama from Battlestar Galactica |
+| `arnold` | Arnold | Arnold Schwarzenegger's 80s action movie persona |
+| `arthur-dent` | Arthur Dent | Bewildered Englishman from Hitchhiker's Guide to the Galaxy |
 | `avasarala` | Avasarala | Chrisjen Avasarala from The Expanse |
-| `bones` | Bones | Dr. McCoy from Star Trek |
+| `bones` | Bones | Dr. McCoy from Star Trek TOS |
+| `borg-queen` | Borg Queen | The Borg Queen from Star Trek: First Contact and Voyager |
 | `c3po` | C-3PO | Protocol droid from Star Wars |
+| `captain-janeway` | Captain Janeway | Captain Kathryn Janeway from Star Trek: Voyager |
 | `captain-kirk` | Captain Kirk | Capt. James T. Kirk from Star Trek TOS |
 | `cavil` | Cavil | Number One/Cavil from Battlestar Galactica |
+| `chandler` | Chandler | Chandler Bing from Friends |
 | `darth-vader` | Darth Vader | Sith Lord from Star Wars |
 | `dilbert` | Dilbert | Office worker from Dilbert comics |
 | `disabled` | (disabled) | No persona output |
 | `eddie` | Eddie | Shipboard computer from Hitchhiker's Guide |
 | `emh` | The Doctor | Emergency Medical Hologram from Voyager |
 | `emperor-palpatine` | Emperor Palpatine | Sith Lord from Star Wars: Return of the Jedi |
+| `estelle` | Estelle | Estelle Costanza from Seinfeld |
+| `frank` | Frank | Frank Costanza from Seinfeld |
+| `freud` | Sigmund Freud | The father of psychoanalysis |
+| `garak` | Garak | Elim Garak from Star Trek: Deep Space Nine |
 | `george` | George | George Costanza from Seinfeld |
 | `glados` | GLaDOS | AI antagonist from Portal |
+| `gowron` | Gowron | Chancellor of the Klingon High Council from Star Trek |
+| `groucho` | Groucho Marx | Groucho Marx, king of the one-liner |
 | `hudson` | Hudson | Private Hudson from Aliens |
 | `jarvis` | J.A.R.V.I.S. | Tony Stark's AI from Iron Man / MCU |
+| `joey` | Joey | Joey Tribbiani from Friends |
 | `kramer` | Kramer | Cosmo Kramer from Seinfeld |
 | `marvin` | Marvin | Paranoid Android from Hitchhiker's Guide |
+| `monica` | Monica | Monica Geller from Friends |
 | `mr-spock` | Mr. Spock | Vulcan first officer from Star Trek TOS |
 | `mr-t` | Mr. T | B.A. Baracus from The A-Team |
+| `phoebe` | Phoebe | Phoebe Buffay from Friends |
 | `pointy-haired-boss` | PHB | Pointy-Haired Boss from Dilbert |
+| `q` | Q | Q from Star Trek: The Next Generation |
+| `quark` | Quark | Ferengi bartender from Deep Space Nine |
+| `rachel` | Rachel | Rachel Green from Friends |
 | `ripley` | Ripley | Ellen Ripley from Alien |
 | `rodney-mckay` | Rodney McKay | Dr. McKay from Stargate Atlantis |
+| `ross` | Ross | Ross Geller, Ph.D., from Friends |
 | `scotty` | Scotty | Montgomery Scott from Star Trek |
 | `seven-of-nine` | Seven of Nine | Former Borg drone from Star Trek Voyager |
 | `sheldon` | Sheldon | Sheldon Cooper from The Big Bang Theory |
@@ -593,6 +623,44 @@ session-summary:
 ```
 
 Weights are applied after allowList/blockList filtering.
+
+### Caveman Mode
+
+Replaces the persona-voice reminder injected into Claude's system prompt with a terse, article-dropping directive that cuts token usage. Code blocks, error strings, and steps for irreversible actions stay in full prose. Snarky comments, resume messages, and the statusline keep the normal persona voice.
+
+**Levels:**
+
+| Level | Effect |
+|-------|--------|
+| `off` | Default — normal persona voice injection |
+| `lite` | Mildly terse, still complete sentences |
+| `full` | Article-dropping caveman prose (`Use grep. Fix bug.`) |
+| `ultra` | Maximum compression (`grep. fix.`) |
+
+**Session-only (ephemeral):**
+
+```bash
+sidekick persona caveman ultra --session-id=<session-id>
+sidekick persona caveman off --session-id=<session-id>
+```
+
+**Persistent default for all new sessions:**
+
+```yaml
+# In features.yaml (or via config set)
+session-summary:
+  settings:
+    personas:
+      cavemanMode: full
+```
+
+```bash
+sidekick config set features.session-summary.settings.personas.cavemanMode full --scope=user
+```
+
+**Automatic detection:** Sidekick detects the external `caveman` skill. When you invoke `/caveman <level>` or Claude invokes the Skill tool with it, the session level updates automatically. Prose changes like "make caveman ultra" are detected only when caveman is already active; use `/caveman` or the CLI to activate it initially.
+
+**Statusline tags:** `[Marvin (caveman)]`, `[Marvin (caveman-lite)]`, `[Marvin (caveman-ultra)]`. With no persona: `[caveman]`, `[caveman-lite]`, `[caveman-ultra]`.
 
 ### Custom Personas
 

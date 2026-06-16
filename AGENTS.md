@@ -41,7 +41,7 @@ All work MUST follow this workflow:
 ```
 packages/                  # See packages/AGENTS.md for monorepo details
 assets/sidekick/defaults/  # YAML config defaults
-assets/sidekick/personas/  # Character personality profiles (20 personas)
+assets/sidekick/personas/  # Character personality profiles (48 personas)
 assets/sidekick/prompts/   # LLM prompt templates with persona interpolation
 scripts/dev-sidekick/      # Development hook scripts (for dev-mode)
 scripts/dev-mode.sh        # Wrapper for pnpm sidekick dev-mode
@@ -59,6 +59,7 @@ To invoke sidekick's CLI: `pnpm sidekick <command> [args]`
 - `persona set {persona-id} --session-id={session-id}` - change that session's selected persona
 - `persona clear --session-id={session-id}` - clear that session's selected persona
 - `persona test {persona-id} --session-id={session-id} [--type=snarky|resume]` - test the "voice" of that session's selected persona
+- `persona caveman <off|lite|full|ultra> --session-id={session-id}` - set caveman mode for this session
 - `sessions` - list all tracked sessions (table format unless --format=json specified)
 - `daemon start|stop|status|kill` - manage the background daemon
 - `dev-mode enable|disable|status|clean|clean-all` - manage development hooks
