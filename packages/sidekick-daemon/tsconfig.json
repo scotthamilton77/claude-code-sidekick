@@ -3,7 +3,8 @@
     "compilerOptions": {
         "outDir": "./dist",
         "rootDir": "./src",
-        "esModuleInterop": true
+        "esModuleInterop": true,
+        "incremental": true
     },
     "include": [
         "src/**/*"

@@ -47,10 +47,14 @@ export function computeDevFingerprint(): string {
 
 **Why `tsconfig.tsbuildinfo` is the right signal:**
 TypeScript updates this file on every incremental recompile, regardless of which source
-files changed. It is therefore a reliable proxy for "has this package been rebuilt?" The
-two packages in this repo that do not produce a `tsbuildinfo` file (`sidekick-dist`,
-`sidekick-ui`) are excluded from dev-mode hook execution — `sidekick-dist` produces the
-published bundle and `sidekick-ui` is the web UI — so skipping them is correct.
+files changed. It is therefore a reliable proxy for "has this package been rebuilt?"
+
+Packages that emit a `tsbuildinfo` require `composite: true` or `incremental: true` in
+their tsconfig. In this repo, `sidekick-daemon` lacked this flag and was added as part of
+this change (see `packages/sidekick-daemon/tsconfig.json`). The remaining two packages
+that do not produce a `tsbuildinfo` file (`sidekick-dist`, `sidekick-ui`) are genuinely
+excluded from dev-mode hook execution — `sidekick-dist` produces the published bundle and
+`sidekick-ui` is the web UI — so skipping them is correct.
 
 **Behavioral change:** the old algorithm detected changes in nested dist subdirectories
 (e.g. `dist/sub/helper.js`). The new one does not recurse. TypeScript's `tsbuildinfo`
