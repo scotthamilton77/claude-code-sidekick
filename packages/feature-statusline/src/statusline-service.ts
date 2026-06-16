@@ -209,6 +209,7 @@ export class StatuslineService {
   private readonly resumeFreshnessHours: number
   /** Setup status service for health checking */
   private readonly setupService: MinimalSetupStatusService
+  private readonly buildId: string
 
   constructor(serviceConfig: StatuslineServiceConfig) {
     // Build config from cascade: configService takes precedence, then direct config, then defaults
@@ -240,6 +241,7 @@ export class StatuslineService {
         homeDir: serviceConfig.homeDir,
         logger: serviceConfig.logger,
       })
+    this.buildId = computeBuildIdentity()
   }
 
   /**
@@ -739,8 +741,7 @@ export class StatuslineService {
     const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
     const personaName = decoratePersonaName(baseName, cavemanLevel)
 
-    const buildId = computeBuildIdentity()
-    const devMode = this.config.devIndicator.enabled && buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
+    const devMode = this.config.devIndicator.enabled && this.buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
 
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree
