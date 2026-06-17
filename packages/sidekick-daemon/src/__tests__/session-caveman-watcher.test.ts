@@ -244,12 +244,13 @@ describe('SessionCavemanWatcher', () => {
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'unlink' }))
     })
 
-    it('logs warning when session ID cannot be extracted', () => {
+    it('logs warning when session ID cannot be extracted from a caveman-mode.json path', () => {
       const onChange = vi.fn()
       const watcher = new SessionCavemanWatcher({ sidekickDir }, logger, onChange)
       const handleEvent = getHandleEvent(watcher)
 
-      handleEvent('change', '/invalid/path/no-sessions-marker')
+      // Path has the right filename but lacks the /sessions/<id>/ structure
+      handleEvent('change', '/invalid/path/caveman-mode.json')
       expect(logger.wasLoggedAtLevel('Could not extract session ID from caveman file path', 'warn')).toBe(true)
       expect(onChange).not.toHaveBeenCalled()
     })
@@ -296,6 +297,26 @@ describe('SessionCavemanWatcher', () => {
       expect(onChange).toHaveBeenCalledTimes(2)
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-a' }))
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-b' }))
+    })
+
+    it('ignores events for non-caveman-mode.json files (feedback loop guard)', async () => {
+      const onChange = vi.fn()
+      const watcher = new SessionCavemanWatcher({ sidekickDir }, logger, onChange)
+      const handleEvent = getHandleEvent(watcher)
+
+      // These are the state files that the daemon writes during stageCavemanRemindersOnChange,
+      // which previously caused a self-sustaining ~160-fire feedback loop.
+      const stateFiles = [
+        '/project/.sidekick/sessions/test-session/state/reminder-throttle.json',
+        '/project/.sidekick/sessions/test-session/state/last-staged-persona.json',
+        '/project/.sidekick/sessions/test-session/state/some-other-state.json',
+      ]
+      for (const filePath of stateFiles) {
+        handleEvent('change', filePath)
+      }
+      await new Promise((r) => setTimeout(r, 200))
+
+      expect(onChange).not.toHaveBeenCalled()
     })
 
     it('clears pending debounce timers when stop() is called', async () => {

@@ -119,6 +119,7 @@ export class SessionCavemanWatcher {
   }
 
   private handleEvent(eventType: 'add' | 'change' | 'unlink', filePath: string): void {
+    if (path.basename(filePath) !== CAVEMAN_FILENAME) return
     const sessionId = extractSessionIdFromCavemanPath(filePath)
     if (!sessionId) {
       this.logger.warn('Could not extract session ID from caveman file path', { filePath })
