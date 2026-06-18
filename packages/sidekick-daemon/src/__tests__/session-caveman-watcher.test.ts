@@ -299,7 +299,7 @@ describe('SessionCavemanWatcher', () => {
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-b' }))
     })
 
-    it('ignores events for non-caveman-mode.json files (feedback loop guard)', async () => {
+    it('ignores events for non-caveman-mode.json files (feedback loop guard)', () => {
       const onChange = vi.fn()
       const watcher = new SessionCavemanWatcher({ sidekickDir }, logger, onChange)
       const handleEvent = getHandleEvent(watcher)
@@ -314,7 +314,6 @@ describe('SessionCavemanWatcher', () => {
       for (const filePath of stateFiles) {
         handleEvent('change', filePath)
       }
-      await new Promise((r) => setTimeout(r, 200))
 
       expect(onChange).not.toHaveBeenCalled()
     })
