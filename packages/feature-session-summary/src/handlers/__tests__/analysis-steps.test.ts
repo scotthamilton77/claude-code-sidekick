@@ -496,6 +496,10 @@ describe('orchestrateSideEffects', () => {
     const hasSnark = requests.some((r) => r.messages[0].content.includes('Snark:'))
     expect(hasSnark).toBe(false)
   })
+
+  it('default config has resumeMessages disabled', () => {
+    expect(DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages).toBe(false)
+  })
 })
 
 // ============================================================================
