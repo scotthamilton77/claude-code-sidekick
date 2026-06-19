@@ -33,6 +33,8 @@ export interface SetupCommandOptions {
   gitignore?: boolean // true = install, false = skip, undefined = not specified
   personas?: boolean // true = enable, false = disable, undefined = not specified
   alias?: boolean // true = install, false = remove, undefined = not specified
+  statusline?: boolean // true = install sidekick statusline, false = disable + remove, undefined = not specified
+  sessionSummary?: boolean // true = enable session-summary generation, false = disable, undefined = not specified
   apiKeyScope?: 'user' | 'project' // where to save API key (reads from OPENROUTER_API_KEY env)
   autoConfig?: 'auto' | 'manual'
   // Plugin installation flags
