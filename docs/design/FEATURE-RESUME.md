@@ -93,6 +93,28 @@ Managed via `sidekick-core` config system.
 | `RESUME_TEMPERATURE`    | `1.2`           | High temp for variety.                                            |
 | `RESUME_TIMEOUT`        | `30`            | Timeout in seconds.                                               |
 
+#### `resumeMessages` flag
+
+Resume message **generation** is controlled by the `session-summary` feature flag `resumeMessages` (default `false`). This is separate from the statusline's ability to *display* a previously generated resume message.
+
+| Flag | Default | Effect |
+| :--- | :------ | :----- |
+| `features.session-summary.settings.resumeMessages` | `false` | When `false`, the daemon skips resume generation entirely. Existing `resume-message.json` files are still consumed by the statusline at session start. |
+
+**Requirements:** `resumeMessages: true` only takes effect when `session-summary.enabled` is also `true`. The gate at `performAnalysis` suppresses all generation (including resume) when `enabled` is `false`.
+
+**On-demand display is unaffected.** The statusline reads `resume-message.json` directly — this is a point-in-time read, not a generation trigger. A `resume-message.json` from a previous session will still appear on the statusline even when `resumeMessages` is `false`; the flag only prevents writing new ones.
+
+To set via CLI:
+
+```bash
+# Enable resume generation
+sidekick config set features.session-summary.settings.resumeMessages true
+
+# Disable (default — fewer tokens, less benefit for most workflows)
+sidekick config set features.session-summary.settings.resumeMessages false
+```
+
 ## 5. Implementation Details
 
 ### 5.1 Legacy Parity
