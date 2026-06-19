@@ -497,10 +497,11 @@ export async function orchestrateSideEffects(
     sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
   }
 
-  // Resume message: generate when pivot detected OR when no resume exists yet
+  // Resume message: generate when pivot detected OR when no resume exists yet,
+  // and only when resume generation is enabled.
   // @see docs/design/FEATURE-RESUME.md §3.2
   const hasResume = await resumeMessageExists(summaryState, sessionId)
-  if (updatedSummary.pivot_detected || !hasResume) {
+  if (config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)) {
     sideEffects.push(generateResumeMessage(ctx, summaryState, eventContext, updatedSummary, config))
   }
 
