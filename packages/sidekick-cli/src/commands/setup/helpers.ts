@@ -145,14 +145,14 @@ export async function removeStatusline(settingsPath: string, logger?: Logger): P
 /** Detect which scopes currently hold a Sidekick statusline. */
 export async function detectStatuslineScopes(homeDir: string, projectDir: string): Promise<InstallScope[]> {
   const scopes: InstallScope[] = ['user', 'project', 'local']
-  const found: InstallScope[] = []
-  for (const scope of scopes) {
-    const settings = await readSettingsFile(statuslineSettingsPath(scope, homeDir, projectDir))
-    if (classifyStatusLine(settings.statusLine as { command?: string } | undefined) === 'sidekick') {
-      found.push(scope)
-    }
-  }
-  return found
+  // Independent file reads — run concurrently, then preserve scope order in the result.
+  const results = await Promise.all(
+    scopes.map(async (scope) => {
+      const settings = await readSettingsFile(statuslineSettingsPath(scope, homeDir, projectDir))
+      return classifyStatusLine(settings.statusLine as { command?: string } | undefined) === 'sidekick'
+    })
+  )
+  return scopes.filter((_, i) => results[i])
 }
 
 /**
