@@ -14,7 +14,7 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import type { Logger } from '@sidekick/types'
 import type { UserSetupStatus, ProjectSetupStatus } from '@sidekick/types'
-import { SetupStatusService, installGitignoreSection, validateOpenRouterKey } from '@sidekick/core'
+import { SetupStatusService, installGitignoreSection, validateOpenRouterKey, configSet } from '@sidekick/core'
 import { ensurePluginInstalled, detectInstalledScope } from './plugin-installer.js'
 import { detectShell, installAlias, uninstallAlias } from './shell-alias.js'
 import { serializeProfileYaml } from './user-profile-setup.js'
@@ -23,6 +23,7 @@ import {
   type SetupCommandResult,
   statuslineSettingsPath,
   configureStatusline,
+  removeStatusline,
   writeApiKeyToEnv,
   writePersonaConfig,
 } from './helpers.js'
@@ -39,6 +40,8 @@ export function hasScriptingFlags(options: SetupCommandOptions): boolean {
     options.marketplaceScope !== undefined ||
     options.pluginScope !== undefined ||
     options.statuslineScope !== undefined ||
+    options.statusline !== undefined ||
+    options.sessionSummary !== undefined ||
     options.gitignore !== undefined ||
     options.personas !== undefined ||
     options.apiKeyScope !== undefined ||
@@ -108,16 +111,44 @@ export async function runScripted(
   }
 
   // 1. Configure statusline if specified
-  if (options.statuslineScope) {
-    const settingsPath = statuslineSettingsPath(options.statuslineScope, homeDir, projectDir)
-
-    const wrote = await configureStatusline(settingsPath, logger)
-    if (wrote) {
-      stdout.write(`✓ Statusline configured (${options.statuslineScope}-level)\n`)
+  if (options.statusline === true || (options.statusline === undefined && options.statuslineScope)) {
+    const scope = options.statuslineScope ?? 'user'
+    const settingsPath = statuslineSettingsPath(scope, homeDir, projectDir)
+    const result = await configureStatusline(settingsPath, logger)
+    if (result === 'written') {
+      stdout.write(`✓ Statusline configured (${scope}: ${settingsPath})\n`)
       configuredCount++
+    } else if (result === 'dev-mode') {
+      stdout.write(`⚠ Statusline managed by dev-mode (skipped) at ${settingsPath}\n`)
     } else {
-      stdout.write(`⚠ Statusline managed by dev-mode (skipped)\n`)
+      stdout.write(
+        `⚠ A non-Sidekick statusline already exists at ${settingsPath}; left unchanged. To use Sidekick's statusline, manually edit or remove the existing one, then re-run setup.\n`
+      )
     }
+  } else if (options.statusline === false) {
+    const scope = options.statuslineScope ?? 'user'
+    const settingsPath = statuslineSettingsPath(scope, homeDir, projectDir)
+    const result = await removeStatusline(settingsPath, logger)
+    stdout.write(`${result === 'removed' ? '✓' : '-'} Sidekick statusline ${result} (${scope}: ${settingsPath})\n`)
+    configSet('features.statusline.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
+    // Only implicitly disable session-summary if --session-summary is not explicitly set (it takes precedence)
+    if (options.sessionSummary === undefined) {
+      configSet('features.session-summary.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
+      stdout.write(`✓ Session insights disabled (they only render in the statusline) — features.yaml (${scope})\n`)
+    }
+    configuredCount++
+  }
+
+  // Session-summary toggle (independent of statusline disable above)
+  if (options.sessionSummary !== undefined) {
+    const scope = options.statuslineScope ?? 'user'
+    configSet('features.session-summary.enabled', String(options.sessionSummary), {
+      scope,
+      projectRoot: projectDir,
+      homeDir,
+    })
+    stdout.write(`✓ Session insights ${options.sessionSummary ? 'enabled' : 'disabled'} — features.yaml (${scope})\n`)
+    configuredCount++
   }
 
   // 2. Configure gitignore if specified

@@ -11,7 +11,6 @@ import { PassThrough } from 'node:stream'
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
 
@@ -39,6 +38,8 @@ const {
   mockInstallAlias,
   mockIsAliasInRcFile,
   mockConfigureStatusline,
+  mockDetectStatuslineScopes,
+  mockConfigGet,
   mockSetDevMode,
 } = vi.hoisted(() => ({
   mockRunDoctorCheck: vi.fn(),
@@ -59,6 +60,8 @@ const {
   mockInstallAlias: vi.fn(),
   mockIsAliasInRcFile: vi.fn(),
   mockConfigureStatusline: vi.fn(),
+  mockDetectStatuslineScopes: vi.fn(),
+  mockConfigGet: vi.fn(),
   mockSetDevMode: vi.fn(),
 }))
 
@@ -94,6 +97,7 @@ vi.mock('@sidekick/core', async (importOriginal) => {
     removeLegacyGitignoreSection: mockRemoveLegacyGitignoreSection,
     findZombieDaemons: mockFindZombieDaemons,
     killZombieDaemons: mockKillZombieDaemons,
+    configGet: mockConfigGet,
   }
 })
 
@@ -112,6 +116,7 @@ vi.mock('../helpers.js', async (importOriginal) => {
   return {
     ...actual,
     configureStatusline: mockConfigureStatusline,
+    detectStatuslineScopes: mockDetectStatuslineScopes,
   }
 })
 
@@ -209,6 +214,8 @@ describe('runDoctor', () => {
     mockInstallAlias.mockClear()
     mockIsAliasInRcFile.mockClear()
     mockConfigureStatusline.mockClear()
+    mockDetectStatuslineScopes.mockClear()
+    mockConfigGet.mockClear()
     mockSetDevMode.mockClear()
 
     // Default healthy state
@@ -221,6 +228,11 @@ describe('runDoctor', () => {
     mockDetectShell.mockReturnValue({ name: 'zsh', rcFile: '.zshrc' })
     mockIsAliasInRcFile.mockReturnValue(true)
     mockSetDevMode.mockResolvedValue(undefined)
+    mockDetectStatuslineScopes.mockResolvedValue(['user'])
+    // Default: session-summary enabled, snarkyMessages true, resumeMessages false
+    mockConfigGet.mockReturnValue({
+      value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -588,7 +600,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('none')
     mockDetectGitignoreStatus.mockResolvedValue('missing')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockInstallGitignoreSection.mockResolvedValue({ status: 'installed' })
     mockEnsurePluginInstalled.mockResolvedValue({ pluginScope: 'user' })
     mockKillZombieDaemons.mockResolvedValue([])
@@ -623,7 +635,7 @@ describe('runDoctor', () => {
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectPluginLiveness.mockResolvedValue('inactive')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockKillZombieDaemons.mockResolvedValue([])
     mockIsAliasInRcFile.mockReturnValue(true)
 
@@ -678,7 +690,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockKillZombieDaemons.mockResolvedValue([
       { pid: 1234, killed: true },
       { pid: 5678, killed: false, error: 'EPERM' },
@@ -796,7 +808,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
@@ -816,7 +828,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(false) // dev-mode managed
+    mockConfigureStatusline.mockResolvedValue('dev-mode') // dev-mode managed
     mockKillZombieDaemons.mockResolvedValue([])
     mockIsAliasInRcFile.mockReturnValue(true)
 
@@ -842,6 +854,77 @@ describe('runDoctor', () => {
     })
     expect(getOutput()).toContain('No fixable issues found')
     expect(result.exitCode).toBe(0)
+  })
+
+  // --------------------------------------------------------------------------
+  // Session insights (--only=session-summary)
+  // --------------------------------------------------------------------------
+
+  describe('session-summary check', () => {
+    it('reports session insights as disabled when session-summary.enabled is false', async () => {
+      mockConfigGet.mockReturnValue({ value: { enabled: false, settings: {} } })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'session-summary' })
+      const output = getOutput()
+      expect(output).toContain('Session insights: disabled (reminders-only)')
+      expect(output).toMatch(/⚠/)
+    })
+
+    it('reports per-output insight state when enabled with snarky on and resume off', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'session-summary' })
+      const output = getOutput()
+      expect(output).toContain('Session insights: analysis ✓')
+      expect(output).toContain('snarky ✓')
+      expect(output).toContain('resume ✗')
+      expect(output).toMatch(/✓/)
+    })
+
+    it('reports resume enabled when resumeMessages is true', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: false, resumeMessages: true } },
+      })
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'session-summary' })
+      const output = getOutput()
+      expect(output).toContain('snarky ✗')
+      expect(output).toContain('resume ✓')
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Cross-scope statusline advisory
+  // --------------------------------------------------------------------------
+
+  describe('cross-scope statusline advisory', () => {
+    it('emits multi-scope advisory when statusline present at multiple scopes', async () => {
+      mockDetectStatuslineScopes.mockResolvedValue(['user', 'project'])
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'statusline' })
+      const output = getOutput()
+      expect(output).toContain('Sidekick statusline present at multiple scopes')
+      expect(output).toContain('user')
+      expect(output).toContain('project')
+    })
+
+    it('does not emit multi-scope advisory when statusline is at only one scope', async () => {
+      mockDetectStatuslineScopes.mockResolvedValue(['user'])
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'statusline' })
+      const output = getOutput()
+      expect(output).not.toContain('Sidekick statusline present at multiple scopes')
+    })
+
+    it('does not emit multi-scope advisory when no statusline scopes found', async () => {
+      mockDetectStatuslineScopes.mockResolvedValue([])
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir, only: 'statusline' })
+      const output = getOutput()
+      expect(output).not.toContain('Sidekick statusline present at multiple scopes')
+    })
   })
 
   // --------------------------------------------------------------------------

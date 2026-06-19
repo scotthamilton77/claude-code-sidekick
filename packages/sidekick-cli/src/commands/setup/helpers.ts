@@ -33,6 +33,8 @@ export interface SetupCommandOptions {
   gitignore?: boolean // true = install, false = skip, undefined = not specified
   personas?: boolean // true = enable, false = disable, undefined = not specified
   alias?: boolean // true = install, false = remove, undefined = not specified
+  statusline?: boolean // true = install sidekick statusline, false = disable + remove, undefined = not specified
+  sessionSummary?: boolean // true = enable session-summary generation, false = disable, undefined = not specified
   apiKeyScope?: 'user' | 'project' // where to save API key (reads from OPENROUTER_API_KEY env)
   autoConfig?: 'auto' | 'manual'
   // Plugin installation flags
@@ -56,6 +58,23 @@ export interface SetupCommandOptions {
 
 export const STATUSLINE_COMMAND = 'npx @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR'
 
+export type StatusLineKind = 'sidekick' | 'dev-mode' | 'foreign' | 'none'
+
+/**
+ * Classify the ownership of an existing statusLine command entry.
+ * - 'none'     — no command set
+ * - 'dev-mode' — managed by sidekick dev-mode (uses dev-sidekick binary)
+ * - 'sidekick' — managed by a published sidekick release
+ * - 'foreign'  — set by something else
+ */
+export function classifyStatusLine(existing: { command?: string } | undefined): StatusLineKind {
+  const command = existing?.command
+  if (!command) return 'none'
+  if (command.includes('dev-sidekick')) return 'dev-mode'
+  if (command.includes('@scotthamilton77/sidekick') || command.includes('sidekick statusline')) return 'sidekick'
+  return 'foreign'
+}
+
 // ============================================================================
 // Path Resolution
 // ============================================================================
@@ -76,18 +95,25 @@ export function statuslineSettingsPath(scope: InstallScope, homeDir: string, pro
 // Config Writers
 // ============================================================================
 
-/**
- * Write statusline config to Claude Code settings.json.
- * Returns true if written, false if skipped (e.g. dev-mode statusline detected).
- */
-export async function configureStatusline(settingsPath: string, logger?: Logger): Promise<boolean> {
-  const settings = await readSettingsFile(settingsPath)
+export type ConfigureStatuslineResult = 'written' | 'dev-mode' | 'foreign'
 
-  // Guard: don't overwrite dev-mode statusline
-  const existing = settings.statusLine as { command?: string } | undefined
-  if (existing?.command?.includes('dev-sidekick')) {
+/**
+ * Write Sidekick's statusline into settings.json.
+ * - 'dev-mode': dev-mode statusline present, left untouched.
+ * - 'foreign':  a non-Sidekick statusline present, NOT overwritten.
+ * - 'written':  Sidekick statusline written (or updated).
+ */
+export async function configureStatusline(settingsPath: string, logger?: Logger): Promise<ConfigureStatuslineResult> {
+  const settings = await readSettingsFile(settingsPath)
+  const kind = classifyStatusLine(settings.statusLine as { command?: string } | undefined)
+
+  if (kind === 'dev-mode') {
     logger?.warn('Statusline managed by dev-mode, skipping overwrite', { path: settingsPath })
-    return false
+    return 'dev-mode'
+  }
+  if (kind === 'foreign') {
+    logger?.warn('Foreign statusline present, not overwriting', { path: settingsPath })
+    return 'foreign'
   }
 
   settings.statusLine = {
@@ -97,7 +123,36 @@ export async function configureStatusline(settingsPath: string, logger?: Logger)
 
   await writeSettingsFile(settingsPath, settings)
   logger?.info('Statusline configured', { path: settingsPath })
-  return true
+  return 'written'
+}
+
+export type RemoveStatuslineResult = 'removed' | 'dev-mode' | 'foreign' | 'absent'
+
+/** Remove the statusLine entry only if it is Sidekick's. */
+export async function removeStatusline(settingsPath: string, logger?: Logger): Promise<RemoveStatuslineResult> {
+  const settings = await readSettingsFile(settingsPath)
+  const kind = classifyStatusLine(settings.statusLine as { command?: string } | undefined)
+  if (kind === 'none') return 'absent'
+  if (kind === 'dev-mode') return 'dev-mode'
+  if (kind === 'foreign') return 'foreign'
+
+  delete settings.statusLine
+  await writeSettingsFile(settingsPath, settings)
+  logger?.info('Sidekick statusline removed', { path: settingsPath })
+  return 'removed'
+}
+
+/** Detect which scopes currently hold a Sidekick statusline. */
+export async function detectStatuslineScopes(homeDir: string, projectDir: string): Promise<InstallScope[]> {
+  const scopes: InstallScope[] = ['user', 'project', 'local']
+  // Independent file reads — run concurrently, then preserve scope order in the result.
+  const results = await Promise.all(
+    scopes.map(async (scope) => {
+      const settings = await readSettingsFile(statuslineSettingsPath(scope, homeDir, projectDir))
+      return classifyStatusLine(settings.statusLine as { command?: string } | undefined) === 'sidekick'
+    })
+  )
+  return scopes.filter((_, i) => results[i])
 }
 
 /**

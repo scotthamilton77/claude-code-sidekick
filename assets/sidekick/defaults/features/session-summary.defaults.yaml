@@ -2,7 +2,9 @@
 # This file defines default values for the session summary feature.
 # Override in ~/.sidekick/features.yaml or .sidekick/features.yaml under features.session-summary
 
-# Enable or disable the session summary feature
+# Master switch for the session-summary feature. When false, NO session-summary
+# LLM generation occurs (analysis/title/intent, snarky comment, resume message).
+# Persona selection/injection is independent and unaffected.
 enabled: true
 
 settings:
@@ -54,6 +56,9 @@ settings:
 
   # Enable snarky/humorous comments in summaries
   snarkyMessages: true
+  # Generate resume ("welcome back") messages. Default false — historically more
+  # tokens than benefit. Set true to re-enable. Requires `enabled: true`.
+  resumeMessages: false
 
   # Countdown configuration for summary refresh timing
   # Counts ToolResult events (each tool use decrements by 1)

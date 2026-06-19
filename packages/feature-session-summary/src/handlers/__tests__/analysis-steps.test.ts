@@ -466,7 +466,7 @@ describe('orchestrateSideEffects', () => {
       createEventContext(),
       SESSION_ID,
       summaryState,
-      { ...DEFAULT_SESSION_SUMMARY_CONFIG, snarkyMessages: false }, // disable snarky
+      { ...DEFAULT_SESSION_SUMMARY_CONFIG, snarkyMessages: false, resumeMessages: true }, // disable snarky, enable resume
       current,
       updated
     )
@@ -495,6 +495,32 @@ describe('orchestrateSideEffects', () => {
     // The resume prompt contains "Resume:" and the snarky prompt contains "Snark:"
     const hasSnark = requests.some((r) => r.messages[0].content.includes('Snark:'))
     expect(hasSnark).toBe(false)
+  })
+
+  it('default config has resumeMessages disabled', () => {
+    expect(DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages).toBe(false)
+  })
+
+  it('skips resume message when resumeMessages config is false', async () => {
+    const updated = createMockSummary()
+    llm.queueResponses(['Snarky comment'])
+
+    // resumeMessages false (default); snarky stays on so something still runs
+    const config = { ...DEFAULT_SESSION_SUMMARY_CONFIG, resumeMessages: false }
+
+    await orchestrateSideEffects(
+      ctx,
+      createEventContext(),
+      SESSION_ID,
+      summaryState,
+      config,
+      null, // initial analysis would normally trigger resume (no resume exists)
+      updated
+    )
+
+    const requests = llm.recordedRequests
+    const hasResume = requests.some((r) => r.messages[0].content.includes('Resume:'))
+    expect(hasResume).toBe(false)
   })
 })
 

@@ -25,6 +25,7 @@ import {
   type PluginInstallationStatus,
   toErrorMessage,
   type PluginLivenessStatus,
+  configGet,
 } from '@sidekick/core'
 import { ensurePluginInstalled } from './plugin-installer.js'
 import { detectShell, installAlias, isAliasInRcFile } from './shell-alias.js'
@@ -33,6 +34,7 @@ import {
   type SetupCommandResult,
   statuslineSettingsPath,
   configureStatusline,
+  detectStatuslineScopes,
   formatApiKeyScopes,
   formatApiKeySource,
   getPluginStatusIcon,
@@ -58,6 +60,7 @@ const DOCTOR_CHECK_NAMES = [
   'llm-config',
   'legacy-state',
   'build-identity',
+  'session-summary',
 ] as const
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 
@@ -239,11 +242,13 @@ async function runDoctorFixes(
     stdout.write('Fixing: Statusline\n')
     const settingsPath = statuslineSettingsPath('user', homeDir, projectDir)
     const wrote = await configureStatusline(settingsPath, logger)
-    if (wrote) {
+    if (wrote === 'written') {
       stdout.write('  ✓ Statusline configured at user scope\n')
       fixedCount++
-    } else {
+    } else if (wrote === 'dev-mode') {
       stdout.write('  ⚠ Statusline managed by dev-mode (skipped)\n')
+    } else {
+      stdout.write('  ⚠ Foreign statusline present, not overwritten (skipped)\n')
     }
   }
 
@@ -576,6 +581,37 @@ export async function runDoctor(
   // --- LLM config migration check (non-blocking WARN) ---
   if (shouldRun('llm-config')) {
     runLlmConfigCheck(projectDir, homeDir, stdout, logger)
+  }
+
+  // --- Session-summary / session insights check ---
+  if (shouldRun('session-summary')) {
+    let ss: { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } } = {}
+    try {
+      const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
+      ss = (ssResult?.value as typeof ss) ?? {}
+    } catch {
+      // config absent or invalid — doctor must remain resilient; fall through with defaults
+    }
+    const enabled = ss.enabled ?? true
+    const s = ss.settings ?? {}
+    if (!enabled) {
+      stdout.write('⚠ Session insights: disabled (reminders-only)\n')
+    } else {
+      const mark = (b: boolean | undefined, dflt: boolean): string => ((b ?? dflt) ? '✓' : '✗')
+      stdout.write(
+        `✓ Session insights: analysis ✓  snarky ${mark(s.snarkyMessages, true)}  resume ${mark(s.resumeMessages, false)}\n`
+      )
+    }
+  }
+
+  // --- Cross-scope statusline advisory ---
+  if (shouldRun('statusline')) {
+    const slScopes = await detectStatuslineScopes(homeDir, projectDir)
+    if (slScopes.length > 1) {
+      stdout.write(
+        `• Sidekick statusline present at multiple scopes (${slScopes.join(', ')}); project/local override user.\n`
+      )
+    }
   }
 
   // --- Auto-configure consistency check ---

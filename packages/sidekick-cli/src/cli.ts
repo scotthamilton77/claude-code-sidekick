@@ -85,6 +85,9 @@ interface ParsedArgs {
   userProfileInterests?: string
   // Status writer flag
   writeStatus?: boolean
+  // Reminders-only mode flags
+  statusline?: boolean
+  sessionSummary?: boolean
 }
 
 interface RunCliOptions {
@@ -128,6 +131,8 @@ const CLI_OPTIONS = {
     'personas',
     'alias',
     'write-status',
+    'statusline',
+    'session-summary',
   ] as const,
   string: [
     'project-dir',
@@ -164,7 +169,7 @@ const KNOWN_KEYS = new Set<string>([
  * Parse CLI arguments using a well-tested open-source parser to reduce bespoke flag handling.
  * Throws UnknownOptionError for any unrecognized switches.
  */
-function parseArgs(argv: string[]): ParsedArgs {
+export function parseArgs(argv: string[]): ParsedArgs {
   const parsed = yargsParser(argv, {
     boolean: [...CLI_OPTIONS.boolean],
     string: [...CLI_OPTIONS.string],
@@ -191,6 +196,8 @@ function parseArgs(argv: string[]): ParsedArgs {
   const hasGitignoreFlag = argv.some((arg) => arg === '--gitignore' || arg === '--no-gitignore')
   const hasPersonasFlag = argv.some((arg) => arg === '--personas' || arg === '--no-personas')
   const hasAliasFlag = argv.some((arg) => arg === '--alias' || arg === '--no-alias')
+  const hasStatuslineFlag = argv.some((arg) => arg === '--statusline' || arg === '--no-statusline')
+  const hasSessionSummaryFlag = argv.some((arg) => arg === '--session-summary' || arg === '--no-session-summary')
 
   return {
     command,
@@ -224,6 +231,8 @@ function parseArgs(argv: string[]): ParsedArgs {
     marketplaceScope: parsed['marketplace-scope'] as 'user' | 'project' | 'local' | undefined,
     pluginScope: parsed['plugin-scope'] as 'user' | 'project' | 'local' | undefined,
     alias: hasAliasFlag ? Boolean(parsed.alias) : undefined,
+    statusline: hasStatuslineFlag ? Boolean(parsed.statusline) : undefined,
+    sessionSummary: hasSessionSummaryFlag ? Boolean(parsed['session-summary']) : undefined,
     userProfileName: parsed['user-profile-name'] as string | undefined,
     userProfileRole: parsed['user-profile-role'] as string | undefined,
     userProfileInterests: parsed['user-profile-interests'] as string | undefined,
@@ -617,6 +626,8 @@ Examples:
       marketplaceScope: parsed.marketplaceScope,
       pluginScope: parsed.pluginScope,
       alias: parsed.alias,
+      statusline: parsed.statusline,
+      sessionSummary: parsed.sessionSummary,
       userProfileName: parsed.userProfileName,
       userProfileRole: parsed.userProfileRole,
       userProfileInterests: parsed.userProfileInterests,

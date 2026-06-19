@@ -7,7 +7,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PassThrough } from 'node:stream'
-import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
 import type { SetupCommandOptions } from '../helpers.js'
@@ -25,6 +24,7 @@ const {
   mockUninstallAlias,
   mockSerializeProfileYaml,
   mockConfigureStatusline,
+  mockRemoveStatusline,
   mockWriteApiKeyToEnv,
   mockWritePersonaConfig,
   mockGetUserStatus,
@@ -33,6 +33,7 @@ const {
   mockWriteProjectStatus,
   mockValidateOpenRouterKey,
   mockInstallGitignoreSection,
+  mockConfigSet,
 } = vi.hoisted(() => ({
   mockEnsurePluginInstalled: vi.fn(),
   mockDetectInstalledScope: vi.fn(),
@@ -41,6 +42,7 @@ const {
   mockUninstallAlias: vi.fn(),
   mockSerializeProfileYaml: vi.fn(),
   mockConfigureStatusline: vi.fn(),
+  mockRemoveStatusline: vi.fn(),
   mockWriteApiKeyToEnv: vi.fn(),
   mockWritePersonaConfig: vi.fn(),
   mockGetUserStatus: vi.fn(),
@@ -49,6 +51,7 @@ const {
   mockWriteProjectStatus: vi.fn(),
   mockValidateOpenRouterKey: vi.fn(),
   mockInstallGitignoreSection: vi.fn(),
+  mockConfigSet: vi.fn(),
 }))
 
 // ============================================================================
@@ -75,6 +78,7 @@ vi.mock('@sidekick/core', async (importOriginal) => {
     SetupStatusService: MockSetupStatusService,
     installGitignoreSection: mockInstallGitignoreSection,
     validateOpenRouterKey: mockValidateOpenRouterKey,
+    configSet: mockConfigSet,
   }
 })
 
@@ -98,6 +102,7 @@ vi.mock('../helpers.js', async (importOriginal) => {
   return {
     ...actual,
     configureStatusline: mockConfigureStatusline,
+    removeStatusline: mockRemoveStatusline,
     writeApiKeyToEnv: mockWriteApiKeyToEnv,
     writePersonaConfig: mockWritePersonaConfig,
   }
@@ -199,6 +204,7 @@ describe('runScripted', () => {
     mockUninstallAlias.mockClear()
     mockSerializeProfileYaml.mockClear()
     mockConfigureStatusline.mockClear()
+    mockRemoveStatusline.mockClear()
     mockWriteApiKeyToEnv.mockClear()
     mockWritePersonaConfig.mockClear()
     mockGetUserStatus.mockClear()
@@ -207,12 +213,15 @@ describe('runScripted', () => {
     mockWriteProjectStatus.mockClear()
     mockValidateOpenRouterKey.mockClear()
     mockInstallGitignoreSection.mockClear()
+    mockConfigSet.mockClear()
 
     // Defaults
     mockGetProjectStatus.mockResolvedValue(null)
     mockWriteProjectStatus.mockResolvedValue(undefined)
     mockEnsurePluginInstalled.mockResolvedValue({ pluginScope: 'user' })
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
+    mockRemoveStatusline.mockResolvedValue('removed')
+    mockConfigSet.mockReturnValue({ domain: 'features', path: [], value: false, filePath: '/tmp/features.yaml' })
     mockInstallGitignoreSection.mockResolvedValue({ status: 'installed' })
     mockDetectShell.mockReturnValue({ name: 'zsh', rcFile: '.zshrc' })
     mockInstallAlias.mockReturnValue('installed')
@@ -298,10 +307,91 @@ describe('runScripted', () => {
   })
 
   it('reports statusline dev-mode skip', async () => {
-    mockConfigureStatusline.mockResolvedValue(false)
+    mockConfigureStatusline.mockResolvedValue('dev-mode')
     const { stdout, getOutput } = createStdout()
     await runScripted(projectDir, logger, stdout, { homeDir, statuslineScope: 'user' }, false)
     expect(getOutput()).toContain('dev-mode (skipped)')
+  })
+
+  it('--no-statusline removes sidekick statusline and disables both statusline and session-summary', async () => {
+    mockRemoveStatusline.mockResolvedValue('removed')
+    const { stdout, getOutput } = createStdout()
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false, statuslineScope: 'user' }, false)
+    expect(mockRemoveStatusline).toHaveBeenCalled()
+    const output = getOutput()
+    expect(output).toContain('removed')
+    expect(output).toContain('user')
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.statusline.enabled',
+      'false',
+      expect.objectContaining({ scope: 'user' })
+    )
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'false',
+      expect.objectContaining({ scope: 'user' })
+    )
+    expect(output).toContain('Session insights disabled')
+  })
+
+  it('--no-statusline uses project scope when statuslineScope is project', async () => {
+    mockRemoveStatusline.mockResolvedValue('removed')
+    const { stdout } = createStdout()
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false, statuslineScope: 'project' }, false)
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.statusline.enabled',
+      'false',
+      expect.objectContaining({ scope: 'project' })
+    )
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'false',
+      expect.objectContaining({ scope: 'project' })
+    )
+  })
+
+  it('--no-statusline defaults scope to user when statuslineScope is not specified', async () => {
+    mockRemoveStatusline.mockResolvedValue('removed')
+    const { stdout } = createStdout()
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false }, false)
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.statusline.enabled',
+      'false',
+      expect.objectContaining({ scope: 'user' })
+    )
+  })
+
+  it('--no-session-summary writes session-summary.enabled=false at chosen scope', async () => {
+    const { stdout, getOutput } = createStdout()
+    await runScripted(projectDir, logger, stdout, { homeDir, sessionSummary: false, statuslineScope: 'project' }, false)
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'false',
+      expect.objectContaining({ scope: 'project' })
+    )
+    expect(getOutput()).toContain('disabled')
+    expect(getOutput()).toContain('project')
+  })
+
+  it('--session-summary=true enables session-summary at user scope by default', async () => {
+    const { stdout, getOutput } = createStdout()
+    await runScripted(projectDir, logger, stdout, { homeDir, sessionSummary: true }, false)
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'true',
+      expect.objectContaining({ scope: 'user' })
+    )
+    expect(getOutput()).toContain('enabled')
+  })
+
+  it('hasScriptingFlags returns true for statusline flag', () => {
+    expect(hasScriptingFlags({ statusline: false })).toBe(true)
+    expect(hasScriptingFlags({ statusline: true })).toBe(true)
+  })
+
+  it('hasScriptingFlags returns true for sessionSummary flag', () => {
+    expect(hasScriptingFlags({ sessionSummary: false })).toBe(true)
+    expect(hasScriptingFlags({ sessionSummary: true })).toBe(true)
   })
 
   // --------------------------------------------------------------------------

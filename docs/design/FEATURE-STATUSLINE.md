@@ -259,9 +259,75 @@ const utilization = (inputTokens + outputTokens) / effectiveLimit;
 
 **Fallback:** If context metrics are unavailable, apply a 22.5% default reduction factor (based on observed overhead ratios).
 
-## 7. Invocation Model
+## 7. Setup and Scope
 
-### 7.1 Agent-Agnostic Design
+### 7.1 Scope Precedence
+
+The Sidekick statusline command is written into Claude Code's `settings.json`. This file exists at three scopes, each a separate path:
+
+| Scope | Path | Notes |
+| :---- | :--- | :----- |
+| `user` | `~/.claude/settings.json` | Applies to all projects for this user |
+| `project` | `<project>/.claude/settings.json` | Applies to this project for all users |
+| `local` | `<project>/.claude/settings.local.json` | Project-local, gitignored by convention |
+
+**Precedence (highest wins):** `local` > `project` > `user`
+
+If a `statusLine` entry exists at multiple scopes, Claude Code uses the highest-precedence one. The Sidekick setup wizard and scripted setup target a single scope at a time.
+
+### 7.2 Detection and Classification
+
+The setup helpers classify an existing `statusLine` entry by ownership before writing or removing:
+
+| Classification | Pattern | Behavior |
+| :------------- | :------ | :------- |
+| `sidekick` | Command includes `@scotthamilton77/sidekick` or `sidekick statusline` | Safe to overwrite or remove |
+| `dev-mode` | Command includes `dev-sidekick` | Left untouched (dev-mode manages this) |
+| `foreign` | Any other command | Not overwritten; user must edit manually |
+| `none` | No `statusLine` entry present | Safe to write |
+
+`classifyStatusLine(entry)` returns the classification; `configureStatusline(settingsPath)` and `removeStatusline(settingsPath)` use it to decide whether to act.
+
+### 7.3 Reminders-Only Mode (Bring-Your-Own Statusline)
+
+To run Sidekick with only persona injection and reminders — no session-summary LLM generation, no Sidekick statusline — use any of these paths:
+
+**Via setup wizard:**
+
+```bash
+sidekick setup
+# Answer "no" to "Enable Sidekick statusline?" — the wizard disables session insights and removes any Sidekick statusline at detected scopes.
+```
+
+**Via scripted flags:**
+
+```bash
+# Remove Sidekick statusline at user scope + disable session insights
+sidekick setup --no-statusline
+
+# Disable session insights independently (statusline untouched)
+sidekick setup --no-session-summary
+```
+
+**Via config commands:**
+
+```bash
+sidekick config set features.session-summary.enabled false
+sidekick config set features.statusline.enabled false
+```
+
+**Restoring insights later:**
+
+```bash
+sidekick config set features.session-summary.enabled true
+sidekick setup --statusline  # re-install the statusline command
+```
+
+**If you use your own statusline script**, Sidekick will detect it as `foreign` and refuse to overwrite it. You can still enable/disable session insight generation independently of the statusline command. The `{title}` and `{summary}` data Sidekick writes to state files is available to any script that reads `.sidekick/sessions/{id}/state/session-summary.json`.
+
+## 8. Invocation Model
+
+### 8.1 Agent-Agnostic Design
 
 The statusline is invoked by agent-specific hook scripts, not directly by the agent. This allows Sidekick to support multiple agents (Claude Code today, potentially Gemini/Codex tomorrow).
 
@@ -270,7 +336,7 @@ The statusline is invoked by agent-specific hook scripts, not directly by the ag
            (e.g., sidekick-hook.sh)
 ```
 
-### 7.2 CLI Command
+### 8.2 CLI Command
 
 ```bash
 sidekick.cli statusline [--format <json|text>]
@@ -279,7 +345,7 @@ sidekick.cli statusline [--format <json|text>]
 - **Default**: Outputs the rendered ANSI string.
 - **`--format json`**: Outputs the raw data structure (useful for debugging or custom external renderers).
 
-### 7.3 Hook Script Integration
+### 8.3 Hook Script Integration
 
 Agent hook scripts call the statusline after returning hook results:
 
@@ -289,16 +355,16 @@ echo "$hook_result"                    # Return hook response to agent
 sidekick.cli statusline 2>/dev/null    # Render statusline (errors suppressed)
 ```
 
-## 8. Resolution of Open Questions
+## 9. Resolution of Open Questions
 
-### 8.1 Template Engine
+### 9.1 Template Engine
 
 **Decision**: Use a **custom lightweight interpolator**.
 
 - **Rationale**: Full template engines (Handlebars/EJS) are too heavy for the <50ms requirement.
 - **Implementation**: Regex-based replacement of `{key}`. Support simple conditional blocks if needed (e.g., `[?branch ...]`), but keep it simple for V1.
 
-### 8.2 Stale State Handling
+### 9.2 Stale State Handling
 
 **Decision**: **Graceful Fallback** (aligned with `docs/design/flow.md` §6).
 
@@ -316,14 +382,14 @@ Staleness detection indicates whether the Daemon is actively running and updatin
 
 Per `docs/design/flow.md` §6.1, missing state is acceptable degradation—CLI continues with defaults.
 
-### 8.3 Hook Contract
+### 9.3 Hook Contract
 
-**Decision**: Agent hook scripts invoke `sidekick.cli statusline` (see §7).
+**Decision**: Agent hook scripts invoke `sidekick.cli statusline` (see §8).
 
 - Claude Code calls the agent-specific hook script as part of its settings.json statusline configuration (e.g., `sidekick-hook.sh`) calls the CLI after returning hook results.
 - No complex schema negotiation needed; the CLI outputs the formatted string to stdout.
 
-### 8.4 Refresh Cadence
+### 9.4 Refresh Cadence
 
 **Decision**: **Pull-based (On-Demand)**.
 
@@ -331,7 +397,7 @@ Per `docs/design/flow.md` §6.1, missing state is acceptable degradation—CLI c
 - It does **not** poll in the background.
 - The **Daemon** updates the state files in the background (Push model to state files), ensuring that when the Statusline reads them, they are reasonably fresh.
 
-### 8.5 Monitoring UI Integration
+### 9.5 Monitoring UI Integration
 
 The Statusline feature emits events conforming to the `SidekickEvent` schema (see `docs/design/flow.md` §3.2). Since statusline rendering happens in the CLI, events use `source: "cli"`.
 
@@ -388,7 +454,7 @@ The Statusline feature emits events conforming to the `SidekickEvent` schema (se
 
 **Note**: Per `docs/design/flow.md` §3.3, these are internal events—they are logged but do not trigger handlers.
 
-## 9. Implementation Plan
+## 10. Implementation Plan
 
 1.  **Define Zod Schemas**: For `transcript-metrics.json`, `session-summary.json`, `resume-message.json`, and `StatuslineConfig`.
 2.  **Implement `StateReader`**: Robust JSON reading from `.sidekick/sessions/{id}/state/`.

@@ -497,10 +497,11 @@ export async function orchestrateSideEffects(
     sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
   }
 
-  // Resume message: generate when pivot detected OR when no resume exists yet
+  // Resume message: generate when pivot detected OR when no resume exists yet,
+  // and only when resume generation is enabled.
   // @see docs/design/FEATURE-RESUME.md §3.2
   const hasResume = await resumeMessageExists(summaryState, sessionId)
-  if (updatedSummary.pivot_detected || !hasResume) {
+  if (config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)) {
     sideEffects.push(generateResumeMessage(ctx, summaryState, eventContext, updatedSummary, config))
   }
 
@@ -563,7 +564,7 @@ export function emitAnalysisEvents(
 // Orchestrator
 // ============================================================================
 
-async function performAnalysis(
+export async function performAnalysis(
   event: TranscriptEvent,
   ctx: DaemonContext,
   summaryState: SessionSummaryStateAccessors,
@@ -572,6 +573,11 @@ async function performAnalysis(
 ): Promise<void> {
   const { context: eventContext, payload } = event
   const { sessionId } = eventContext
+
+  if (!ctx.config.getFeature('session-summary').enabled) {
+    ctx.logger.debug('Session summary disabled; skipping analysis', { sessionId, reason })
+    return
+  }
 
   try {
     // Reload countdown state on each execution so coalesced reruns get fresh bookmark/countdown

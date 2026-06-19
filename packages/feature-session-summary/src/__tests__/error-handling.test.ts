@@ -20,6 +20,7 @@ import {
   MockAssetResolver,
   MockTranscriptService,
   MockStateService,
+  MockConfigService,
 } from '@sidekick/testing-fixtures'
 import type { DaemonContext, LLMRequest, LLMResponse } from '@sidekick/types'
 import { updateSessionSummary, resetAnalysisGuard } from '../handlers/update-summary'
@@ -512,6 +513,26 @@ describe('Session Summary Error Handling', () => {
   })
 
   describe('Resume Message Error Handling', () => {
+    // Resume tests require resumeMessages=true (the config default is false since Task 1)
+    beforeEach(() => {
+      const config = new MockConfigService()
+      config.set({ features: { 'session-summary': { enabled: true, settings: { resumeMessages: true } } } })
+      ctx = createMockDaemonContext({
+        config,
+        logger,
+        handlers,
+        llm,
+        assets,
+        transcript,
+        stateService,
+        paths: {
+          projectDir: tempDir,
+          userConfigDir: tempDir + '/.sidekick',
+          projectConfigDir: tempDir + '/.sidekick',
+        },
+      })
+    })
+
     it('logs warning and continues when resume prompt template is missing', async () => {
       const sessionId = 'test-session-no-resume-prompt'
 
@@ -736,6 +757,26 @@ describe('Session Summary Error Handling', () => {
   })
 
   describe('Multiple Side-Effect Failures', () => {
+    // Resume tests require resumeMessages=true (the config default is false since Task 1)
+    beforeEach(() => {
+      const config = new MockConfigService()
+      config.set({ features: { 'session-summary': { enabled: true, settings: { resumeMessages: true } } } })
+      ctx = createMockDaemonContext({
+        config,
+        logger,
+        handlers,
+        llm,
+        assets,
+        transcript,
+        stateService,
+        paths: {
+          projectDir: tempDir,
+          userConfigDir: tempDir + '/.sidekick',
+          projectConfigDir: tempDir + '/.sidekick',
+        },
+      })
+    })
+
     it('handles both snarky and resume failures gracefully', async () => {
       const sessionId = 'test-session-multiple-side-effects'
 

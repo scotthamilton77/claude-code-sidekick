@@ -185,6 +185,64 @@ statusline:
     format: "{model} | {tokenPercentageActual}{title,wrapAt=80,prefix=' | ',wrapPrefix='\n'}"
 ```
 
+## Statusline Setup Flags
+
+The `setup` command exposes four flags (two boolean pairs) that control the statusline entry and session-summary generation in `settings.json`:
+
+| Flag | Effect |
+|------|--------|
+| `--statusline` | Write Sidekick's statusline entry at the chosen scope (default: user) |
+| `--no-statusline` | Remove Sidekick's statusline entry and disable session insights |
+| `--session-summary` | Enable session-summary LLM generation |
+| `--no-session-summary` | Disable session-summary LLM generation (reminders-only mode) |
+
+Scope is controlled by `--statusline-scope=<user|project|local>`. When not specified the default scope is `user`.
+
+### Scope Behavior and Precedence
+
+The statusline entry lives in a Claude Code `settings.json` file. Three scopes are recognised:
+
+| Scope | File | Precedence |
+|-------|------|------------|
+| `user` | `~/.claude/settings.json` | Lowest — applies across all projects |
+| `project` | `.claude/settings.json` | Overrides user |
+| `local` | `.claude/settings.local.json` | Highest — overrides project and user |
+
+When multiple scopes have a Sidekick statusline entry the most-local one wins. `sidekick doctor` reports a cross-scope advisory when more than one scope is active.
+
+### Detection Rules
+
+`setup` and `doctor` classify the existing `statusLine` entry before touching it:
+
+- **none** — no `statusLine` key present; safe to write
+- **sidekick** — Sidekick's own entry; will be updated or removed as requested
+- **dev-mode** — controlled by `pnpm sidekick dev-mode`; setup skips it automatically
+- **foreign** — belongs to another tool; setup will NOT overwrite it
+
+### Bring-Your-Own Statusline Recipe
+
+If you already use a custom statusline from another tool and want Sidekick's reminders and persona injections without the Sidekick statusline, disable it at setup time:
+
+```bash
+# Non-interactive: disable statusline + session insights at user scope
+npx @scotthamilton77/sidekick setup --no-statusline --statusline-scope=user
+
+# Or disable just session-summary generation (keeps statusline if you already have it)
+npx @scotthamilton77/sidekick setup --no-session-summary --statusline-scope=user
+```
+
+Alternatively, use the `config` CLI directly (no `setup` required):
+
+```bash
+# Disable session insights at user scope
+npx @scotthamilton77/sidekick config set features.session-summary.enabled false --scope=user
+
+# Disable the statusline feature flag (does not remove settings.json entry)
+npx @scotthamilton77/sidekick config set features.statusline.enabled false --scope=user
+```
+
+When `features.session-summary.enabled` is `false`, Sidekick skips all LLM generation (title analysis, snarky comments, resume messages) but still injects reminders and persona voice into the system prompt. Persona selection is independent and unaffected.
+
 ## See Also
 
 - [FEATURES.md](FEATURES.md) — Statusline overview and cross-references

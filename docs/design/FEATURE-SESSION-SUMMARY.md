@@ -326,30 +326,36 @@ The `payload.state` field contains the current summary state, enabling full reco
 
 This feature defines the `sessionSummary` configuration domain. Defaults are defined in the feature package; users may override in their config files.
 
-### 4.1 Feature Settings
+### 4.1 `enabled` — master gate
+
+When `enabled` is `false`, **no LLM generation occurs** for this feature. The gate is enforced at `performAnalysis` (the single chokepoint that all analysis dispatch paths funnel through). This means analysis, title/intent extraction, snarky messages, and resume messages are all suppressed.
+
+**Persona selection is independent.** `createFirstSummary` calls `ensurePersonaForSession` before dispatching to `performAnalysis`. The persona recovery path runs regardless of the `enabled` flag, so persona injection continues to work in reminders-only mode.
+
+### 4.2 Feature Settings
 
 ```yaml
-# .sidekick/features.yaml (sessionSummary section)
-features:
-  sessionSummary:
-    enabled: true # Master toggle
-    excerptLines: 80 # Transcript lines to analyze (≈3-5 messages)
-    filterToolMessages: true # Remove tool_use/tool_result from analysis
-    keepHistory: false # Keep backup of previous summary files
-    maxTitleWords: 8 # Maximum words for session_title
-    maxIntentWords: 12 # Maximum words for latest_intent
-    snarkyMessages: true # Generate snarky commentary on changes
+# .sidekick/features.yaml (under features.session-summary)
+enabled: true # Master toggle — when false, no LLM generation (analysis/snarky/resume). Persona unaffected.
+settings:
+  excerptLines: 80 # Transcript lines to analyze (≈3-5 messages)
+  includeToolMessages: true # Include tool_use/tool_result in analysis excerpt
+  keepHistory: false # Keep backup of previous summary files
+  maxTitleWords: 8 # Maximum words for session_title
+  maxIntentWords: 15 # Maximum words for latest_intent
+  snarkyMessages: true # Generate snarky commentary on changes
+  resumeMessages: false # Generate resume ("welcome back") messages. Default false. Requires enabled: true.
 
-    # Countdown-based throttling (tool uses before re-analysis)
-    countdown:
-      lowConfidence: 5 # confidence < 0.6
-      mediumConfidence: 10 # confidence 0.6-0.8
-      highConfidence: 10000 # confidence > 0.8 (effectively user-prompt only)
+  # Countdown-based throttling (tool uses before re-analysis)
+  countdown:
+    lowConfidence: 5 # confidence < 0.6
+    mediumConfidence: 10 # confidence 0.6-0.8
+    highConfidence: 10000 # confidence > 0.8 (effectively user-prompt only)
 
-    # Bookmark optimization thresholds
-    bookmark:
-      confidenceThreshold: 0.8 # Set bookmark when title reaches this confidence
-      resetThreshold: 0.7 # Reset bookmark if confidence drops below this
+  # Bookmark optimization thresholds
+  bookmark:
+    confidenceThreshold: 0.8 # Set bookmark when title reaches this confidence
+    resetThreshold: 0.7 # Reset bookmark if confidence drops below this
 ```
 
 ### 4.2 LLM Configuration

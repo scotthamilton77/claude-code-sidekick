@@ -53,6 +53,8 @@ export interface SessionSummaryConfig {
   maxSnarkyWords: number
   maxResumeWords: number
   snarkyMessages: boolean
+  /** Generate resume ("welcome back") messages. Default false — more tokens than benefit. */
+  resumeMessages: boolean
   countdown: {
     lowConfidence: number
     mediumConfidence: number
@@ -107,6 +109,7 @@ export const DEFAULT_SESSION_SUMMARY_CONFIG: SessionSummaryConfig = {
   maxSnarkyWords: 20,
   maxResumeWords: 20,
   snarkyMessages: true,
+  resumeMessages: false,
   countdown: {
     lowConfidence: 5,
     mediumConfidence: 10,
