@@ -187,7 +187,7 @@ statusline:
 
 ## Statusline Setup Flags
 
-The `setup` command exposes two flags that control the statusline entry in `settings.json`:
+The `setup` command exposes four flags (two boolean pairs) that control the statusline entry and session-summary generation in `settings.json`:
 
 | Flag | Effect |
 |------|--------|
