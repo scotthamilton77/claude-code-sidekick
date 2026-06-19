@@ -600,7 +600,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('none')
     mockDetectGitignoreStatus.mockResolvedValue('missing')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockInstallGitignoreSection.mockResolvedValue({ status: 'installed' })
     mockEnsurePluginInstalled.mockResolvedValue({ pluginScope: 'user' })
     mockKillZombieDaemons.mockResolvedValue([])
@@ -635,7 +635,7 @@ describe('runDoctor', () => {
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectPluginLiveness.mockResolvedValue('inactive')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockKillZombieDaemons.mockResolvedValue([])
     mockIsAliasInRcFile.mockReturnValue(true)
 
@@ -690,7 +690,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockKillZombieDaemons.mockResolvedValue([
       { pid: 1234, killed: true },
       { pid: 5678, killed: false, error: 'EPERM' },
@@ -808,7 +808,7 @@ describe('runDoctor', () => {
     mockKillZombieDaemons.mockResolvedValue([])
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(true)
+    mockConfigureStatusline.mockResolvedValue('written')
     mockIsAliasInRcFile.mockReturnValue(true)
 
     const { stdout, getOutput } = createStdout()
@@ -828,7 +828,7 @@ describe('runDoctor', () => {
     mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
     mockDetectPluginInstallation.mockResolvedValue('plugin')
     mockDetectGitignoreStatus.mockResolvedValue('installed')
-    mockConfigureStatusline.mockResolvedValue(false) // dev-mode managed
+    mockConfigureStatusline.mockResolvedValue('dev-mode') // dev-mode managed
     mockKillZombieDaemons.mockResolvedValue([])
     mockIsAliasInRcFile.mockReturnValue(true)
 

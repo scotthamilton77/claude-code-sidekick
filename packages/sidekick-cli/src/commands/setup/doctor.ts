@@ -242,11 +242,13 @@ async function runDoctorFixes(
     stdout.write('Fixing: Statusline\n')
     const settingsPath = statuslineSettingsPath('user', homeDir, projectDir)
     const wrote = await configureStatusline(settingsPath, logger)
-    if (wrote) {
+    if (wrote === 'written') {
       stdout.write('  ✓ Statusline configured at user scope\n')
       fixedCount++
-    } else {
+    } else if (wrote === 'dev-mode') {
       stdout.write('  ⚠ Statusline managed by dev-mode (skipped)\n')
+    } else {
+      stdout.write('  ⚠ Foreign statusline present, not overwritten (skipped)\n')
     }
   }
 
