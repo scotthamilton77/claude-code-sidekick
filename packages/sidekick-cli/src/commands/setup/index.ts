@@ -174,7 +174,7 @@ async function runStep2Statusline(
     // scope leaves a project/local override in place — insights keep rendering
     // and burning tokens. Disable at every scope where a Sidekick statusline was
     // detected, plus user scope as a baseline. Dedupe so each scope is written once.
-    const scopesToDisable: InstallScope[] = [...new Set([...detected, 'user'])]
+    const scopesToDisable: InstallScope[] = [...new Set<InstallScope>([...detected, 'user'])]
     for (const scope of scopesToDisable) {
       configSet('features.statusline.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
       configSet('features.session-summary.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
