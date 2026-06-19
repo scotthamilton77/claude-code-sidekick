@@ -170,9 +170,19 @@ async function runStep2Statusline(
       printStatus(ctx, result === 'removed' ? 'success' : 'info', `Statusline ${result} (${scope}: ${settingsPath})`)
     }
 
-    // Disable both features
+    // Disable both features at user scope
     configSet('features.statusline.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
     configSet('features.session-summary.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
+
+    // Config precedence is local > project > user, so a project/local override
+    // can re-enable session-summary and keep burning tokens. Be explicit about
+    // the scope we wrote and how to override it.
+    printStatus(ctx, 'success', 'Session insights disabled at user scope.')
+    printStatus(
+      ctx,
+      'info',
+      'If you have project- or local-level overrides, also run: sidekick config set features.session-summary.enabled false --scope=project'
+    )
 
     return { enabled: false, scope: 'user' }
   }
