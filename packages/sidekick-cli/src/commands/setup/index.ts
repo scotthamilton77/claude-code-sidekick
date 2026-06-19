@@ -21,6 +21,7 @@ import {
   installGitignoreSection,
   detectGitignoreStatus,
   validateOpenRouterKey,
+  configSet,
   type AllScopesDetectionResult,
 } from '@sidekick/core'
 import { printHeader, printStatus, promptSelect, promptConfirm, promptInput, type PromptContext } from './prompts.js'
@@ -32,6 +33,8 @@ import { hasScriptingFlags, runScripted } from './scripted.js'
 import {
   statuslineSettingsPath,
   configureStatusline,
+  removeStatusline,
+  detectStatuslineScopes,
   writeApiKeyToEnv,
   writePersonaConfig,
   getApiKeyStatusType,
@@ -96,6 +99,7 @@ interface WizardContext {
 }
 
 interface WizardState {
+  statuslineEnabled: boolean
   statuslineScope: InstallScope
   gitignoreStatus: GitignoreStatus
   wantPersonas: boolean
@@ -122,30 +126,58 @@ function printWizardHeader(stdout: NodeJS.WritableStream): void {
 }
 
 /**
- * Step 2: Configure statusline location.
- * Statusline scope must be equal to or narrower than plugin scope.
+ * Step 2: Configure statusline.
+ *
+ * Asks whether to enable the Sidekick statusline. When yes, prompts for scope,
+ * writes the statusline entry, and configures insight toggles. When no, disables
+ * both statusline and session-summary features and removes any existing entry.
+ *
+ * Returns { enabled, scope } — scope is the chosen or default scope.
  */
 async function runStep2Statusline(
   wctx: WizardContext,
   pluginScope: InstallScope,
   isDevMode: boolean
-): Promise<InstallScope> {
+): Promise<{ enabled: boolean; scope: InstallScope }> {
   const { ctx, homeDir, projectDir, logger } = wctx
 
   printHeader(ctx, 'Step 2: Statusline Configuration', 'Claude Code plugins cannot provide statusline config directly.')
 
-  // Dev-mode: force user scope
+  // Dev-mode: force user scope — skip the yes/no prompt
   if (isDevMode) {
     const settingsPath = statuslineSettingsPath('user', homeDir, projectDir)
-    const wrote = await configureStatusline(settingsPath, logger)
-    if (wrote) {
+    const result = await configureStatusline(settingsPath, logger)
+    if (result === 'written') {
       printStatus(ctx, 'success', 'Statusline configured at user scope (dev-mode active)')
     } else {
       printStatus(ctx, 'warning', 'Statusline managed by dev-mode (skipped)')
     }
-    return 'user'
+    return { enabled: true, scope: 'user' }
   }
 
+  // Ask the user whether to enable the statusline
+  const wantStatusline = await promptConfirm(ctx, 'Enable Sidekick statusline?', true)
+
+  if (!wantStatusline) {
+    // Insights only render in the statusline, so disable both
+    printStatus(ctx, 'info', 'Insights only render in the statusline, so they will be disabled too.')
+
+    // Detect and remove existing Sidekick statusline entries across all scopes
+    const detected = await detectStatuslineScopes(homeDir, projectDir)
+    for (const scope of detected) {
+      const settingsPath = statuslineSettingsPath(scope, homeDir, projectDir)
+      const result = await removeStatusline(settingsPath, logger)
+      printStatus(ctx, result === 'removed' ? 'success' : 'info', `Statusline ${result} (${scope}: ${settingsPath})`)
+    }
+
+    // Disable both features
+    configSet('features.statusline.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
+    configSet('features.session-summary.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
+
+    return { enabled: false, scope: 'user' }
+  }
+
+  // User wants statusline — prompt for scope
   const STATUSLINE_SCOPE_OPTIONS: Record<InstallScope, { label: string; description: string }> = {
     user: { label: 'User-level (~/.claude/settings.json)', description: 'Works in all projects' },
     project: { label: 'Project-level (.claude/settings.json)', description: 'Shared via git' },
@@ -166,17 +198,42 @@ async function runStep2Statusline(
     statuslineScope = await promptSelect(ctx, 'Where should sidekick configure your statusline?', options)
   }
 
-  // Configure statusline
+  // Write the statusline entry
   const settingsPath = statuslineSettingsPath(statuslineScope, homeDir, projectDir)
-
-  const wrote = await configureStatusline(settingsPath, logger)
-  if (wrote) {
+  const writeResult = await configureStatusline(settingsPath, logger)
+  if (writeResult === 'written') {
     printStatus(ctx, 'success', `Statusline configured in ${settingsPath}`)
-  } else {
+  } else if (writeResult === 'dev-mode') {
     printStatus(ctx, 'warning', 'Statusline managed by dev-mode (skipped)')
+  } else {
+    printStatus(ctx, 'warning', `A non-Sidekick statusline already exists at ${settingsPath} (left unchanged)`)
   }
 
-  return statuslineScope
+  // Insight toggles — only shown when statusline is enabled
+  printHeader(ctx, 'Configure Session Insights')
+
+  const wantAnalysis = await promptConfirm(ctx, 'Enable session analysis (title/intent)?', true)
+  configSet('features.session-summary.enabled', String(wantAnalysis), {
+    scope: statuslineScope,
+    projectRoot: projectDir,
+    homeDir,
+  })
+
+  const wantSnarky = await promptConfirm(ctx, 'Enable snarky comments?', true)
+  configSet('features.session-summary.settings.snarkyMessages', String(wantSnarky), {
+    scope: statuslineScope,
+    projectRoot: projectDir,
+    homeDir,
+  })
+
+  const wantResume = await promptConfirm(ctx, 'Enable resume messages?', false)
+  configSet('features.session-summary.settings.resumeMessages', String(wantResume), {
+    scope: statuslineScope,
+    projectRoot: projectDir,
+    homeDir,
+  })
+
+  return { enabled: true, scope: statuslineScope }
 }
 
 /**
@@ -493,12 +550,16 @@ async function writeStatusFiles(wctx: WizardContext, state: WizardState): Promis
  */
 function printSummary(wctx: WizardContext, state: WizardState): void {
   const { ctx } = wctx
-  const { statuslineScope, gitignoreStatus, wantPersonas, apiKeyHealth, autoConfig } = state
+  const { statuslineEnabled, statuslineScope, gitignoreStatus, wantPersonas, apiKeyHealth, autoConfig } = state
   const stdout = ctx.stdout
 
   printHeader(ctx, 'Summary')
-  const scopeLabel = { user: 'User-level', project: 'Project-level', local: 'Local' }[statuslineScope]
-  printStatus(ctx, 'success', `Statusline: ${scopeLabel}`)
+  if (statuslineEnabled) {
+    const scopeLabel = { user: 'User-level', project: 'Project-level', local: 'Local' }[statuslineScope]
+    printStatus(ctx, 'success', `Statusline: ${scopeLabel}`)
+  } else {
+    printStatus(ctx, 'info', 'Statusline: Disabled (reminders-only mode)')
+  }
 
   let gitignoreStatusType: 'success' | 'warning' | 'info'
   let gitignoreLabel: string
@@ -603,9 +664,11 @@ async function runWizard(
   // Force mode: statusline defaults to plugin scope (respects scope constraint)
   const forceStatuslineScope = pluginResult.pluginScope
   const forceEffectiveScope: InstallScope = isDevMode ? 'user' : forceStatuslineScope
-  const statuslineScope = force
-    ? forceEffectiveScope
+  const statuslineResult = force
+    ? { enabled: true, scope: forceEffectiveScope }
     : await runStep2Statusline(wctx, pluginResult.pluginScope, isDevMode)
+  const statuslineScope = statuslineResult.scope
+  const statuslineEnabled = statuslineResult.enabled
   const gitignoreStatus = await runStep3Gitignore(wctx, force)
   const { apiKeyHealth, apiKeyDetection } = force
     ? { apiKeyHealth: 'missing' as const, apiKeyDetection: null }
@@ -619,14 +682,15 @@ async function runWizard(
   // In force mode, configure statusline at same scope as plugin
   if (force) {
     const settingsPath = statuslineSettingsPath(forceEffectiveScope, homeDir, projectDir)
-    const wrote = await configureStatusline(settingsPath, logger)
-    if (!wrote) {
+    const result = await configureStatusline(settingsPath, logger)
+    if (result !== 'written') {
       stdout.write('⚠ Statusline managed by dev-mode (skipped)\n')
     }
   }
 
   // Collect state and finalize
   const state: WizardState = {
+    statuslineEnabled,
     statuslineScope,
     gitignoreStatus,
     wantPersonas,
