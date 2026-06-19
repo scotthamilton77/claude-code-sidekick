@@ -170,18 +170,21 @@ async function runStep2Statusline(
       printStatus(ctx, result === 'removed' ? 'success' : 'info', `Statusline ${result} (${scope}: ${settingsPath})`)
     }
 
-    // Disable both features at user scope
-    configSet('features.statusline.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
-    configSet('features.session-summary.enabled', 'false', { scope: 'user', projectRoot: projectDir, homeDir })
+    // Config precedence is local > project > user, so disabling only at user
+    // scope leaves a project/local override in place — insights keep rendering
+    // and burning tokens. Disable at every scope where a Sidekick statusline was
+    // detected, plus user scope as a baseline. Dedupe so each scope is written once.
+    const scopesToDisable: InstallScope[] = [...new Set([...detected, 'user'])]
+    for (const scope of scopesToDisable) {
+      configSet('features.statusline.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
+      configSet('features.session-summary.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
+    }
 
-    // Config precedence is local > project > user, so a project/local override
-    // can re-enable session-summary and keep burning tokens. Be explicit about
-    // the scope we wrote and how to override it.
-    printStatus(ctx, 'success', 'Session insights disabled at user scope.')
+    printStatus(ctx, 'success', `Session insights disabled at: ${scopesToDisable.join(', ')}.`)
     printStatus(
       ctx,
       'info',
-      'If you have project- or local-level overrides, also run: sidekick config set features.session-summary.enabled false --scope=project'
+      'If you have overrides at another scope, also run: sidekick config set features.session-summary.enabled false --scope=<scope>'
     )
 
     return { enabled: false, scope: 'user' }
@@ -509,7 +512,11 @@ async function runStep7ShellAlias(
  */
 async function writeStatusFiles(wctx: WizardContext, state: WizardState): Promise<void> {
   const { setupService } = wctx
-  const { statuslineScope, gitignoreStatus, apiKeyHealth, apiKeyDetection, autoConfig } = state
+  const { statuslineEnabled, statuslineScope, gitignoreStatus, apiKeyHealth, apiKeyDetection, autoConfig } = state
+
+  // When the user declined the statusline, record 'none' so downstream health
+  // checks don't treat the (unused) default scope as a live configuration.
+  const statuslineStatus = statuslineEnabled ? statuslineScope : 'none'
 
   const userStatus: UserSetupStatus = {
     version: 1,
@@ -519,7 +526,7 @@ async function writeStatusFiles(wctx: WizardContext, state: WizardState): Promis
       defaultStatuslineScope: statuslineScope,
       defaultApiKeyScope: 'user',
     },
-    statusline: statuslineScope,
+    statusline: statuslineStatus,
     apiKeys: {
       OPENROUTER_API_KEY: apiKeyDetection
         ? setupService.buildUserApiKeyStatus(apiKeyDetection)
@@ -544,7 +551,7 @@ async function writeStatusFiles(wctx: WizardContext, state: WizardState): Promis
     version: 1,
     lastUpdatedAt: new Date().toISOString(),
     autoConfigured: false,
-    statusline: statuslineScope,
+    statusline: statuslineStatus,
     apiKeys: {
       OPENROUTER_API_KEY: projectOpenRouterStatus,
       OPENAI_API_KEY: SetupStatusService.projectApiKeyStatusFromHealth('not-required'),

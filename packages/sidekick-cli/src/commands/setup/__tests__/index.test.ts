@@ -262,6 +262,61 @@ describe('wizard statusline flow', () => {
     )
   })
 
+  it('says "no" to statusline with project-scope detected → disables features at project AND user scope', async () => {
+    // Sidekick statusline was configured at project scope. Config precedence is
+    // local > project > user, so disabling only at user scope leaves the project
+    // override in place and insights keep burning tokens. The disable must be
+    // written at every detected scope plus user as a baseline.
+    mockDetectStatuslineScopes.mockResolvedValue(['project'])
+
+    const stdin = createStdin(['n', 'n', 'n', '1', '2'])
+    const { stdout } = createStdout()
+
+    await handleSetupCommand(projectDir, logger, stdout, {
+      homeDir,
+      stdin,
+    })
+
+    // statusline disabled at both project and user scope
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.statusline.enabled',
+      'false',
+      expect.objectContaining({ scope: 'project' })
+    )
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.statusline.enabled',
+      'false',
+      expect.objectContaining({ scope: 'user' })
+    )
+    // session-summary disabled at both project and user scope
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'false',
+      expect.objectContaining({ scope: 'project' })
+    )
+    expect(mockConfigSet).toHaveBeenCalledWith(
+      'features.session-summary.enabled',
+      'false',
+      expect.objectContaining({ scope: 'user' })
+    )
+  })
+
+  it('says "no" to statusline → writeStatusFiles records statusline: none in setup status', async () => {
+    // When the user declines the statusline, the persisted setup status must
+    // record statusline: 'none' — not the default/selected scope — so downstream
+    // health checks do not think statusline is configured.
+    const stdin = createStdin(['n', 'n', 'n', '1', '2'])
+    const { stdout } = createStdout()
+
+    await handleSetupCommand(projectDir, logger, stdout, {
+      homeDir,
+      stdin,
+    })
+
+    expect(mockWriteUserStatus).toHaveBeenCalledWith(expect.objectContaining({ statusline: 'none' }))
+    expect(mockWriteProjectStatus).toHaveBeenCalledWith(expect.objectContaining({ statusline: 'none' }))
+  })
+
   it('says "no" to statusline → calls detectStatuslineScopes and attempts removal of found scopes', async () => {
     mockDetectStatuslineScopes.mockResolvedValue(['user'])
     mockRemoveStatusline.mockResolvedValue('removed')
