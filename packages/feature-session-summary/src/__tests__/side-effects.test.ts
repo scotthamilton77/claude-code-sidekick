@@ -458,6 +458,26 @@ describe('Session Summary Side-Effects', () => {
   })
 
   describe('Resume Message Generation', () => {
+    // Resume tests require resumeMessages=true (the config default is false since Task 1)
+    beforeEach(() => {
+      const config = new MockConfigService()
+      config.set({ features: { 'session-summary': { enabled: true, settings: { resumeMessages: true } } } })
+      ctx = createMockDaemonContext({
+        config,
+        logger,
+        handlers,
+        llm,
+        assets,
+        transcript,
+        stateService,
+        paths: {
+          projectDir: tempDir,
+          userConfigDir: tempDir + '/.sidekick',
+          projectConfigDir: tempDir + '/.sidekick',
+        },
+      })
+    })
+
     it('generates resume message when pivot is detected', async () => {
       const sessionId = 'test-session-4'
 
