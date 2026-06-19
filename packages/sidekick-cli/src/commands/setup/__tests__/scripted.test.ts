@@ -7,7 +7,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PassThrough } from 'node:stream'
-import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
 import type { SetupCommandOptions } from '../helpers.js'

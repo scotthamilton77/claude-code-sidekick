@@ -11,7 +11,6 @@ import { PassThrough } from 'node:stream'
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Logger } from '@sidekick/types'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
 
