@@ -131,8 +131,11 @@ export async function runScripted(
     const result = await removeStatusline(settingsPath, logger)
     stdout.write(`${result === 'removed' ? '✓' : '-'} Sidekick statusline ${result} (${scope}: ${settingsPath})\n`)
     configSet('features.statusline.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
-    configSet('features.session-summary.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
-    stdout.write(`✓ Session insights disabled (they only render in the statusline) — features.yaml (${scope})\n`)
+    // Only implicitly disable session-summary if --session-summary is not explicitly set (it takes precedence)
+    if (options.sessionSummary === undefined) {
+      configSet('features.session-summary.enabled', 'false', { scope, projectRoot: projectDir, homeDir })
+      stdout.write(`✓ Session insights disabled (they only render in the statusline) — features.yaml (${scope})\n`)
+    }
     configuredCount++
   }
 

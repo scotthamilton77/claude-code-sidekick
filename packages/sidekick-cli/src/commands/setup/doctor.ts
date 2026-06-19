@@ -583,10 +583,13 @@ export async function runDoctor(
 
   // --- Session-summary / session insights check ---
   if (shouldRun('session-summary')) {
-    const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
-    const ss =
-      (ssResult?.value as { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } }) ??
-      {}
+    let ss: { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } } = {}
+    try {
+      const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
+      ss = (ssResult?.value as typeof ss) ?? {}
+    } catch {
+      // config absent or invalid — doctor must remain resilient; fall through with defaults
+    }
     const enabled = ss.enabled ?? true
     const s = ss.settings ?? {}
     if (!enabled) {
