@@ -518,6 +518,51 @@ Session data is stored in `.sidekick/sessions/<session-id>/state/session-summary
 
 Displays a real-time status bar in the Claude Code terminal showing model, token usage, cost, git branch, session title, and persona. Configurable format string with conditional rendering.
 
+### Reminders-Only / Bring-Your-Own Statusline
+
+If you already use a custom statusline from another tool, or simply want Sidekick's reminders and persona injections without the LLM-generated session insights, you can run Sidekick in reminders-only mode.
+
+**Option A: disable statusline + session insights together (non-interactive)**
+
+```bash
+# Removes Sidekick's statusline entry from settings.json and disables session insights.
+# Scope controls which settings.json is modified; defaults to user.
+npx @scotthamilton77/sidekick setup --no-statusline --statusline-scope=user
+```
+
+**Option B: keep the statusline but stop session-summary LLM generation**
+
+```bash
+npx @scotthamilton77/sidekick setup --no-session-summary --statusline-scope=user
+```
+
+**Option C: use `config set` directly (no wizard)**
+
+```bash
+# Disable session insights at user scope (affects all projects)
+npx @scotthamilton77/sidekick config set features.session-summary.enabled false --scope=user
+
+# Or scope it to a single project
+npx @scotthamilton77/sidekick config set features.session-summary.enabled false --scope=project
+```
+
+**What reminders-only mode does:**
+
+- Skips all LLM generation: session title/intent analysis, snarky comments, resume ("welcome back") messages.
+- Continues to inject reminders (pause-and-reflect, verify-completion) and persona voice into the system prompt as normal.
+- Persona selection and recovery are independent of session-summary and remain active.
+- `sidekick doctor` reports "Session insights: disabled (reminders-only)" when this mode is active.
+
+**Scope notes:**
+
+| Scope | Where it applies | Flag |
+|-------|-----------------|------|
+| `user` | All projects (`~/.sidekick/features.yaml`) | `--scope=user` |
+| `project` | This project only (`.sidekick/features.yaml`) | `--scope=project` |
+| `local` | This project, untracked (`.sidekick/features.local.yaml`) | `--scope=local` |
+
+Project scope overrides user scope; local scope overrides both. A project can override a user-level reminders-only setting by setting `session-summary.enabled: true` in `.sidekick/features.yaml`.
+
 ### Reminders
 
 A two-tier system:

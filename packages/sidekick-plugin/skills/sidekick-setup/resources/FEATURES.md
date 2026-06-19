@@ -23,7 +23,7 @@ reminders:
     # feature-specific settings
 
 session-summary:
-  enabled: <boolean>
+  enabled: <boolean>  # Master switch: false = no LLM generation (analysis, snarky, resume). Persona selection/injection is independent.
   settings:
     # feature-specific settings
 ```
@@ -96,6 +96,7 @@ Controls session title, intent tracking, and persona-driven messages.
 | `maxSnarkyWords` | number | 20 | Max words in snarky messages |
 | `maxResumeWords` | number | 20 | Max words in resume/welcome-back messages |
 | `snarkyMessages` | boolean | true | Enable snarky comments |
+| `resumeMessages` | boolean | false | Gate resume ("welcome back") message generation. Default false — more tokens than benefit. Requires `enabled: true` |
 | `countdown.lowConfidence` | number | 5 | Refresh after N tools (low) |
 | `countdown.mediumConfidence` | number | 10 | Refresh after N tools (medium) |
 | `countdown.highConfidence` | number | 10000 | Refresh after N tools (high) |

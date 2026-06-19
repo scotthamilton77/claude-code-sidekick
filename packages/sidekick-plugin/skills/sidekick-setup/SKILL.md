@@ -136,16 +136,22 @@ Based on doctor output, ask about unconfigured items:
 npx @scotthamilton77/sidekick setup [options]
 
 Options:
-  --statusline-scope=<user|project>  Configure statusline scope
-  --gitignore                        Update .gitignore
-  --no-gitignore                     Skip .gitignore
-  --personas                         Enable personas
-  --no-personas                      Disable personas
-  --user-profile-name=<name>         Set user profile name
-  --user-profile-role=<role>         Set user profile role
-  --user-profile-interests=<list>    Set interests (comma-separated)
-  --force                            Apply all defaults non-interactively
+  --statusline-scope=<user|project|local>  Configure statusline scope
+  --statusline                             Write Sidekick statusline entry at chosen scope
+  --no-statusline                          Remove Sidekick statusline entry + disable session insights
+  --session-summary                        Enable session-summary LLM generation
+  --no-session-summary                     Disable session-summary LLM generation (reminders-only mode)
+  --gitignore                              Update .gitignore
+  --no-gitignore                           Skip .gitignore
+  --personas                               Enable personas
+  --no-personas                            Disable personas
+  --user-profile-name=<name>              Set user profile name
+  --user-profile-role=<role>              Set user profile role
+  --user-profile-interests=<list>         Set interests (comma-separated)
+  --force                                  Apply all defaults non-interactively
 ```
+
+**Reminders-only / bring-your-own-statusline:** pass `--no-statusline` to remove Sidekick's statusline entry and disable session insights in one step. Pass `--no-session-summary` to keep the statusline but stop LLM generation. See [resources/STATUSLINE.md](resources/STATUSLINE.md) for scope behavior and the bring-your-own recipe.
 
 **Examples:**
 ```bash
