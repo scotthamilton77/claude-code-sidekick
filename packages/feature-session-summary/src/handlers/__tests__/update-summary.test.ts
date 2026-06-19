@@ -19,9 +19,10 @@ import {
   MockAssetResolver,
   MockTranscriptService,
   MockStateService,
+  MockConfigService,
 } from '@sidekick/testing-fixtures'
 import type { DaemonContext } from '@sidekick/types'
-import { updateSessionSummary, resetAnalysisGuard } from '../update-summary.js'
+import { updateSessionSummary, resetAnalysisGuard, performAnalysis } from '../update-summary.js'
 import type { TranscriptEvent } from '@sidekick/core'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -217,5 +218,103 @@ describe('updateSessionSummary event ordering', () => {
 
     // CoalescingGuard handles deferred runs internally — no explicit decision event emitted.
     // The 2 start/finish pairs above prove coalescing worked.
+  })
+})
+
+describe('performAnalysis enabled gate', () => {
+  let logger: MockLogger
+  let handlers: MockHandlerRegistry
+  let llm: MockLLMService
+  let assets: MockAssetResolver
+  let transcript: MockTranscriptService
+  let stateService: MockStateService
+  let config: MockConfigService
+  let ctx: DaemonContext
+  let tempDir: string
+
+  beforeEach(async () => {
+    resetAnalysisGuard()
+
+    logger = new MockLogger()
+    handlers = new MockHandlerRegistry()
+    llm = new MockLLMService()
+    assets = new MockAssetResolver()
+    transcript = new MockTranscriptService()
+    config = new MockConfigService()
+
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sidekick-enabled-gate-'))
+    stateService = new MockStateService(tempDir)
+
+    ctx = createMockDaemonContext({
+      logger,
+      handlers,
+      llm,
+      assets,
+      transcript,
+      stateService,
+      config,
+      paths: {
+        projectDir: tempDir,
+        userConfigDir: path.join(tempDir, '.sidekick'),
+        projectConfigDir: path.join(tempDir, '.sidekick'),
+      },
+    })
+
+    // Register required prompt templates
+    assets.register(
+      'prompts/session-summary.prompt.txt',
+      'Analyze this transcript: {{transcript}}\nPrevious: {{previousAnalysis}}'
+    )
+    assets.register('prompts/snarky-message.prompt.txt', 'Generate snark for: {{session_title}} - {{latest_intent}}')
+    assets.register(
+      'prompts/resume-message.prompt.txt',
+      'Generate resume for: {{sessionTitle}} ({{confidence}})\n{{latestIntent}}\n{{transcript}}'
+    )
+
+    transcript.setMockExcerptContent('User: Refactoring auth module\nAssistant: On it.')
+    transcript.setMetrics({ turnCount: 5, toolCount: 10, lastProcessedLine: 100 })
+  })
+
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true })
+  })
+
+  it('skips analysis entirely when session-summary is disabled', async () => {
+    const sessionId = 'test-enabled-gate'
+
+    // Disable the session-summary feature
+    config.set({ features: { 'session-summary': { enabled: false } } })
+
+    const event: TranscriptEvent = {
+      kind: 'transcript',
+      eventType: 'UserPrompt',
+      context: {
+        sessionId,
+        timestamp: Date.now(),
+      },
+      payload: {
+        lineNumber: 100,
+        content: 'Refactoring auth module',
+      },
+      metadata: {},
+    } as TranscriptEvent
+
+    await updateSessionSummary(event, ctx)
+    // Wait for any async work to settle
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+    // No LLM calls should have been made
+    expect(llm.recordedRequests).toHaveLength(0)
+
+    // No session-summary events should be emitted
+    const infoLogs = logger.getLogsByLevel('info')
+    const summaryEvents = infoLogs.filter(
+      (log) =>
+        typeof log.meta?.type === 'string' &&
+        (log.meta.type.startsWith('session-summary:') ||
+          log.meta.type === 'session-title:changed' ||
+          log.meta.type === 'intent:changed')
+    )
+    expect(summaryEvents).toHaveLength(0)
   })
 })

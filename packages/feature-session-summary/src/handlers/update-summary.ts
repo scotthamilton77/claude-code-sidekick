@@ -564,7 +564,7 @@ export function emitAnalysisEvents(
 // Orchestrator
 // ============================================================================
 
-async function performAnalysis(
+export async function performAnalysis(
   event: TranscriptEvent,
   ctx: DaemonContext,
   summaryState: SessionSummaryStateAccessors,
@@ -573,6 +573,11 @@ async function performAnalysis(
 ): Promise<void> {
   const { context: eventContext, payload } = event
   const { sessionId } = eventContext
+
+  if (!ctx.config.getFeature('session-summary').enabled) {
+    ctx.logger.debug('Session summary disabled; skipping analysis', { sessionId, reason })
+    return
+  }
 
   try {
     // Reload countdown state on each execution so coalesced reruns get fresh bookmark/countdown
