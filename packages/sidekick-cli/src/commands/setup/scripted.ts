@@ -122,7 +122,7 @@ export async function runScripted(
       stdout.write(`⚠ Statusline managed by dev-mode (skipped) at ${settingsPath}\n`)
     } else {
       stdout.write(
-        `⚠ A non-Sidekick statusline already exists at ${settingsPath}; left unchanged. Use --no-statusline to remove Sidekick's, or edit manually.\n`
+        `⚠ A non-Sidekick statusline already exists at ${settingsPath}; left unchanged. To use Sidekick's statusline, manually edit or remove the existing one, then re-run setup.\n`
       )
     }
   } else if (options.statusline === false) {
