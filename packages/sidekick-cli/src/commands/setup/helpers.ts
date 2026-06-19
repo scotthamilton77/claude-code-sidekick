@@ -56,6 +56,23 @@ export interface SetupCommandOptions {
 
 export const STATUSLINE_COMMAND = 'npx @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR'
 
+export type StatusLineKind = 'sidekick' | 'dev-mode' | 'foreign' | 'none'
+
+/**
+ * Classify the ownership of an existing statusLine command entry.
+ * - 'none'     — no command set
+ * - 'dev-mode' — managed by sidekick dev-mode (uses dev-sidekick binary)
+ * - 'sidekick' — managed by a published sidekick release
+ * - 'foreign'  — set by something else
+ */
+export function classifyStatusLine(existing: { command?: string } | undefined): StatusLineKind {
+  const command = existing?.command
+  if (!command) return 'none'
+  if (command.includes('dev-sidekick')) return 'dev-mode'
+  if (command.includes('@scotthamilton77/sidekick') || command.includes('sidekick statusline')) return 'sidekick'
+  return 'foreign'
+}
+
 // ============================================================================
 // Path Resolution
 // ============================================================================
