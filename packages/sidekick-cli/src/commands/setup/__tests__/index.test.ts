@@ -248,7 +248,7 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
     const output = getOutput()
     expect(output).toContain('Insights only render in the statusline')
@@ -274,7 +274,7 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
     expect(mockDetectStatuslineScopes).toHaveBeenCalled()
     expect(mockRemoveStatusline).toHaveBeenCalled()
@@ -300,7 +300,7 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
     expect(mockConfigureStatusline).toHaveBeenCalled()
   })
@@ -316,13 +316,9 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
-    expect(mockConfigSet).toHaveBeenCalledWith(
-      'features.session-summary.enabled',
-      'true',
-      expect.any(Object)
-    )
+    expect(mockConfigSet).toHaveBeenCalledWith('features.session-summary.enabled', 'true', expect.any(Object))
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.session-summary.settings.snarkyMessages',
       'true',
@@ -346,13 +342,9 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
-    expect(mockConfigSet).toHaveBeenCalledWith(
-      'features.session-summary.enabled',
-      'false',
-      expect.any(Object)
-    )
+    expect(mockConfigSet).toHaveBeenCalledWith('features.session-summary.enabled', 'false', expect.any(Object))
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.session-summary.settings.snarkyMessages',
       'false',
@@ -378,7 +370,7 @@ describe('wizard statusline flow', () => {
     await handleSetupCommand(projectDir, logger, stdout, {
       homeDir,
       stdin,
-    } as SetupCommandOptions)
+    })
 
     const output = getOutput()
     expect(output).toContain('non-Sidekick statusline')

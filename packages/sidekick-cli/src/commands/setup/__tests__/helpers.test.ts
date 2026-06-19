@@ -23,7 +23,9 @@ describe('classifyStatusLine', () => {
   })
 
   it('returns "sidekick" when command includes @scotthamilton77/sidekick', () => {
-    expect(classifyStatusLine({ command: 'npx @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR' })).toBe('sidekick')
+    expect(
+      classifyStatusLine({ command: 'npx @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR' })
+    ).toBe('sidekick')
   })
 
   it('returns "sidekick" when command includes "sidekick statusline"', () => {

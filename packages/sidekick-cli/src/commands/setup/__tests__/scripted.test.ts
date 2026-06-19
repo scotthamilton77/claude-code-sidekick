@@ -317,13 +317,7 @@ describe('runScripted', () => {
   it('--no-statusline removes sidekick statusline and disables both statusline and session-summary', async () => {
     mockRemoveStatusline.mockResolvedValue('removed')
     const { stdout, getOutput } = createStdout()
-    await runScripted(
-      projectDir,
-      logger,
-      stdout,
-      { homeDir, statusline: false, statuslineScope: 'user' },
-      false
-    )
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false, statuslineScope: 'user' }, false)
     expect(mockRemoveStatusline).toHaveBeenCalled()
     const output = getOutput()
     expect(output).toContain('removed')
@@ -344,13 +338,7 @@ describe('runScripted', () => {
   it('--no-statusline uses project scope when statuslineScope is project', async () => {
     mockRemoveStatusline.mockResolvedValue('removed')
     const { stdout } = createStdout()
-    await runScripted(
-      projectDir,
-      logger,
-      stdout,
-      { homeDir, statusline: false, statuslineScope: 'project' },
-      false
-    )
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false, statuslineScope: 'project' }, false)
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.statusline.enabled',
       'false',
@@ -366,13 +354,7 @@ describe('runScripted', () => {
   it('--no-statusline defaults scope to user when statuslineScope is not specified', async () => {
     mockRemoveStatusline.mockResolvedValue('removed')
     const { stdout } = createStdout()
-    await runScripted(
-      projectDir,
-      logger,
-      stdout,
-      { homeDir, statusline: false },
-      false
-    )
+    await runScripted(projectDir, logger, stdout, { homeDir, statusline: false }, false)
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.statusline.enabled',
       'false',
@@ -382,13 +364,7 @@ describe('runScripted', () => {
 
   it('--no-session-summary writes session-summary.enabled=false at chosen scope', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(
-      projectDir,
-      logger,
-      stdout,
-      { homeDir, sessionSummary: false, statuslineScope: 'project' },
-      false
-    )
+    await runScripted(projectDir, logger, stdout, { homeDir, sessionSummary: false, statuslineScope: 'project' }, false)
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.session-summary.enabled',
       'false',
@@ -400,13 +376,7 @@ describe('runScripted', () => {
 
   it('--session-summary=true enables session-summary at user scope by default', async () => {
     const { stdout, getOutput } = createStdout()
-    await runScripted(
-      projectDir,
-      logger,
-      stdout,
-      { homeDir, sessionSummary: true },
-      false
-    )
+    await runScripted(projectDir, logger, stdout, { homeDir, sessionSummary: true }, false)
     expect(mockConfigSet).toHaveBeenCalledWith(
       'features.session-summary.enabled',
       'true',

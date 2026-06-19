@@ -584,14 +584,18 @@ export async function runDoctor(
   // --- Session-summary / session insights check ---
   if (shouldRun('session-summary')) {
     const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
-    const ss = (ssResult?.value as { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } }) ?? {}
+    const ss =
+      (ssResult?.value as { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } }) ??
+      {}
     const enabled = ss.enabled ?? true
     const s = ss.settings ?? {}
     if (!enabled) {
       stdout.write('⚠ Session insights: disabled (reminders-only)\n')
     } else {
       const mark = (b: boolean | undefined, dflt: boolean): string => ((b ?? dflt) ? '✓' : '✗')
-      stdout.write(`✓ Session insights: analysis ✓  snarky ${mark(s.snarkyMessages, true)}  resume ${mark(s.resumeMessages, false)}\n`)
+      stdout.write(
+        `✓ Session insights: analysis ✓  snarky ${mark(s.snarkyMessages, true)}  resume ${mark(s.resumeMessages, false)}\n`
+      )
     }
   }
 
@@ -599,7 +603,9 @@ export async function runDoctor(
   if (shouldRun('statusline')) {
     const slScopes = await detectStatuslineScopes(homeDir, projectDir)
     if (slScopes.length > 1) {
-      stdout.write(`• Sidekick statusline present at multiple scopes (${slScopes.join(', ')}); project/local override user.\n`)
+      stdout.write(
+        `• Sidekick statusline present at multiple scopes (${slScopes.join(', ')}); project/local override user.\n`
+      )
     }
   }
 
