@@ -22,7 +22,7 @@ import { mkdir } from 'node:fs/promises'
 import { PassThrough, Writable } from 'node:stream'
 import yargsParser from 'yargs-parser'
 
-import type { ParsedHookInput, MinimalStateService } from '@sidekick/types'
+import type { ParsedHookInput, MinimalStateService, SessionType } from '@sidekick/types'
 
 /**
  * Version string injected at build time by esbuild.
@@ -241,13 +241,27 @@ export function parseArgs(argv: string[]): ParsedArgs {
 }
 
 /**
+ * Resolve the invocation context of the triggering Claude session.
+ *
+ * A subagent is identified by the presence of agent_id in the hook payload;
+ * a programmatic (claude -p) session by CLAUDE_CODE_ENTRYPOINT=sdk-cli. Anything
+ * else — including a missing entrypoint — is treated as an interactive session.
+ */
+export function resolveSessionType(agentId: string | undefined, entrypoint: string | undefined): SessionType {
+  if (agentId) return 'agent'
+  if (entrypoint === 'sdk-cli') return 'non-interactive'
+  return 'interactive'
+}
+
+/**
  * Parse hook input JSON from stdin.
  * Per CLI.md §3.1.1, the CLI extracts session_id directly from the hook input.
  *
  * @param stdinData - Raw JSON string from stdin (or undefined if not in hook mode)
+ * @param entrypoint - CLAUDE_CODE_ENTRYPOINT env value, used to resolve sessionType
  * @returns Parsed hook input with session_id, or undefined if parsing fails
  */
-export function parseHookInput(stdinData: string | undefined): ParsedHookInput | undefined {
+export function parseHookInput(stdinData: string | undefined, entrypoint?: string): ParsedHookInput | undefined {
   if (!stdinData?.trim()) {
     return undefined
   }
@@ -277,6 +291,7 @@ export function parseHookInput(stdinData: string | undefined): ParsedHookInput |
       permissionMode,
       agentId,
       agentType,
+      sessionType: resolveSessionType(agentId, entrypoint),
       raw,
     }
   } catch {
@@ -306,8 +321,9 @@ export function initializeRuntime(options: RunCliOptions): InitializeRuntimeResu
   const parsed = parseArgs(options.argv)
   const homeDir = options.homeDir ?? options.env?.HOME
 
-  // Parse hook input from stdin (per CLI.md §3.1.1)
-  const hookInput = parseHookInput(options.stdinData)
+  // Parse hook input from stdin (per CLI.md §3.1.1).
+  // CLAUDE_CODE_ENTRYPOINT distinguishes interactive (cli) from programmatic (sdk-cli) sessions.
+  const hookInput = parseHookInput(options.stdinData, options.env?.CLAUDE_CODE_ENTRYPOINT)
 
   const runtime = bootstrapRuntime({
     projectDir: parsed.projectDir,

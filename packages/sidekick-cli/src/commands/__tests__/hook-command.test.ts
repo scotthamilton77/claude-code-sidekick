@@ -498,6 +498,7 @@ describe('handleUnifiedHookCommand', () => {
     cwd: '/project/dir',
     hookEventName: 'SessionStart',
     permissionMode: 'default',
+    sessionType: 'interactive',
     raw: { session_id: 'test-session-123' },
   }
 

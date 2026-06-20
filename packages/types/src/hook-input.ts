@@ -10,6 +10,8 @@
 
 import { z } from 'zod'
 
+import type { SessionType } from './hook-events.js'
+
 // ============================================================================
 // Hook Input Schema (from Claude Code)
 // ============================================================================
@@ -301,6 +303,8 @@ export interface ParsedHookInput {
   agentId?: string
   /** Subagent type/name (present when hook fires inside a subagent) */
   agentType?: string
+  /** Invocation context resolved from agent_id + CLAUDE_CODE_ENTRYPOINT */
+  sessionType: SessionType
   /** Raw parsed payload for hook-specific fields */
   raw: Record<string, unknown>
 }

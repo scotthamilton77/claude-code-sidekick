@@ -317,4 +317,45 @@ describe('performAnalysis enabled gate', () => {
     )
     expect(summaryEvents).toHaveLength(0)
   })
+
+  it('skips analysis (no LLM call) for non-interactive sessions', async () => {
+    const sessionId = 'test-noninteractive-gate'
+
+    // Feature enabled — the only reason to skip must be the sessionType gate.
+    config.set({ features: { 'session-summary': { enabled: true } } })
+    ctx.sessionType = 'non-interactive'
+
+    const event: TranscriptEvent = {
+      kind: 'transcript',
+      eventType: 'UserPrompt',
+      context: { sessionId, timestamp: Date.now() },
+      payload: { lineNumber: 100, content: 'Refactoring auth module' },
+      metadata: {},
+    } as TranscriptEvent
+
+    await updateSessionSummary(event, ctx)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+    expect(llm.recordedRequests).toHaveLength(0)
+  })
+
+  it('runs analysis (LLM called) for interactive sessions', async () => {
+    const sessionId = 'test-interactive-gate'
+
+    config.set({ features: { 'session-summary': { enabled: true } } })
+    ctx.sessionType = 'interactive'
+
+    const event: TranscriptEvent = {
+      kind: 'transcript',
+      eventType: 'UserPrompt',
+      context: { sessionId, timestamp: Date.now() },
+      payload: { lineNumber: 100, content: 'Refactoring auth module' },
+      metadata: {},
+    } as TranscriptEvent
+
+    await updateSessionSummary(event, ctx)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+    expect(llm.recordedRequests.length).toBeGreaterThan(0)
+  })
 })

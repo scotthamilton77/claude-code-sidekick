@@ -438,6 +438,30 @@ function consumeReminder(ctx: RuntimeContext, hookName: string): HookResult {
 }
 ```
 
+### 6.3 Session-Type Gating
+
+Persona and caveman reminders only matter when a human is watching. Each hook
+event carries a `sessionType` on `event.context`, resolved by the CLI from the
+hook payload and `CLAUDE_CODE_ENTRYPOINT`:
+
+| sessionType | Detected by | Persona/caveman injection |
+|---|---|---|
+| `interactive` | `CLAUDE_CODE_ENTRYPOINT=cli` (or absent) | always |
+| `non-interactive` | `CLAUDE_CODE_ENTRYPOINT=sdk-cli` (`claude -p`) | suppressed unless opted in |
+| `agent` | `agent_id` present (Agent-tool subagent) | not gated here — subagents do not consume these reminders today (their carrier hooks never fire in a subagent); opt-in subagent injection is tracked in the Subagent-Aware epic |
+
+The consumption factory drops persona reminders (`remember-your-persona`,
+`persona-changed`) and the caveman reminder (`caveman-mode`) for
+`non-interactive` sessions unless the matching opt-in flag is set. Behavioral
+reminders (pause-and-reflect, verify-completion, …) are never gated. The single
+decision lives in `suppressReminderForSessionType`, reused by both the
+consumption factory and the PostCompact snapshot resolver. Reminders are still
+**staged** in full on the daemon (cheap, idempotent); suppression happens only at
+CLI consumption.
+
+Config (under `session-summary.settings.personas`, both default `false`):
+`injectPersonaIntoNonInteractiveSessions`, `injectCavemanIntoNonInteractiveSessions`.
+
 ## 7. Logging Events
 
 Aligned with `docs/design/flow.md` event taxonomy:

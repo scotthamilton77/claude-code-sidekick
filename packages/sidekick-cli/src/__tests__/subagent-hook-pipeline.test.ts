@@ -207,4 +207,35 @@ describe('subagent hook pipeline (IPC-free integration)', () => {
       expect(received[0].context.agentType).toBe('Plan')
     })
   })
+
+  describe('sessionType propagates raw JSON → parseHookInput → buildHookEvent → context', () => {
+    it('carries non-interactive sessionType onto event.context', async () => {
+      const received: HookEvent[] = []
+      registry.register({
+        id: 'session-type-pipeline',
+        priority: 50,
+        filter: { kind: 'hook', hooks: ['UserPromptSubmit'] },
+        handler: (event) => {
+          received.push(event as HookEvent)
+          return Promise.resolve()
+        },
+      })
+
+      const rawJson = JSON.stringify({
+        session_id: 'sess-noninteractive',
+        transcript_path: '/tmp/transcript.jsonl',
+        hook_event_name: 'UserPromptSubmit',
+        prompt: 'hello',
+      })
+
+      const parsed = parseHookInput(rawJson, 'sdk-cli')
+      expect(parsed!.sessionType).toBe('non-interactive')
+
+      const event = buildHookEvent('UserPromptSubmit', parsed!, 'corr-session-type')
+      await registry.invokeHook('UserPromptSubmit', event)
+
+      expect(received).toHaveLength(1)
+      expect(received[0].context.sessionType).toBe('non-interactive')
+    })
+  })
 })

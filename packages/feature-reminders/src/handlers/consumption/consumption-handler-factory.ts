@@ -20,6 +20,7 @@ import { ReminderEvents } from '../../events.js'
 import type { CLIContext, HookName, StagedReminder, HookEvent } from '@sidekick/types'
 import { isCLIContext, isHookEvent } from '@sidekick/types'
 import { CLIStagingReader } from '../../cli-staging-reader.js'
+import { suppressReminderForSessionType, type SessionTypeGateConfig } from './session-type-gate.js'
 
 /** Parameters passed to the onConsume callback */
 export interface OnConsumeParams {
@@ -123,8 +124,13 @@ export function createConsumptionHandler(context: RuntimeContext, config: Consum
         sessionId,
       })
 
-      // Get all reminders sorted by priority (highest first)
-      const reminders = reader.listReminders(hook)
+      // Get all reminders sorted by priority (highest first), then drop persona/
+      // caveman reminders that this session type should not receive (e.g. claude -p).
+      const personaConfig =
+        cliCtx.config.getFeature<{ personas?: SessionTypeGateConfig }>('session-summary').settings?.personas ?? {}
+      const reminders = reader
+        .listReminders(hook)
+        .filter((r) => !suppressReminderForSessionType(r.name, event.context.sessionType, personaConfig))
       if (reminders.length === 0) {
         return { response: {} }
       }

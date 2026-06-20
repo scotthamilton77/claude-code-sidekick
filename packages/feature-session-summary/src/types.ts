@@ -86,6 +86,10 @@ export interface SessionSummaryConfig {
     persistThroughClear?: boolean
     /** Persona-reminder caveman mode level (default 'off'). When non-off, the persona-voice reminder is replaced by a compact caveman directive and the statusline shows the level. */
     cavemanMode?: CavemanLevel
+    /** Inject the active persona into non-interactive (claude -p) sessions. Default false — no human reads them. */
+    injectPersonaIntoNonInteractiveSessions?: boolean
+    /** Inject the caveman directive into non-interactive (claude -p) sessions. Default false. */
+    injectCavemanIntoNonInteractiveSessions?: boolean
   }
 }
 
@@ -130,6 +134,8 @@ export const DEFAULT_SESSION_SUMMARY_CONFIG: SessionSummaryConfig = {
     weights: {},
     persistThroughClear: true,
     cavemanMode: 'off',
+    injectPersonaIntoNonInteractiveSessions: false,
+    injectCavemanIntoNonInteractiveSessions: false,
   },
 }
 

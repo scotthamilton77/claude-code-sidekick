@@ -7,6 +7,7 @@
  * @see docs/design/CORE-RUNTIME.md §4.1 Runtime Context
  */
 
+import type { SessionType } from './hook-events.js'
 import type { HandlerRegistry } from './handler-registry.js'
 import type { LLMProvider, ProfileProviderFactory } from './llm.js'
 import type { Logger } from './logger.js'
@@ -77,6 +78,13 @@ export interface DaemonContext extends BaseContext {
   personaClearCache?: {
     consume(): string | null
   }
+  /**
+   * Invocation context of the session being processed (interactive/non-interactive).
+   * Set from the parent session's hooks (subagent hooks are ignored so they don't
+   * clobber the parent type). Gates expensive summary/snarky/resume work that no
+   * human reads. Absent ⇒ treated as interactive.
+   */
+  sessionType?: SessionType
 }
 
 /**
