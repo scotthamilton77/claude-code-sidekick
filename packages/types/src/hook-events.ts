@@ -14,7 +14,7 @@
 
 /**
  * Invocation context for the Claude session that triggered the hook.
- * - `interactive`: a human-driven Claude Code session (CLAUDE_CODE_ENTRYPOINT=cli)
+ * - `interactive`: a human-driven Claude Code session (the default — CLAUDE_CODE_ENTRYPOINT=cli or absent)
  * - `agent`: an Agent-tool subagent (hook payload carries agent_id)
  * - `non-interactive`: a programmatic session (claude -p / CLAUDE_CODE_ENTRYPOINT=sdk-cli)
  *
