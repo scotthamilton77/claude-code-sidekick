@@ -124,3 +124,8 @@ settings:
     # When non-off, the persona-voice reminder is replaced by a compact caveman
     # directive and the statusline shows the level.
     cavemanMode: "off"
+    # Inject persona/caveman into non-interactive (claude -p) sessions. Default
+    # false — no human reads a programmatic session, so the voice is wasted tokens.
+    # Set true to opt back in.
+    injectPersonaIntoNonInteractiveSessions: false
+    injectCavemanIntoNonInteractiveSessions: false

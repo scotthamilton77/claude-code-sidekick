@@ -122,6 +122,7 @@ describe('buildHookEvent', () => {
     cwd: '/project/dir',
     hookEventName: 'SessionStart',
     permissionMode: 'default',
+    sessionType: 'interactive',
     raw: {},
   }
   const correlationId = 'correlation-123'
@@ -640,6 +641,7 @@ describe('handleHookCommand', () => {
     cwd: '/project/dir',
     hookEventName: 'SessionStart',
     permissionMode: 'default',
+    sessionType: 'interactive',
     raw: { session_id: 'test-session-123' },
   }
 
@@ -798,6 +800,7 @@ describe('handleHookCommand', () => {
         cwd: '/project',
         hookEventName: 'UserPromptSubmit',
         permissionMode: 'default',
+        sessionType: 'interactive',
         raw: {
           session_id: 'test-session',
           transcript_path: '/path/transcript.jsonl',
@@ -867,6 +870,7 @@ describe('handleHookCommand', () => {
         cwd: '/project',
         hookEventName: 'SessionStart',
         permissionMode: 'default',
+        sessionType: 'interactive',
         raw: {
           // Only system fields — buildHookInput will return {}
           session_id: 'test-session',

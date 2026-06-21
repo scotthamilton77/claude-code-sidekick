@@ -64,6 +64,7 @@ describe('parseHookInput', () => {
       cwd: '/project/dir',
       hookEventName: 'SessionStart',
       permissionMode: 'strict',
+      sessionType: 'interactive',
       raw: input,
     })
   })
@@ -140,6 +141,36 @@ describe('parseHookInput', () => {
 
     expect(result?.agentId).toBeUndefined()
     expect(result?.agentType).toBeUndefined()
+  })
+})
+
+describe('parseHookInput — sessionType detection', () => {
+  test('resolves "agent" when agent_id is present (regardless of entrypoint)', () => {
+    const input = { session_id: 'sess-a', hook_event_name: 'PreToolUse', agent_id: 'agent-xyz' }
+    const result = parseHookInput(JSON.stringify(input), 'cli')
+
+    expect(result?.sessionType).toBe('agent')
+  })
+
+  test('resolves "non-interactive" when no agent_id and entrypoint is sdk-cli', () => {
+    const input = { session_id: 'sess-p', hook_event_name: 'UserPromptSubmit' }
+    const result = parseHookInput(JSON.stringify(input), 'sdk-cli')
+
+    expect(result?.sessionType).toBe('non-interactive')
+  })
+
+  test('resolves "interactive" when no agent_id and entrypoint is cli', () => {
+    const input = { session_id: 'sess-i', hook_event_name: 'UserPromptSubmit' }
+    const result = parseHookInput(JSON.stringify(input), 'cli')
+
+    expect(result?.sessionType).toBe('interactive')
+  })
+
+  test('defaults to "interactive" when entrypoint is absent', () => {
+    const input = { session_id: 'sess-d', hook_event_name: 'SessionStart' }
+    const result = parseHookInput(JSON.stringify(input))
+
+    expect(result?.sessionType).toBe('interactive')
   })
 })
 

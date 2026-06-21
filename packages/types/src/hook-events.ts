@@ -13,6 +13,17 @@
 // ============================================================================
 
 /**
+ * Invocation context for the Claude session that triggered the hook.
+ * - `interactive`: a human-driven Claude Code session (the default — CLAUDE_CODE_ENTRYPOINT=cli or absent)
+ * - `agent`: an Agent-tool subagent (hook payload carries agent_id)
+ * - `non-interactive`: a programmatic session (claude -p / CLAUDE_CODE_ENTRYPOINT=sdk-cli)
+ *
+ * Used to gate persona/caveman injection and expensive session-summary ops that
+ * only make sense when a human is watching.
+ */
+export type SessionType = 'interactive' | 'agent' | 'non-interactive'
+
+/**
  * Base context shared by all events.
  * Provides correlation and tracing capabilities.
  */
@@ -29,6 +40,8 @@ export interface EventContext {
   agentId?: string
   /** Subagent type/name (present when event fires inside a subagent) */
   agentType?: string
+  /** Invocation context of the triggering session (interactive/agent/non-interactive) */
+  sessionType?: SessionType
 }
 
 /**

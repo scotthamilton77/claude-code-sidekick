@@ -32,6 +32,7 @@ import type {
   SubagentStartHookEvent,
   SubagentStopHookEvent,
   SubagentEventContext,
+  EventContext,
 } from '@sidekick/types'
 import { HOOK_NAMES } from '@sidekick/types'
 import { buildCLIContext, registerCLIFeatures } from '../context.js'
@@ -125,17 +126,6 @@ const CLI_COMMAND_TO_HOOK: Record<string, HookName> = {
   'pre-compact': 'PreCompact',
   'subagent-start': 'SubagentStart',
   'subagent-stop': 'SubagentStop',
-}
-
-/**
- * Shared context for all hook events.
- */
-interface EventContext {
-  sessionId: string
-  timestamp: number
-  correlationId: string
-  agentId?: string
-  agentType?: string
 }
 
 /**
@@ -354,6 +344,7 @@ export function buildHookEvent(hookName: HookName, input: ParsedHookInput, corre
     correlationId,
     ...(input.agentId !== undefined && { agentId: input.agentId }),
     ...(input.agentType !== undefined && { agentType: input.agentType }),
+    sessionType: input.sessionType,
   }
 
   switch (hookName) {

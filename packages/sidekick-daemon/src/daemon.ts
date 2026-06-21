@@ -55,6 +55,7 @@ import type {
   RuntimePaths,
   ProfileProviderFactory as ProfileProviderFactoryInterface,
   CleanupReason,
+  SessionType,
 } from '@sidekick/types'
 import type { LLMProvider } from '@sidekick/shared-providers'
 import { homedir } from 'os'
@@ -74,6 +75,7 @@ import {
   getCavemanConfigDefault,
   getPersonaInjectionEnabled,
   shouldRunStartupCleanup,
+  nextStoredSessionType,
 } from './daemon-helpers.js'
 import { writePid, writeToken, cleanup, setupErrorHandlers } from './daemon-io.js'
 import { TimerManager } from './daemon-timer-manager.js'
@@ -122,6 +124,14 @@ export class Daemon {
   private sessionLogWriter: SessionLogWriter
   /** In-memory compaction snapshots keyed by sessionId. Populated by PreCompact, consumed by PostCompact. */
   private readonly compactionSnapshots = new Map<string, string>()
+
+  /**
+   * Parent session type keyed by sessionId. Only updated by parent hooks
+   * (interactive/non-interactive); subagent 'agent' hooks share the parent
+   * sessionId and are ignored so they cannot flip the stored type. Surfaced onto
+   * DaemonContext.sessionType to gate expensive session-summary work.
+   */
+  private readonly sessionTypes = new Map<string, SessionType>()
 
   /** Cache persona for handoff on clear. */
   private cachePersonaForClear(personaId: string): void {
@@ -642,6 +652,12 @@ export class Daemon {
    * Uses the same infrastructure as the IPC handlers for message generation.
    */
   private async regenerateMessagesForSession(sessionId: string): Promise<void> {
+    // Snarky/resume regeneration is an expensive LLM op no human reads in a
+    // non-interactive (claude -p) session — skip it, mirroring the performAnalysis gate.
+    if (this.sessionTypes.get(sessionId) === 'non-interactive') {
+      this.logger.debug('Non-interactive session; skipping message regeneration', { sessionId })
+      return
+    }
     this.logger.info('Regenerating messages after persona change', { sessionId })
 
     try {
@@ -754,6 +770,14 @@ export class Daemon {
     }
 
     const { sessionId, correlationId } = event.context ?? {}
+
+    // Track the parent session's invocation type. Subagent hooks ('agent') share
+    // the parent sessionId, so nextStoredSessionType ignores them — only
+    // interactive/non-interactive parent hooks define the session's type.
+    if (sessionId) {
+      const next = nextStoredSessionType(this.sessionTypes.get(sessionId), event.context?.sessionType)
+      if (next !== undefined) this.sessionTypes.set(sessionId, next)
+    }
 
     // Create request-scoped logger with session and correlation context
     // This logger is passed through the call chain for full request tracing
@@ -903,6 +927,7 @@ export class Daemon {
         profileFactory: undefined as never,
         orchestrator: this.orchestrator,
         personaClearCache: { consume: () => this.consumeCachedPersona() },
+        sessionType: this.sessionTypes.get(sessionId) ?? 'interactive',
       }
 
       const [personaContext, userProfileContext] = await Promise.all([
@@ -990,6 +1015,8 @@ export class Daemon {
     const log = options?.logger ?? this.logger
     const sessionId = event.context?.sessionId
     if (sessionId) {
+      // Release the tracked session type (set lazily again if the session restarts).
+      this.sessionTypes.delete(sessionId)
       // Capture persona for clear handoff before shutting down services
       const payload = event.payload as { endReason?: string }
       log.info('[persona-lifecycle] ClearHandoff: handleSessionEnd entered', {
@@ -1449,6 +1476,7 @@ export class Daemon {
       personaClearCache: {
         consume: () => this.consumeCachedPersona(),
       },
+      sessionType: this.sessionTypes.get(sessionId) ?? 'interactive',
     }
 
     // Update handler registry with session info and providers

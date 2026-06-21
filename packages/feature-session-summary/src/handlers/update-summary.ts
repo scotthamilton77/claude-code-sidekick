@@ -579,6 +579,15 @@ export async function performAnalysis(
     return
   }
 
+  // Non-interactive (claude -p) sessions have no human reading the summary, snarky,
+  // or resume output — skip the LLM work entirely. Subagent ('agent') hooks never
+  // set this to 'non-interactive' (the daemon ignores them), so an interactive
+  // parent that spawns subagents is unaffected.
+  if (ctx.sessionType === 'non-interactive') {
+    ctx.logger.debug('Non-interactive session; skipping summary analysis', { sessionId, reason })
+    return
+  }
+
   try {
     // Reload countdown state on each execution so coalesced reruns get fresh bookmark/countdown
     const countdown = await loadCountdownState(summaryState, sessionId)

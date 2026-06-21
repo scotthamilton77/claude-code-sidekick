@@ -39,6 +39,7 @@ import {
 } from '@sidekick/types'
 import { resolveReminder, stageReminder } from '../../reminder-utils.js'
 import { ReminderIds } from '../../types.js'
+import { suppressReminderForSessionType } from '../consumption/session-type-gate.js'
 import { registerThrottledReminder } from './throttle-utils.js'
 
 /**
@@ -71,6 +72,8 @@ interface PersonaInjectionConfig {
   personas?: {
     injectPersonaIntoClaude?: boolean
     cavemanMode?: CavemanLevel
+    injectPersonaIntoNonInteractiveSessions?: boolean
+    injectCavemanIntoNonInteractiveSessions?: boolean
   }
 }
 
@@ -419,6 +422,12 @@ export async function resolvePersonaContextForSnapshot(
   sessionId: string
 ): Promise<string | undefined> {
   if (!isPersonaInjectionEnabled(ctx)) return undefined
+  // Honor the non-interactive gate so PostCompact doesn't re-inject persona into a
+  // claude -p session that suppressed it everywhere else.
+  const personaConfig = ctx.config.getFeature<PersonaInjectionConfig>('session-summary').settings?.personas ?? {}
+  if (suppressReminderForSessionType(ReminderIds.REMEMBER_YOUR_PERSONA, ctx.sessionType, personaConfig)) {
+    return undefined
+  }
   const persona = await loadPersonaForSession(ctx, sessionId)
   if (!persona) return undefined
   const templateContext = buildPersonaTemplateContext(persona)

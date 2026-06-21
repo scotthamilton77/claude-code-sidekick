@@ -14,6 +14,7 @@ import {
   resolveTranscriptPath,
   getPersonaInjectionEnabled,
   getCavemanConfigDefault,
+  nextStoredSessionType,
 } from '../daemon-helpers.js'
 import type { SidekickConfig, ConfigService, Logger } from '@sidekick/core'
 
@@ -169,5 +170,28 @@ describe('getCavemanConfigDefault', () => {
 
   it('returns undefined when cavemanMode is not set', () => {
     expect(getCavemanConfigDefault(makeConfig())).toBeUndefined()
+  })
+})
+
+describe('nextStoredSessionType', () => {
+  it('records an interactive parent hook', () => {
+    expect(nextStoredSessionType(undefined, 'interactive')).toBe('interactive')
+  })
+
+  it('records a non-interactive parent hook', () => {
+    expect(nextStoredSessionType('interactive', 'non-interactive')).toBe('non-interactive')
+  })
+
+  it('ignores agent hooks — preserves the parent type (clobber guard)', () => {
+    expect(nextStoredSessionType('interactive', 'agent')).toBe('interactive')
+    expect(nextStoredSessionType('non-interactive', 'agent')).toBe('non-interactive')
+  })
+
+  it('preserves the current value when the incoming type is undefined', () => {
+    expect(nextStoredSessionType('non-interactive', undefined)).toBe('non-interactive')
+  })
+
+  it('leaves the session unrecorded when the first hook is a subagent hook', () => {
+    expect(nextStoredSessionType(undefined, 'agent')).toBeUndefined()
   })
 })

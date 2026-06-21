@@ -5,6 +5,22 @@ import {
   type SidekickConfig,
   type Logger,
 } from '@sidekick/core'
+import type { SessionType } from '@sidekick/types'
+
+/**
+ * Decide the session type to store for a session given the incoming hook's type.
+ *
+ * Subagent ('agent') hooks share the parent's sessionId, so they must NOT overwrite
+ * the parent's recorded type — only interactive/non-interactive parent hooks define
+ * it. Returns the value to keep stored (preserves `current` for agent/undefined).
+ */
+export function nextStoredSessionType(
+  current: SessionType | undefined,
+  incoming: SessionType | undefined
+): SessionType | undefined {
+  if (incoming && incoming !== 'agent') return incoming
+  return current
+}
 
 // Frozen at daemon startup and reported in the handshake. See build-identity.ts.
 export const VERSION: string = computeBuildIdentity()

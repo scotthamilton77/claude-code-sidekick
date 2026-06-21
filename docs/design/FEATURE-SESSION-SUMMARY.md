@@ -332,6 +332,8 @@ When `enabled` is `false`, **no LLM generation occurs** for this feature. The ga
 
 **Persona selection is independent.** `createFirstSummary` calls `ensurePersonaForSession` before dispatching to `performAnalysis`. The persona recovery path runs regardless of the `enabled` flag, so persona injection continues to work in reminders-only mode.
 
+**Non-interactive sessions skip LLM generation.** When the session's `sessionType` is `non-interactive` (a `claude -p` / `CLAUDE_CODE_ENTRYPOINT=sdk-cli` session — no human reads the output), `performAnalysis` returns early, suppressing summary/snarky/resume exactly like the `enabled: false` gate. The persona-change-triggered regeneration path (`regenerateMessagesForSession`) is gated the same way. `sessionType` is resolved by the CLI and carried to the daemon on `DaemonContext`; it reflects the *parent* session (subagent `agent` hooks never flip it), so an interactive session that spawns subagents still generates normally.
+
 ### 4.2 Feature Settings
 
 ```yaml
