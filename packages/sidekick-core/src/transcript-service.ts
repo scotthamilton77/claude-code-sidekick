@@ -446,7 +446,7 @@ export class TranscriptServiceImpl implements TranscriptService {
   // Compaction Management
   // ============================================================================
 
-  async signalCompaction(): Promise<void> {
+  async signalCompaction(lineNumber?: number): Promise<void> {
     // Idempotency: isPostCompactIndeterminate stays true from the first signal until
     // the next usage block clears it. A second signal inside that window is the same
     // compaction (the PostCompact hook and the transcript compact_boundary both point
@@ -454,7 +454,9 @@ export class TranscriptServiceImpl implements TranscriptService {
     if (this.metrics.isPostCompactIndeterminate) return
     this.metrics.currentContextTokens = null
     this.metrics.isPostCompactIndeterminate = true
-    await this.emitEvent('Compact', {}, this.metrics.lastProcessedLine)
+    // Prefer the caller's line (the transcript fallback knows the exact compact_boundary
+    // line); lastProcessedLine is only a post-batch watermark and lags mid-stream.
+    await this.emitEvent('Compact', {}, lineNumber ?? this.metrics.lastProcessedLine)
     this.notifyMetricsChange()
     this.schedulePersistence()
   }
@@ -555,7 +557,7 @@ export class TranscriptServiceImpl implements TranscriptService {
           this.metrics,
           this.toolUseIdToName,
           (eventType, e, ln) => this.emitEvent(eventType, e, ln),
-          () => this.signalCompaction()
+          (ln) => this.signalCompaction(ln)
         )
       },
       async (lineNumber, _durationMs) => {

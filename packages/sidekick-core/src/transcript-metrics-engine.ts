@@ -47,7 +47,7 @@ export async function processEntry(
   metrics: TranscriptMetrics,
   toolUseIdToName: Map<string, string>,
   emitEvent: TranscriptEventEmitter,
-  signalCompaction?: () => Promise<void>
+  signalCompaction?: (lineNumber: number) => Promise<void>
 ): Promise<void> {
   const entryType = entry.type as string | undefined
 
@@ -99,7 +99,7 @@ export async function processEntry(
       // service's signalCompaction (idempotent vs. the PostCompact hook).
       const subtype = (entry as { subtype?: string }).subtype
       if (subtype === 'compact_boundary') {
-        await signalCompaction?.()
+        await signalCompaction?.(lineNumber)
       }
       break
     }
