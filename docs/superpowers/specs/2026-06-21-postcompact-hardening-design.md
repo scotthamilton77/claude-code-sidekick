@@ -46,7 +46,7 @@ A daemon restart, crash, or session eviction in the window between PreCompact an
 - Hook first → flag set → transcript boundary processed later → guard short-circuits.
 - Transcript first → flag set → hook fires later → guard short-circuits.
 
-**Late-hook edge.** A PostCompact hook that arrives *after* a post-compaction usage block has already cleared the flag would re-signal and wrongly re-null `currentContextTokens`. The guard therefore also records the position of the last-signaled compaction (the boundary's `lastProcessedLine`) and skips when the position has not advanced. The window flag handles the common case; the position marker handles the late hook.
+**Why the window flag suffices.** Transcript entries process in line order, so a `compact_boundary` line is always handled before any post-compaction usage block, and the PostCompact hook fires before the next turn produces a usage block. Both signals for one compaction therefore land while the window is still open, and the flag guard collapses them. A position marker (e.g. skipping when `lastProcessedLine` has not advanced) is unnecessary and would be incorrect: the hook and the transcript boundary are signaled at different `lastProcessedLine` values, so a position guard would let the second through.
 
 ### Part B — recompute snapshot on map-miss (F2)
 
@@ -68,7 +68,6 @@ Behavioral assertions only — verify produced outputs (the emitted event stream
 - A `compact_boundary` system entry drives the metrics into the post-compact state: `currentContextTokens === null` and `isPostCompactIndeterminate === true`.
 - When a transcript boundary and a PostCompact signal fall in the same post-compact window, the produced event stream carries a single `Compact` for that window.
 - A second compaction after an intervening assistant usage block produces a second `Compact` in the stream — two real compactions still signal twice.
-- A late PostCompact signal arriving after the window has cleared (tokens already repopulated by a usage block) does not re-null `currentContextTokens`.
 
 **Part B (daemon handlers):**
 - PostCompact with the snapshot present in the map returns it as `additionalContext` (fast path).
