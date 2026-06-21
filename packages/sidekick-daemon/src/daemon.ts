@@ -859,7 +859,7 @@ export class Daemon {
       return {}
     }
 
-    // UC1: signal compaction to transcript metrics (replaces compact_boundary detection)
+    // UC1: signal compaction to transcript metrics (deduplicated with the transcript compact_boundary fallback)
     const transcriptService = this.serviceFactory.getTranscriptService(sessionId)
     if (transcriptService) {
       await transcriptService.signalCompaction()
