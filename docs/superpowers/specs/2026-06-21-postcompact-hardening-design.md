@@ -8,7 +8,7 @@ Compaction handling currently rests on a single point of failure (the PostCompac
 
 ## Problem
 
-PR #194 (`compact_boundary` removal) traded defense-in-depth for a single explicit signal. Two gaps resulted, both surfaced by a Codex adversarial review (2026-06-06):
+PR #193 (`compact_boundary` removal) traded defense-in-depth for a single explicit signal. Two gaps resulted, both surfaced by a Codex adversarial review (2026-06-06):
 
 ### F1 — the transcript fallback was deleted
 
