@@ -206,13 +206,11 @@ function translateSubagentStart(internal: HookResponse): ClaudeCodeHookResponse 
 }
 
 function translatePostCompact(internal: HookResponse): ClaudeCodeHookResponse {
+  // PostCompact fires after compaction and is side-effects only. Claude Code's hook-output
+  // schema has no PostCompact hookSpecificOutput/additionalContext variant, so emitting one
+  // fails validation and the entire response is discarded. Only systemMessage is supported,
+  // so additionalContext is intentionally dropped here.
   const response: ClaudeCodeHookResponse = {}
-  if (internal.additionalContext) {
-    response.hookSpecificOutput = {
-      hookEventName: 'PostCompact',
-      additionalContext: internal.additionalContext,
-    }
-  }
   addUserMessage(response, internal.userMessage)
   return response
 }

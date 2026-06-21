@@ -31,10 +31,8 @@ import type {
   SessionStartHookEvent,
   SessionEndHookEvent,
   PostCompactHookEvent,
-  PreCompactHookEvent,
   TranscriptService,
 } from '@sidekick/types'
-import * as featureReminders from '@sidekick/feature-reminders'
 import { projectStateDir } from '@sidekick/core'
 
 let tmpDir: string
@@ -312,30 +310,22 @@ describe('Daemon session flow', () => {
       expect(signalCompactionSpy).toHaveBeenCalledOnce()
     })
 
-    it('returns empty response when no transcript service is found', async () => {
+    it('does nothing when no transcript service is found', async () => {
       const { sup } = await createTestDaemon(tmpDir)
 
-      // Neutralize durable-state recompute so the map-miss path resolves to {} and
-      // this test isolates the no-transcript-service branch (not the recompute path).
-      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
       const daemonSup = sup as unknown as {
-        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<void>
       }
 
-      const result = await daemonSup.handlePostCompact(makePostCompactEvent('no-such-session'))
-      expect(result).toEqual({})
-
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
+      // No transcript service registered for this session → no-op, no throw.
+      await expect(daemonSup.handlePostCompact(makePostCompactEvent('no-such-session'))).resolves.toBeUndefined()
     })
 
-    it('returns empty response when sessionId is missing', async () => {
+    it('does nothing when sessionId is missing', async () => {
       const { sup } = await createTestDaemon(tmpDir)
 
       const daemonSup = sup as unknown as {
-        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<unknown>
+        handlePostCompact(event: PostCompactHookEvent, options?: { logger?: unknown }): Promise<void>
       }
 
       const eventWithNoSession = {
@@ -345,154 +335,7 @@ describe('Daemon session flow', () => {
         payload: { compactionTrigger: 'auto' as const, transcriptPath: '/tmp/fake.jsonl' },
       }
 
-      const result = await daemonSup.handlePostCompact(eventWithNoSession)
-      expect(result).toEqual({})
-    })
-  })
-
-  // -------------------------------------------------------------------------
-  // PreCompact snapshot + PostCompact re-injection
-  // -------------------------------------------------------------------------
-
-  describe('PreCompact snapshot and PostCompact re-injection', () => {
-    function makePreCompactEvent(sessionId: string): PreCompactHookEvent {
-      return {
-        kind: 'hook',
-        hook: 'PreCompact',
-        context: { sessionId, timestamp: Date.now() },
-        payload: { transcriptPath: '/tmp/fake.jsonl', transcriptSnapshotPath: '/tmp/fake-snap.jsonl' },
-      }
-    }
-
-    function makePostCompactEvent(sessionId: string): PostCompactHookEvent {
-      return {
-        kind: 'hook',
-        hook: 'PostCompact',
-        context: { sessionId, timestamp: Date.now() },
-        payload: { compactionTrigger: 'auto', transcriptPath: '/tmp/fake.jsonl' },
-      }
-    }
-
-    type DaemonSup = {
-      handlePreCompact(event: PreCompactHookEvent, options?: { logger?: unknown }): Promise<void>
-      handlePostCompact(
-        event: PostCompactHookEvent,
-        options?: { logger?: unknown }
-      ): Promise<{ additionalContext?: string }>
-    }
-
-    it('returns compaction snapshot as additionalContext when PreCompact ran first', async () => {
-      const { sup } = await createTestDaemon(tmpDir)
-      const sessionId = 'snap-test-session'
-
-      // Mock the resolve functions used by handlePreCompact (generated from durable state,
-      // not from the staging service which is empty after SessionStart consumption)
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue('You are Quark. Act accordingly.')
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
-      const daemonSup = sup as unknown as DaemonSup
-
-      // Fire PreCompact → snapshot captured
-      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
-
-      // Fire PostCompact → snapshot returned
-      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-
-      expect(result.additionalContext).toContain('Context was compacted')
-      expect(result.additionalContext).toContain('You are Quark')
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
-    })
-
-    it('returns empty response when no PreCompact snapshot exists', async () => {
-      const { sup } = await createTestDaemon(tmpDir)
-      const sessionId = 'no-snap-session'
-
-      // Neutralize durable-state recompute so the map-miss path stays empty and this
-      // test isolates the no-PreCompact-snapshot branch (not the recompute path).
-      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
-      const daemonSup = sup as unknown as DaemonSup
-
-      // PostCompact without PreCompact and no durable context → no snapshot
-      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-      expect(result.additionalContext).toBeUndefined()
-
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
-    })
-
-    it('consumes snapshot once — second PostCompact returns no additionalContext', async () => {
-      const { sup } = await createTestDaemon(tmpDir)
-      const sessionId = 'once-snap-session'
-
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue('Persona context here.')
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
-      const daemonSup = sup as unknown as DaemonSup
-
-      await daemonSup.handlePreCompact(makePreCompactEvent(sessionId))
-
-      const first = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-      expect(first.additionalContext).toBeDefined()
-
-      // The stored snapshot is consumed once. Neutralize durable-state recompute so the
-      // second call's map-miss resolves to nothing, isolating the once-from-map contract.
-      personaSpy.mockResolvedValue(undefined)
-      profileSpy.mockReturnValue(undefined)
-
-      const second = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-      expect(second.additionalContext).toBeUndefined()
-
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
-    })
-
-    it('recomputes the snapshot when the in-memory map is empty (no PreCompact)', async () => {
-      const { sup } = await createTestDaemon(tmpDir)
-      const sessionId = 'recompute-snap-session'
-
-      // Durable persona/user state resolves to content (same arrangement as the
-      // happy-path test) but PreCompact is never fired, so compactionSnapshots has
-      // no entry — simulating a daemon restart/eviction between the two hooks.
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue('You are Quark. Act accordingly.')
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
-      const daemonSup = sup as unknown as DaemonSup
-
-      // No handlePreCompact call here — go straight to PostCompact.
-      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-
-      expect(result).toHaveProperty('additionalContext')
-      expect(result.additionalContext).toContain('Re-establishing session context')
-
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
-    })
-
-    it('returns no additionalContext when no durable context resolves', async () => {
-      const { sup } = await createTestDaemon(tmpDir)
-      const sessionId = 'recompute-empty-session'
-
-      // Persona/user resolvers yield nothing → buildCompactionSnapshot returns undefined.
-      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
-      const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockReturnValue(undefined)
-
-      const daemonSup = sup as unknown as DaemonSup
-
-      const result = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
-
-      expect(result).toEqual({})
-
-      personaSpy.mockRestore()
-      profileSpy.mockRestore()
+      await expect(daemonSup.handlePostCompact(eventWithNoSession)).resolves.toBeUndefined()
     })
   })
 })

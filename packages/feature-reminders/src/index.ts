@@ -45,11 +45,7 @@ export { registerStagingHandlers } from './handlers/staging'
 export {
   stagePersonaRemindersForSession,
   restagePersonaRemindersForActiveSessions,
-  resolvePersonaContextForSnapshot,
 } from './handlers/staging/stage-persona-reminders'
-
-// Re-export user-profile context resolver for compaction snapshot
-export { resolveUserProfileContextForSnapshot } from './handlers/staging/stage-user-profile-reminders'
 
 // Re-export completion classifier for IPC use
 export {

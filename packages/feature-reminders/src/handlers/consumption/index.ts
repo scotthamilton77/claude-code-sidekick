@@ -13,7 +13,6 @@ import { registerInjectPreToolUse } from './inject-pre-tool-use'
 import { registerInjectPostToolUse } from './inject-post-tool-use'
 import { registerInjectStop } from './inject-stop'
 import { registerInjectSessionStart } from './inject-session-start'
-import { registerInjectPostCompact } from './inject-post-compact.js'
 
 /**
  * Register all consumption handlers
@@ -24,5 +23,4 @@ export function registerConsumptionHandlers(context: RuntimeContext): void {
   registerInjectPostToolUse(context)
   registerInjectStop(context)
   registerInjectSessionStart(context)
-  registerInjectPostCompact(context)
 }
