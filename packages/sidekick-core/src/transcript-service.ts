@@ -447,6 +447,11 @@ export class TranscriptServiceImpl implements TranscriptService {
   // ============================================================================
 
   async signalCompaction(): Promise<void> {
+    // Idempotency: isPostCompactIndeterminate stays true from the first signal until
+    // the next usage block clears it. A second signal inside that window is the same
+    // compaction (the PostCompact hook and the transcript compact_boundary both point
+    // at it), so collapse it to a no-op — no duplicate Compact, no re-nulled tokens.
+    if (this.metrics.isPostCompactIndeterminate) return
     this.metrics.currentContextTokens = null
     this.metrics.isPostCompactIndeterminate = true
     await this.emitEvent('Compact', {}, this.metrics.lastProcessedLine)

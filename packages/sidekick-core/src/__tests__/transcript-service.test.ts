@@ -1559,6 +1559,46 @@ describe('TranscriptServiceImpl', () => {
       expect(metrics.isPostCompactIndeterminate).toBe(false)
       expect(metrics.currentContextTokens).toBe(200)
     })
+
+    it('emits Compact only once for repeated signals in the same post-compact window', async () => {
+      writeFileSync(transcriptPath, '')
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+      handlers.emittedEvents.length = 0
+
+      await service.signalCompaction()
+      await service.signalCompaction() // duplicate within the same window
+
+      const compactEvents = handlers.emittedEvents.filter((e) => e.eventType === 'Compact')
+      expect(compactEvents).toHaveLength(1)
+      expect(service.getMetrics().isPostCompactIndeterminate).toBe(true)
+      expect(service.getMetrics().currentContextTokens).toBeNull()
+    })
+
+    it('emits Compact again for a new compaction after a usage block clears the window', async () => {
+      writeFileSync(transcriptPath, '')
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+      handlers.emittedEvents.length = 0
+
+      await service.signalCompaction()
+
+      // A post-compact usage block clears isPostCompactIndeterminate.
+      writeFileSync(
+        transcriptPath,
+        JSON.stringify({
+          type: 'assistant',
+          message: { role: 'assistant', content: 'After', usage: { input_tokens: 120, output_tokens: 10 } },
+        })
+      )
+      await getTestHelpers(service).processTranscriptFile()
+      expect(service.getMetrics().isPostCompactIndeterminate).toBe(false)
+
+      await service.signalCompaction() // genuinely new compaction
+
+      const compactEvents = handlers.emittedEvents.filter((e) => e.eventType === 'Compact')
+      expect(compactEvents).toHaveLength(2)
+    })
   })
 
   // --------------------------------------------------------------------------
