@@ -305,12 +305,13 @@ describe('translateToClaudeCodeFormat', () => {
   })
 
   describe('PostCompact', () => {
-    test('maps additionalContext to hookSpecificOutput', () => {
+    // Claude Code's PostCompact hook-output schema has no hookSpecificOutput/additionalContext
+    // variant — emitting one fails schema validation and the whole response is discarded.
+    // PostCompact is side-effects only; only systemMessage is supported.
+    test('drops additionalContext (unsupported by Claude Code PostCompact schema)', () => {
       const internal: HookResponse = { additionalContext: 'session context here' }
       const result = translateToClaudeCodeFormat('PostCompact', internal)
-      expect(result).toEqual({
-        hookSpecificOutput: { hookEventName: 'PostCompact', additionalContext: 'session context here' },
-      })
+      expect(result).toEqual({})
     })
 
     test('returns empty object when no additionalContext', () => {
@@ -318,11 +319,11 @@ describe('translateToClaudeCodeFormat', () => {
       expect(result).toEqual({})
     })
 
-    test('includes userMessage as systemMessage', () => {
+    test('maps userMessage to systemMessage without hookSpecificOutput', () => {
       const internal: HookResponse = { additionalContext: 'ctx', userMessage: 'hey user' }
       const result = translateToClaudeCodeFormat('PostCompact', internal)
       expect(result.systemMessage).toBe('hey user')
-      expect(result.hookSpecificOutput?.additionalContext).toBe('ctx')
+      expect(result.hookSpecificOutput).toBeUndefined()
     })
   })
 

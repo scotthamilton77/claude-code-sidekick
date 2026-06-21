@@ -14,7 +14,6 @@ import {
 } from '@sidekick/testing-fixtures'
 import type { CLIContext, PreToolUseHookEvent, StopHookEvent, StagedReminder } from '@sidekick/types'
 import { createConsumptionHandler } from '../handlers/consumption/consumption-handler-factory'
-import { registerInjectPostCompact } from '../handlers/consumption/inject-post-compact'
 
 /** Create a valid StagedReminder with required fields */
 function createReminder(overrides: Partial<StagedReminder> & { name: string; priority: number }): StagedReminder {
@@ -707,20 +706,5 @@ describe('createConsumptionHandler', () => {
       expect(consumedNames).toContain('high-priority')
       expect(consumedNames).toContain('low-priority')
     })
-  })
-})
-
-describe('registerInjectPostCompact', () => {
-  it('registers a handler for the PostCompact hook', () => {
-    const registry = new MockHandlerRegistry()
-    const logger = new MockLogger()
-    const context = createMockCLIContext({ handlers: registry, logger })
-
-    registerInjectPostCompact(context)
-
-    expect(registry.getHandler('reminders:inject-post-compact')).toBeDefined()
-    const hookHandlers = registry.getHandlersForHook('PostCompact')
-    expect(hookHandlers).toHaveLength(1)
-    expect(hookHandlers[0].id).toBe('reminders:inject-post-compact')
   })
 })
