@@ -868,10 +868,15 @@ export class Daemon {
       log.warn('PostCompact: no transcript service for session', { sessionId })
     }
 
-    // UC2: return compaction snapshot as additionalContext (consumed once)
-    const snapshot = this.compactionSnapshots.get(sessionId)
+    // UC2: return compaction snapshot as additionalContext (consumed once).
+    let snapshot = this.compactionSnapshots.get(sessionId)
+    this.compactionSnapshots.delete(sessionId)
+    if (!snapshot) {
+      // In-memory snapshot lost (daemon restart/crash/eviction between PreCompact and
+      // PostCompact). Recompute from durable persona/user state.
+      snapshot = await this.buildCompactionSnapshot(sessionId, log)
+    }
     if (snapshot) {
-      this.compactionSnapshots.delete(sessionId)
       log.info('PostCompact: re-injecting compaction snapshot', {
         sessionId,
         snapshotLength: snapshot.length,
