@@ -544,7 +544,7 @@ Run `quality-reviewer`, address findings, `simplify`, then `verify-checklist` pe
 - F2 graceful `{}` when no durable context → Task 5 second test. ✓
 - Behavioral test plan (event stream, metric state, return values) → all test steps assert outputs, not call counts. ✓
 
-**Spec divergence (intentional):** the spec's "late-hook / last-signaled-line position marker" is dropped. Transcript entries process in line order, so a `compact_boundary` line is always handled before any post-compaction usage block, and the PostCompact hook fires before the next turn — the `isPostCompactIndeterminate` window guard alone is correct, and a position marker would break the hook-first ordering (the two signals occur at different `lastProcessedLine` values). The spec body should be updated to match before merge.
+**Position marker — deliberately not implemented:** a "last-signaled-line position marker" is unnecessary. Transcript entries process in line order, so a `compact_boundary` line is always handled before any post-compaction usage block, and the PostCompact hook fires before the next turn — the `isPostCompactIndeterminate` window guard alone is correct, and a position marker would break the hook-first ordering (the two signals occur at different `lastProcessedLine` values).
 
 **Placeholder scan:** none. The daemon Task 5 test references reusing the existing describe block's harness — that is a concrete pointer to real code, not a TBD.
 
