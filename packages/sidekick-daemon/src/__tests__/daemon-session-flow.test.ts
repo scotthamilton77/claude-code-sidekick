@@ -317,9 +317,7 @@ describe('Daemon session flow', () => {
 
       // Neutralize durable-state recompute so the map-miss path resolves to {} and
       // this test isolates the no-transcript-service branch (not the recompute path).
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue(undefined)
+      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
       const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
 
       const daemonSup = sup as unknown as {
@@ -414,9 +412,7 @@ describe('Daemon session flow', () => {
 
       // Neutralize durable-state recompute so the map-miss path stays empty and this
       // test isolates the no-PreCompact-snapshot branch (not the recompute path).
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue(undefined)
+      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
       const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
 
       const daemonSup = sup as unknown as DaemonSup
@@ -486,9 +482,7 @@ describe('Daemon session flow', () => {
       const sessionId = 'recompute-empty-session'
 
       // Persona/user resolvers yield nothing → buildCompactionSnapshot returns undefined.
-      const personaSpy = vi
-        .spyOn(featureReminders, 'resolvePersonaContextForSnapshot')
-        .mockResolvedValue(undefined)
+      const personaSpy = vi.spyOn(featureReminders, 'resolvePersonaContextForSnapshot').mockResolvedValue(undefined)
       const profileSpy = vi.spyOn(featureReminders, 'resolveUserProfileContextForSnapshot').mockResolvedValue(undefined)
 
       const daemonSup = sup as unknown as DaemonSup
