@@ -1406,8 +1406,7 @@ describe('TranscriptServiceImpl', () => {
   // --------------------------------------------------------------------------
 
   describe('compaction detection', () => {
-    it('ignores compact_boundary transcript entry (PostCompact hook handles this now)', async () => {
-      // Initial transcript with user messages and usage
+    it('signals compaction on a compact_boundary transcript entry', async () => {
       const initial = [
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'One' } }),
         JSON.stringify({
@@ -1419,44 +1418,34 @@ describe('TranscriptServiceImpl', () => {
 
       await service.prepare('test-session', transcriptPath)
       await service.start()
+      expect(service.getMetrics().isPostCompactIndeterminate).toBe(false)
 
-      let metrics = service.getMetrics()
-      expect(metrics.turnCount).toBe(1)
-      expect(metrics.currentContextTokens).toBe(100)
-      expect(metrics.isPostCompactIndeterminate).toBe(false)
-
-      // Append compact_boundary entry — should now be silently ignored
       const withCompact = [
         initial,
         JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'auto' } }),
       ].join('\n')
       writeFileSync(transcriptPath, withCompact)
-
       await getTestHelpers(service).processTranscriptFile()
 
-      metrics = service.getMetrics()
-      // compact_boundary detection removed: metrics unchanged
-      expect(metrics.currentContextTokens).toBe(100)
-      expect(metrics.isPostCompactIndeterminate).toBe(false)
-      expect(metrics.turnCount).toBe(1)
+      const metrics = service.getMetrics()
+      expect(metrics.currentContextTokens).toBeNull()
+      expect(metrics.isPostCompactIndeterminate).toBe(true)
     })
 
-    it('does not emit Compact event for compact_boundary transcript entry (PostCompact hook handles this now)', async () => {
+    it('emits exactly one Compact event for a compact_boundary transcript entry', async () => {
       const initial = [JSON.stringify({ type: 'user', message: { role: 'user', content: 'Test' } })].join('\n')
       writeFileSync(transcriptPath, initial)
 
       await service.prepare('test-session', transcriptPath)
       await service.start()
-      handlers.emittedEvents.length = 0 // Clear events
+      handlers.emittedEvents.length = 0
 
-      // Append compact_boundary — should now be silently ignored
       const withCompact = [initial, JSON.stringify({ type: 'system', subtype: 'compact_boundary' })].join('\n')
       writeFileSync(transcriptPath, withCompact)
-
       await getTestHelpers(service).processTranscriptFile()
 
-      // compact_boundary detection removed: no Compact event emitted from transcript
-      expect(handlers.emittedEvents.some((e) => e.eventType === 'Compact')).toBe(false)
+      const compactEvents = handlers.emittedEvents.filter((e) => e.eventType === 'Compact')
+      expect(compactEvents).toHaveLength(1)
     })
 
     it('clears indeterminate state when usage block arrives after compaction', async () => {
@@ -1499,6 +1488,35 @@ describe('TranscriptServiceImpl', () => {
       // Indeterminate cleared, context tokens set from usage
       expect(metrics.isPostCompactIndeterminate).toBe(false)
       expect(metrics.currentContextTokens).toBe(275) // 200 + 50 + 25 (input + cache_creation + cache_read)
+    })
+
+    it('emits two Compact events for two compactions separated by a usage block', async () => {
+      const l1 = JSON.stringify({ type: 'user', message: { role: 'user', content: 'Hi' } })
+      writeFileSync(transcriptPath, l1)
+      await service.prepare('test-session', transcriptPath)
+      await service.start()
+      handlers.emittedEvents.length = 0
+
+      const afterFirst = [l1, JSON.stringify({ type: 'system', subtype: 'compact_boundary' })].join('\n')
+      writeFileSync(transcriptPath, afterFirst)
+      await getTestHelpers(service).processTranscriptFile()
+
+      const afterUsage = [
+        afterFirst,
+        JSON.stringify({
+          type: 'assistant',
+          message: { role: 'assistant', content: 'Resp', usage: { input_tokens: 80, output_tokens: 5 } },
+        }),
+      ].join('\n')
+      writeFileSync(transcriptPath, afterUsage)
+      await getTestHelpers(service).processTranscriptFile()
+
+      const afterSecond = [afterUsage, JSON.stringify({ type: 'system', subtype: 'compact_boundary' })].join('\n')
+      writeFileSync(transcriptPath, afterSecond)
+      await getTestHelpers(service).processTranscriptFile()
+
+      const compactEvents = handlers.emittedEvents.filter((e) => e.eventType === 'Compact')
+      expect(compactEvents).toHaveLength(2)
     })
   })
 

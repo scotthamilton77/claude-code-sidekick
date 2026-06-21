@@ -549,8 +549,13 @@ export class TranscriptServiceImpl implements TranscriptService {
       this.streamingState,
       this.metrics,
       async (entry, lineNumber) => {
-        await processMetricsEntry(entry, lineNumber, this.metrics, this.toolUseIdToName, (eventType, e, ln) =>
-          this.emitEvent(eventType, e, ln)
+        await processMetricsEntry(
+          entry,
+          lineNumber,
+          this.metrics,
+          this.toolUseIdToName,
+          (eventType, e, ln) => this.emitEvent(eventType, e, ln),
+          () => this.signalCompaction()
         )
       },
       async (lineNumber, _durationMs) => {
