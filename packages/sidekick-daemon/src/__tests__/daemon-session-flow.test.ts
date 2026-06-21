@@ -444,7 +444,7 @@ describe('Daemon session flow', () => {
       // The stored snapshot is consumed once. Neutralize durable-state recompute so the
       // second call's map-miss resolves to nothing, isolating the once-from-map contract.
       personaSpy.mockResolvedValue(undefined)
-      profileSpy.mockResolvedValue(undefined)
+      profileSpy.mockReturnValue(undefined)
 
       const second = await daemonSup.handlePostCompact(makePostCompactEvent(sessionId))
       expect(second.additionalContext).toBeUndefined()
