@@ -35,20 +35,6 @@ function createEmitSpy(): {
   return { emitEvent, emitted }
 }
 
-function createSignalSpy(): { signalCompaction: () => Promise<void>; readonly calls: number } {
-  const state = { calls: 0 }
-  const signalCompaction = vi.fn(() => {
-    state.calls++
-    return Promise.resolve()
-  }) as unknown as () => Promise<void>
-  return {
-    signalCompaction,
-    get calls() {
-      return state.calls
-    },
-  }
-}
-
 // ============================================================================
 // processEntry
 // ============================================================================
@@ -214,23 +200,23 @@ describe('processEntry compact_boundary', () => {
   it('invokes signalCompaction on a compact_boundary system entry', async () => {
     const metrics = createDefaultMetrics()
     const { emitEvent } = createEmitSpy()
-    const spy = createSignalSpy()
+    const signalCompaction = vi.fn(() => Promise.resolve())
     const entry = { type: 'system', subtype: 'compact_boundary' } as unknown as TranscriptEntry
 
-    await processEntry(entry, 5, metrics, new Map(), emitEvent, spy.signalCompaction)
+    await processEntry(entry, 5, metrics, new Map(), emitEvent, signalCompaction)
 
-    expect(spy.calls).toBe(1)
+    expect(signalCompaction).toHaveBeenCalledTimes(1)
   })
 
   it('does not invoke signalCompaction on a non-boundary system entry', async () => {
     const metrics = createDefaultMetrics()
     const { emitEvent } = createEmitSpy()
-    const spy = createSignalSpy()
+    const signalCompaction = vi.fn(() => Promise.resolve())
     const entry = { type: 'system', subtype: 'other' } as unknown as TranscriptEntry
 
-    await processEntry(entry, 5, metrics, new Map(), emitEvent, spy.signalCompaction)
+    await processEntry(entry, 5, metrics, new Map(), emitEvent, signalCompaction)
 
-    expect(spy.calls).toBe(0)
+    expect(signalCompaction).not.toHaveBeenCalled()
   })
 })
 
