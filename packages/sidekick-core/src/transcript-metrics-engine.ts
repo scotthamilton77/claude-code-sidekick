@@ -46,7 +46,8 @@ export async function processEntry(
   lineNumber: number,
   metrics: TranscriptMetrics,
   toolUseIdToName: Map<string, string>,
-  emitEvent: TranscriptEventEmitter
+  emitEvent: TranscriptEventEmitter,
+  signalCompaction?: () => Promise<void>
 ): Promise<void> {
   const entryType = entry.type as string | undefined
 
@@ -93,9 +94,15 @@ export async function processEntry(
       await processNestedToolUses(entry, lineNumber, metrics, toolUseIdToName, emitEvent)
       break
 
-    case 'system':
-      // compact_boundary detection removed: PostCompact hook provides an explicit signal
+    case 'system': {
+      // compact_boundary marks a compaction in the transcript. Delegate to the
+      // service's signalCompaction (idempotent vs. the PostCompact hook).
+      const subtype = (entry as { subtype?: string }).subtype
+      if (subtype === 'compact_boundary') {
+        await signalCompaction?.()
+      }
       break
+    }
 
     // Skip other entry types (summary, file-history-snapshot, etc.)
   }
