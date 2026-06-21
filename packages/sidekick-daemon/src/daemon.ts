@@ -882,15 +882,8 @@ export class Daemon {
     return {}
   }
 
-  /**
-   * Handle PreCompact: capture staged SessionStart reminders as a compaction snapshot.
-   * The snapshot is returned by the next PostCompact call for context re-injection.
-   */
-  private async handlePreCompact(event: HookEvent, options?: { logger?: Logger }): Promise<void> {
-    const log = options?.logger ?? this.logger
-    const sessionId = event.context?.sessionId
-    if (!sessionId) return
-
+  /** Build the post-compaction re-injection snapshot from durable persona/user state. */
+  private async buildCompactionSnapshot(sessionId: string, log: Logger = this.logger): Promise<string | undefined> {
     try {
       // Build a minimal DaemonContext for the resolve functions.
       // We generate content from durable state (persona config, user.yaml) rather than
@@ -938,26 +931,31 @@ export class Daemon {
       const contextParts = [personaContext, userProfileContext].filter(
         (c): c is string => typeof c === 'string' && c.trim().length > 0
       )
+      if (contextParts.length === 0) return undefined
 
-      if (contextParts.length === 0) {
-        log.debug('PreCompact: no context to snapshot', { sessionId })
-        return
-      }
-
-      const snapshot = ['Context was compacted. Re-establishing session context:', '', ...contextParts].join('\n')
-
-      this.compactionSnapshots.set(sessionId, snapshot)
-      log.info('PreCompact: compaction snapshot captured', {
-        sessionId,
-        reminderCount: contextParts.length,
-        snapshotLength: snapshot.length,
-      })
+      return ['Context was compacted. Re-establishing session context:', '', ...contextParts].join('\n')
     } catch (err) {
-      log.warn('PreCompact: failed to capture snapshot', {
-        sessionId,
-        error: toErrorMessage(err),
-      })
+      log.warn('buildCompactionSnapshot: failed to capture snapshot', { sessionId, error: toErrorMessage(err) })
+      return undefined
     }
+  }
+
+  /**
+   * Handle PreCompact: capture staged SessionStart reminders as a compaction snapshot.
+   * The snapshot is returned by the next PostCompact call for context re-injection.
+   */
+  private async handlePreCompact(event: HookEvent, options?: { logger?: Logger }): Promise<void> {
+    const log = options?.logger ?? this.logger
+    const sessionId = event.context?.sessionId
+    if (!sessionId) return
+
+    const snapshot = await this.buildCompactionSnapshot(sessionId, log)
+    if (!snapshot) {
+      log.debug('PreCompact: no context to snapshot', { sessionId })
+      return
+    }
+    this.compactionSnapshots.set(sessionId, snapshot)
+    log.info('PreCompact: compaction snapshot captured', { sessionId, snapshotLength: snapshot.length })
   }
 
   /**
