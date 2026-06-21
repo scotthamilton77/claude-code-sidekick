@@ -176,7 +176,7 @@ describe('processEntry', () => {
     expect(emitted.some((e) => e.eventType === 'ToolCall')).toBe(true)
   })
 
-  it('silently ignores compact_boundary system entry (PostCompact hook handles this now)', async () => {
+  it('does not signal compaction for compact_boundary when no callback is provided', async () => {
     const metrics = createDefaultMetrics()
     metrics.currentContextTokens = 50000
     const { emitEvent, emitted } = createEmitSpy()
@@ -189,10 +189,34 @@ describe('processEntry', () => {
 
     await processEntry(entry, 1, metrics, toolMap, emitEvent)
 
-    // compact_boundary detection removed: PostCompact hook provides the signal
+    // Without the signalCompaction callback the engine cannot signal — metrics untouched.
     expect(metrics.currentContextTokens).toBe(50000)
     expect(metrics.isPostCompactIndeterminate).toBe(false)
     expect(emitted).toHaveLength(0)
+  })
+})
+
+describe('processEntry compact_boundary', () => {
+  it('invokes signalCompaction on a compact_boundary system entry', async () => {
+    const metrics = createDefaultMetrics()
+    const { emitEvent } = createEmitSpy()
+    const signalCompaction = vi.fn(() => Promise.resolve())
+    const entry = { type: 'system', subtype: 'compact_boundary' } as unknown as TranscriptEntry
+
+    await processEntry(entry, 5, metrics, new Map(), emitEvent, signalCompaction)
+
+    expect(signalCompaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not invoke signalCompaction on a non-boundary system entry', async () => {
+    const metrics = createDefaultMetrics()
+    const { emitEvent } = createEmitSpy()
+    const signalCompaction = vi.fn(() => Promise.resolve())
+    const entry = { type: 'system', subtype: 'other' } as unknown as TranscriptEntry
+
+    await processEntry(entry, 5, metrics, new Map(), emitEvent, signalCompaction)
+
+    expect(signalCompaction).not.toHaveBeenCalled()
   })
 })
 
