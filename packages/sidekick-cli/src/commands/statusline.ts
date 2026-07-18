@@ -75,7 +75,9 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
   // Extract nested objects with safe typing
   const model = raw.model as { id?: string; display_name?: string } | undefined
   const effort = raw.effort as { level?: string } | undefined
-  const workspace = raw.workspace as { current_dir?: string; project_dir?: string } | undefined
+  const workspace = raw.workspace as
+    | { current_dir?: string; project_dir?: string; added_dirs?: unknown; repo?: unknown }
+    | undefined
   const outputStyle = raw.output_style as { name?: string } | undefined
   const cost = raw.cost as
     | {
@@ -91,6 +93,8 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
         total_input_tokens?: number
         total_output_tokens?: number
         context_window_size?: number
+        used_percentage?: number
+        remaining_percentage?: number
         current_usage?: {
           input_tokens?: number
           output_tokens?: number
@@ -100,9 +104,28 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
       }
     | undefined
   const currentUsage = contextWindow?.current_usage
+  const thinking = raw.thinking as { enabled?: unknown } | undefined
+  const rateLimits = raw.rate_limits as { five_hour?: unknown; seven_day?: unknown } | undefined
 
   // Helper to safely extract numbers with default
   const num = (val: unknown, fallback: number): number => (typeof val === 'number' ? val : fallback)
+
+  // Extract a single rate-limit window, omitting it entirely when malformed
+  const parseRateLimitWindow = (val: unknown): { used_percentage: number; resets_at: number } | undefined => {
+    if (typeof val !== 'object' || val === null) return undefined
+    const w = val as { used_percentage?: unknown; resets_at?: unknown }
+    if (typeof w.used_percentage !== 'number' || typeof w.resets_at !== 'number') return undefined
+    return { used_percentage: w.used_percentage, resets_at: w.resets_at }
+  }
+
+  // Extract repo, omitting it entirely when malformed
+  const parseRepo = (val: unknown): { host: string; owner: string; name: string } | undefined => {
+    if (typeof val !== 'object' || val === null) return undefined
+    const r = val as { host?: unknown; owner?: unknown; name?: unknown }
+    if (typeof r.host !== 'string' || typeof r.owner !== 'string' || typeof r.name !== 'string') return undefined
+    return { host: r.host, owner: r.owner, name: r.name }
+  }
+  const repo = parseRepo(workspace?.repo)
 
   return {
     hook_event_name: 'Status',
@@ -116,9 +139,13 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
     },
     // Preserve effort only when present; absent when the model doesn't support the parameter
     ...(typeof effort?.level === 'string' && { effort: { level: effort.level } }),
+    ...(typeof raw.prompt_id === 'string' && { prompt_id: raw.prompt_id }),
+    ...(typeof raw.session_name === 'string' && { session_name: raw.session_name }),
     workspace: {
       current_dir: workspace?.current_dir ?? raw.cwd,
       project_dir: workspace?.project_dir ?? raw.cwd,
+      ...(Array.isArray(workspace?.added_dirs) && { added_dirs: workspace.added_dirs }),
+      ...(repo !== undefined && { repo }),
     },
     output_style: {
       name: outputStyle?.name ?? 'default',
@@ -135,6 +162,10 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
       total_output_tokens: num(contextWindow?.total_output_tokens, 0),
       // Default to 200k if not specified - reasonable for Claude models
       context_window_size: num(contextWindow?.context_window_size, 200_000),
+      ...(typeof contextWindow?.used_percentage === 'number' && { used_percentage: contextWindow.used_percentage }),
+      ...(typeof contextWindow?.remaining_percentage === 'number' && {
+        remaining_percentage: contextWindow.remaining_percentage,
+      }),
       // Preserve null when current_usage is null (can happen at session start)
       // This allows StatuslineService to fall back to transcript metrics
       current_usage: currentUsage
@@ -146,6 +177,20 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
           }
         : null,
     },
+    ...(typeof raw.exceeds_200k_tokens === 'boolean' && { exceeds_200k_tokens: raw.exceeds_200k_tokens }),
+    ...(typeof raw.fast_mode === 'boolean' && { fast_mode: raw.fast_mode }),
+    ...(typeof thinking?.enabled === 'boolean' && { thinking: { enabled: thinking.enabled } }),
+    ...(typeof rateLimits === 'object' &&
+      rateLimits !== null && {
+        rate_limits: (() => {
+          const fiveHour = parseRateLimitWindow(rateLimits.five_hour)
+          const sevenDay = parseRateLimitWindow(rateLimits.seven_day)
+          return {
+            ...(fiveHour !== undefined && { five_hour: fiveHour }),
+            ...(sevenDay !== undefined && { seven_day: sevenDay }),
+          }
+        })(),
+      }),
     // Parse optional worktree data (only present in worktree sessions)
     worktree: raw.worktree
       ? (() => {

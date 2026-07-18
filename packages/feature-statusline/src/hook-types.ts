@@ -30,6 +30,18 @@ export interface ClaudeCodeEffort {
 }
 
 /**
+ * Git repository information from Claude Code status hook.
+ */
+export interface ClaudeCodeRepo {
+  /** Git hosting service (e.g., "github.com") */
+  host: string
+  /** Repository owner/organization */
+  owner: string
+  /** Repository name */
+  name: string
+}
+
+/**
  * Workspace information from Claude Code status hook.
  */
 export interface ClaudeCodeWorkspace {
@@ -37,6 +49,38 @@ export interface ClaudeCodeWorkspace {
   current_dir: string
   /** Original project directory (where Claude Code was launched) */
   project_dir: string
+  /** Additional directories added to the session (e.g., via --add-dir) */
+  added_dirs?: string[]
+  /** Git repository information, when the workspace is inside a known repo */
+  repo?: ClaudeCodeRepo
+}
+
+/**
+ * Extended thinking mode status from Claude Code status hook.
+ */
+export interface ClaudeCodeThinking {
+  /** Whether extended thinking is enabled for the session */
+  enabled: boolean
+}
+
+/**
+ * A single rate-limit window (e.g., five-hour or seven-day) from Claude Code status hook.
+ */
+export interface ClaudeCodeRateLimitWindow {
+  /** Percentage of the window's quota used */
+  used_percentage: number
+  /** Unix epoch seconds when this window resets */
+  resets_at: number
+}
+
+/**
+ * Rate limit usage across windows from Claude Code status hook.
+ */
+export interface ClaudeCodeRateLimits {
+  /** Five-hour rolling window usage */
+  five_hour?: ClaudeCodeRateLimitWindow
+  /** Seven-day rolling window usage */
+  seven_day?: ClaudeCodeRateLimitWindow
 }
 
 /**
@@ -87,6 +131,10 @@ export interface ClaudeCodeContextWindow {
   total_output_tokens: number
   /** Maximum context window size for the model */
   context_window_size: number
+  /** Percentage of context window used */
+  used_percentage?: number
+  /** Percentage of context window remaining */
+  remaining_percentage?: number
   /** Current context window usage (resets on compact). May be null at session start. */
   current_usage: ClaudeCodeCurrentUsage | null
 }
@@ -127,6 +175,10 @@ export interface ClaudeCodeStatusInput {
   model: ClaudeCodeModel
   /** Model reasoning effort (present only when the model supports the effort parameter) */
   effort?: ClaudeCodeEffort
+  /** Unique identifier for the current prompt */
+  prompt_id?: string
+  /** User-assigned session name */
+  session_name?: string
   /** Workspace paths */
   workspace: ClaudeCodeWorkspace
   /** Claude Code version */
@@ -137,6 +189,14 @@ export interface ClaudeCodeStatusInput {
   cost: ClaudeCodeCost
   /** Context window information */
   context_window: ClaudeCodeContextWindow
+  /** Whether the session has exceeded 200k tokens */
+  exceeds_200k_tokens?: boolean
+  /** Whether fast mode is active for the session */
+  fast_mode?: boolean
+  /** Extended thinking mode status */
+  thinking?: ClaudeCodeThinking
+  /** Rate limit usage across rolling windows */
+  rate_limits?: ClaudeCodeRateLimits
   /** Worktree information (present only when session is in a git worktree) */
   worktree?: ClaudeCodeWorktree
 }
