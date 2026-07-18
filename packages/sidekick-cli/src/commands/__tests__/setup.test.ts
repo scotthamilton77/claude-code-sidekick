@@ -17,7 +17,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest'
 import { handleSetupCommand } from '../setup'
-import { detectInstalledScope } from '../setup/plugin-installer.js'
+import { detectInstalledScope, ensurePluginInstalled } from '../setup/plugin-installer.js'
 import type { Logger } from '@sidekick/types'
 import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
 
@@ -136,6 +136,11 @@ describe('handleSetupCommand', () => {
   const projectStatusFile = (): string => path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
 
   beforeEach(async () => {
+    // vi.fn()s created in the vi.mock() factories above do not reset between
+    // tests via restoreAllMocks — clear their call history explicitly (AGENTS.md).
+    vi.mocked(detectInstalledScope).mockClear()
+    vi.mocked(ensurePluginInstalled).mockClear()
+
     // Isolate from real environment API keys
     savedOpenRouterKey = process.env.OPENROUTER_API_KEY
     savedOpenAIKey = process.env.OPENAI_API_KEY
