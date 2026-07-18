@@ -77,7 +77,7 @@ export {
 } from '@sidekick/types'
 
 export * from './assets'
-export { encodeProjectPath, reconstructTranscriptPath } from './claude-paths'
+export { encodeProjectPath, reconstructTranscriptPath, claudeConfigDir } from './claude-paths'
 export * from './sidekick-paths'
 export {
   createPersonaLoader,

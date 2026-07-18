@@ -50,6 +50,9 @@ describe('plugin-detector', () => {
   let homeDir: string
 
   beforeEach(async () => {
+    // Neutralize any ambient CLAUDE_CONFIG_DIR so user-scope detection resolves
+    // under the injected homeDir (these tests control config location via homeDir).
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-detector-test-'))
     projectDir = path.join(tempDir, 'project')
     homeDir = path.join(tempDir, 'home')
@@ -59,6 +62,7 @@ describe('plugin-detector', () => {
 
   afterEach(async () => {
     vi.resetAllMocks()
+    vi.unstubAllEnvs()
     await fs.rm(tempDir, { recursive: true, force: true })
   })
 
@@ -72,6 +76,22 @@ describe('plugin-detector', () => {
   }
 
   describe('detectActualStatusline', () => {
+    it('reads user settings from CLAUDE_CONFIG_DIR when redirected away from homeDir', async () => {
+      // Real user config lives at a redirected dir, NOT <homeDir>/.claude
+      const redirectDir = path.join(tempDir, 'redirect')
+      const settingsPath = path.join(redirectDir, 'settings.json')
+      await fs.mkdir(redirectDir, { recursive: true })
+      await fs.writeFile(
+        settingsPath,
+        JSON.stringify({ statusLine: { command: 'npx @scotthamilton77/sidekick statusline' } }, null, 2)
+      )
+      vi.stubEnv('CLAUDE_CONFIG_DIR', redirectDir)
+
+      // homeDir has no .claude/settings.json; only the redirect dir does
+      const result = await detectActualStatusline(projectDir, homeDir)
+      expect(result).toBe('user')
+    })
+
     it('returns "none" when no settings files exist', async () => {
       const result = await detectActualStatusline(projectDir, homeDir)
       expect(result).toBe('none')

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Mock node:os
 vi.mock('node:os', () => ({
@@ -23,6 +23,15 @@ beforeEach(() => {
   mockAccess.mockClear()
   mockStat.mockClear()
   mockReaddir.mockClear()
+  // Pin the Claude config dir deterministically. These tests control the config
+  // location via the mocked homedir (/home/testuser), but claudeConfigDir() lives
+  // in @sidekick/core where the node:os mock does not reach, so set the env var
+  // (which claudeConfigDir honors first) to the equivalent <home>/.claude.
+  vi.stubEnv('CLAUDE_CONFIG_DIR', '/home/testuser/.claude')
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 // --- Test helpers ---
@@ -145,6 +154,19 @@ describe('resolveTranscriptPath', () => {
 
     const result = await resolveTranscriptPath('myproject', 'session-1')
     expect(result).toBeNull()
+  })
+
+  it('honors CLAUDE_CONFIG_DIR when the Claude config is redirected away from homedir', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/redirected/home2/.claude')
+    mockStat.mockImplementation((p: string) => {
+      if (p.endsWith('session-1/session-1.jsonl')) {
+        return Promise.resolve({ isFile: () => true })
+      }
+      return Promise.reject(new Error('ENOENT'))
+    })
+
+    const result = await resolveTranscriptPath('myproject', 'session-1')
+    expect(result).toBe('/redirected/home2/.claude/projects/myproject/session-1/session-1.jsonl')
   })
 
   it('constructs correct paths from projectId and homedir', async () => {

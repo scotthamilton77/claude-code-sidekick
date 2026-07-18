@@ -7,6 +7,7 @@ import type { Logger } from '@sidekick/types'
 import type { StatuslineStatus } from '@sidekick/types'
 import { DOCTOR_TIMEOUTS, getDoctorTimeout } from './api-key-detector.js'
 import { toErrorMessage } from './error-utils.js'
+import { claudeConfigDir } from './claude-paths.js'
 
 /**
  * Plugin installation status for doctor display.
@@ -143,7 +144,7 @@ export function spawnWithTimeout(
  * Returns WHERE the statusline is configured, matching PluginInstallationStatus pattern.
  */
 export async function detectActualStatusline(projectDir: string, homeDir: string): Promise<StatuslineStatus> {
-  const userSettingsPath = path.join(homeDir, '.claude', 'settings.json')
+  const userSettingsPath = path.join(claudeConfigDir(homeDir), 'settings.json')
   const projectSettingsPath = path.join(projectDir, '.claude', 'settings.local.json')
 
   let inUser = false
@@ -261,7 +262,7 @@ async function detectPluginFromCLI(
  */
 export async function detectDevModeFromSettings(projectDir: string, homeDir: string): Promise<boolean> {
   const settingsPaths = [
-    path.join(homeDir, '.claude', 'settings.json'),
+    path.join(claudeConfigDir(homeDir), 'settings.json'),
     path.join(projectDir, '.claude', 'settings.local.json'),
   ]
 

@@ -21,6 +21,7 @@ import {
   PROJECT_STATUS_FILENAME,
   projectStateDir,
   resolveHome,
+  claudeConfigDir,
   getPidPath,
   getTokenPath,
   getLockPath,
@@ -152,7 +153,7 @@ export async function handleUninstallCommand(
     })
   }
   if (userDetected) {
-    await cleanSettingsFile(path.join(userHome, '.claude', 'settings.json'), 'user', logger, actions, {
+    await cleanSettingsFile(path.join(claudeConfigDir(userHome), 'settings.json'), 'user', logger, actions, {
       dryRun,
       removeHooks: false,
     })
@@ -292,7 +293,7 @@ async function detectUserScope(userHome: string): Promise<boolean> {
   } catch {
     // Also check for sidekick statusline in settings.json
     try {
-      const content = await fs.readFile(path.join(userHome, '.claude', 'settings.json'), 'utf-8')
+      const content = await fs.readFile(path.join(claudeConfigDir(userHome), 'settings.json'), 'utf-8')
       return content.includes('sidekick')
     } catch {
       return false
@@ -402,7 +403,7 @@ async function collectDetectionSummary(
   // --- User scope ---
   if (userDetected) {
     // Settings
-    const userSettings = await readFileOrNull(path.join(userHome, '.claude', 'settings.json'))
+    const userSettings = await readFileOrNull(path.join(claudeConfigDir(userHome), 'settings.json'))
     if (userSettings) {
       try {
         const settings = JSON.parse(userSettings) as Record<string, unknown>

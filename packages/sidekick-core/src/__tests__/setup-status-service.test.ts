@@ -51,6 +51,7 @@ describe('SetupStatusService', () => {
   let service: SetupStatusService
   let savedOpenRouterKey: string | undefined
   let savedOpenAIKey: string | undefined
+  let savedClaudeConfigDir: string | undefined
 
   beforeEach(async () => {
     // Isolate from real environment API keys
@@ -58,6 +59,10 @@ describe('SetupStatusService', () => {
     savedOpenAIKey = process.env.OPENAI_API_KEY
     delete process.env.OPENROUTER_API_KEY
     delete process.env.OPENAI_API_KEY
+    // Neutralize any ambient CLAUDE_CONFIG_DIR so user-scope statusline detection
+    // resolves under the injected homeDir rather than the developer's real config.
+    savedClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+    delete process.env.CLAUDE_CONFIG_DIR
 
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'setup-status-test-'))
     projectDir = path.join(tempDir, 'project')
@@ -75,6 +80,8 @@ describe('SetupStatusService', () => {
     if (savedOpenAIKey !== undefined) {
       process.env.OPENAI_API_KEY = savedOpenAIKey
     }
+    if (savedClaudeConfigDir !== undefined) process.env.CLAUDE_CONFIG_DIR = savedClaudeConfigDir
+    else delete process.env.CLAUDE_CONFIG_DIR
     await fs.rm(tempDir, { recursive: true, force: true })
   })
 

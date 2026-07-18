@@ -17,16 +17,28 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest'
 import { handleSetupCommand } from '../setup'
-import { detectInstalledScope } from '../setup/plugin-installer.js'
+import { detectInstalledScope, ensurePluginInstalled } from '../setup/plugin-installer.js'
 import type { Logger } from '@sidekick/types'
 import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
 
-// Mock plugin scope detection so tests don't call real CLI
+// Mock plugin scope detection AND installation so tests never invoke the real
+// `claude` CLI. ensurePluginInstalled's default executor shells out via execFile
+// (not spawn, so the spawn mock below does not cover it); left real, it clones the
+// marketplace and writes a project-scope .claude/settings.json into the test
+// runner's cwd (the repo worktree). Mock it to a benign already-installed result.
 vi.mock('../setup/plugin-installer.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../setup/plugin-installer.js')>()
   return {
     ...actual,
     detectInstalledScope: vi.fn().mockResolvedValue(null),
+    ensurePluginInstalled: vi.fn((opts: { marketplaceScope?: string; pluginScope?: string }) =>
+      Promise.resolve({
+        marketplaceScope: opts.marketplaceScope ?? 'user',
+        pluginScope: opts.pluginScope ?? opts.marketplaceScope ?? 'user',
+        marketplaceAction: 'already-installed',
+        pluginAction: 'already-installed',
+      })
+    ),
   }
 })
 
@@ -124,6 +136,11 @@ describe('handleSetupCommand', () => {
   const projectStatusFile = (): string => path.join(projectStateDir(projectDir, homeDir), PROJECT_STATUS_FILENAME)
 
   beforeEach(async () => {
+    // vi.fn()s created in the vi.mock() factories above do not reset between
+    // tests via restoreAllMocks — clear their call history explicitly (AGENTS.md).
+    vi.mocked(detectInstalledScope).mockClear()
+    vi.mocked(ensurePluginInstalled).mockClear()
+
     // Isolate from real environment API keys
     savedOpenRouterKey = process.env.OPENROUTER_API_KEY
     savedOpenAIKey = process.env.OPENAI_API_KEY
@@ -137,6 +154,13 @@ describe('handleSetupCommand', () => {
     await mkdir(projectDir, { recursive: true })
     await mkdir(homeDir, { recursive: true })
 
+    // Pin CLAUDE_CONFIG_DIR to the isolated temp home so BOTH the in-process
+    // user-scope detection AND any real `claude` subprocess this suite spawns
+    // (the plugin-installer's execFile marketplace-add is only partially mocked)
+    // resolve under tempDir. An empty or inherited value would make the real CLI
+    // write its plugins/ dir relative to cwd, cloning the repo into the worktree.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(homeDir, '.claude'))
+
     output = new CollectingWritable()
     logger = createTestLogger()
   })
@@ -149,6 +173,7 @@ describe('handleSetupCommand', () => {
     if (savedOpenAIKey !== undefined) {
       process.env.OPENAI_API_KEY = savedOpenAIKey
     }
+    vi.unstubAllEnvs()
     await rm(tempDir, { recursive: true, force: true })
   })
 
