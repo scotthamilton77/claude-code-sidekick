@@ -1,7 +1,6 @@
 import { readFile, stat, readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { projectStateDir } from '@sidekick/core'
+import { claudeConfigDir, projectStateDir } from '@sidekick/core'
 import { findLogFiles, readLogFile, generateLabel, TIMELINE_EVENT_TYPES, type RawLogEntry, type TimelineSidekickEventType } from './timeline-api.js'
 import { computeLEDStates } from './led-state.js'
 
@@ -108,7 +107,7 @@ const SKIP_SYSTEM_SUBTYPES = new Set(['stop_hook_summary', 'local_command'])
  * Returns the path if found, null otherwise.
  */
 export async function resolveTranscriptPath(projectId: string, sessionId: string): Promise<string | null> {
-  const claudeProjectDir = join(homedir(), '.claude', 'projects', projectId)
+  const claudeProjectDir = join(claudeConfigDir(), 'projects', projectId)
 
   // Try directory layout first
   const dirPath = join(claudeProjectDir, sessionId, `${sessionId}.jsonl`)
@@ -675,7 +674,7 @@ export interface SubagentTranscriptResult {
  * Resolve the path to a subagent's JSONL transcript file.
  */
 function resolveSubagentPath(projectId: string, sessionId: string, agentId: string): string {
-  return join(homedir(), '.claude', 'projects', projectId, sessionId, 'subagents', `agent-${agentId}.jsonl`)
+  return join(claudeConfigDir(), 'projects', projectId, sessionId, 'subagents', `agent-${agentId}.jsonl`)
 }
 
 /**
@@ -722,7 +721,7 @@ export async function parseSubagentTranscript(
  * List available subagent IDs for a session.
  */
 export async function listSubagents(projectId: string, sessionId: string): Promise<string[]> {
-  const subagentsDir = join(homedir(), '.claude', 'projects', projectId, sessionId, 'subagents')
+  const subagentsDir = join(claudeConfigDir(), 'projects', projectId, sessionId, 'subagents')
   try {
     const files = await readdir(subagentsDir)
     return files
