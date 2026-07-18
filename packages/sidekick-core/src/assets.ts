@@ -25,6 +25,7 @@ import { parse as parseYaml } from 'yaml'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { toErrorMessage } from './error-utils.js'
+import { claudeConfigDir } from './claude-paths.js'
 
 // =============================================================================
 // Cascading Resolver (Generic)
@@ -188,7 +189,7 @@ function buildCascadeLayers(defaultAssetsDir: string, homeDir: string, projectRo
   layers.push(defaultAssetsDir)
 
   // 2. User-installed assets
-  const userInstalled = join(homeDir, '.claude', 'hooks', 'sidekick', 'assets')
+  const userInstalled = join(claudeConfigDir(homeDir), 'hooks', 'sidekick', 'assets')
   layers.push(userInstalled)
 
   // 3. User-persistent assets

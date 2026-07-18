@@ -10,6 +10,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import type { Logger, ApiKeyHealth } from '@sidekick/types'
 import { readSettingsFile, writeSettingsFile } from '../../utils/settings.js'
+import { claudeConfigDir } from '@sidekick/core'
 import type { ApiKeySource, PluginInstallationStatus, PluginLivenessStatus } from '@sidekick/core'
 import type { InstallScope } from './plugin-installer.js'
 
@@ -83,7 +84,7 @@ export function classifyStatusLine(existing: { command?: string } | undefined): 
 export function statuslineSettingsPath(scope: InstallScope, homeDir: string, projectDir: string): string {
   switch (scope) {
     case 'user':
-      return path.join(homeDir, '.claude', 'settings.json')
+      return path.join(claudeConfigDir(homeDir), 'settings.json')
     case 'project':
       return path.join(projectDir, '.claude', 'settings.json')
     case 'local':

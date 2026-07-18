@@ -12,12 +12,17 @@ describe('doctor-engine', () => {
   let homeDir: string
   let savedOpenRouterKey: string | undefined
   let savedOpenAIKey: string | undefined
+  let savedClaudeConfigDir: string | undefined
 
   beforeEach(async () => {
     savedOpenRouterKey = process.env.OPENROUTER_API_KEY
     savedOpenAIKey = process.env.OPENAI_API_KEY
     delete process.env.OPENROUTER_API_KEY
     delete process.env.OPENAI_API_KEY
+    // Neutralize any ambient CLAUDE_CONFIG_DIR so user-scope statusline detection
+    // resolves under the injected homeDir rather than the developer's real config.
+    savedClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+    delete process.env.CLAUDE_CONFIG_DIR
 
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doctor-engine-test-'))
     projectDir = path.join(tempDir, 'project')
@@ -31,6 +36,8 @@ describe('doctor-engine', () => {
     else delete process.env.OPENROUTER_API_KEY
     if (savedOpenAIKey !== undefined) process.env.OPENAI_API_KEY = savedOpenAIKey
     else delete process.env.OPENAI_API_KEY
+    if (savedClaudeConfigDir !== undefined) process.env.CLAUDE_CONFIG_DIR = savedClaudeConfigDir
+    else delete process.env.CLAUDE_CONFIG_DIR
     await fs.rm(tempDir, { recursive: true, force: true })
   })
 

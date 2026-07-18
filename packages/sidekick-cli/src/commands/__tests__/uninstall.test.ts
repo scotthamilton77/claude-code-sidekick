@@ -125,6 +125,10 @@ describe('handleUninstallCommand', () => {
   const stateDir = (): string => projectStateDir(tempDir, userHome)
 
   beforeEach(async () => {
+    // Neutralize any ambient CLAUDE_CONFIG_DIR so user-scope settings surgery
+    // resolves under the injected userHome (this command DELETES files — it must
+    // never touch the developer's real ~/.claude when the suite runs locally).
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
     stdout = new CollectingWritable()
     logger = createFakeLogger()
     tempDir = `/tmp/claude/uninstall-test-${Date.now()}`
@@ -150,6 +154,7 @@ describe('handleUninstallCommand', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await rm(tempDir, { recursive: true, force: true })
     await rm(userHome, { recursive: true, force: true })
   })

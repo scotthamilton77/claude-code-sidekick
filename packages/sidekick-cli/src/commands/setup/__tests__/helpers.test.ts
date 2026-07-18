@@ -2,12 +2,39 @@
  * Tests for helpers.ts — shared setup helper functions.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import * as fs from 'node:fs/promises'
-import { classifyStatusLine, configureStatusline, removeStatusline } from '../helpers.js'
+import { classifyStatusLine, configureStatusline, removeStatusline, statuslineSettingsPath } from '../helpers.js'
 import { readSettingsFile, writeSettingsFile } from '../../../utils/settings.js'
+
+describe('statuslineSettingsPath', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('user scope honors CLAUDE_CONFIG_DIR when set', () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/Users/scott/home2/.claude')
+    expect(statuslineSettingsPath('user', '/Users/scott', '/proj')).toBe(
+      path.join('/Users/scott/home2/.claude', 'settings.json')
+    )
+  })
+
+  it('user scope falls back to <home>/.claude when env is unset', () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
+    expect(statuslineSettingsPath('user', '/Users/scott', '/proj')).toBe(
+      path.join('/Users/scott', '.claude', 'settings.json')
+    )
+  })
+
+  it('project scope is unaffected by CLAUDE_CONFIG_DIR', () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/Users/scott/home2/.claude')
+    expect(statuslineSettingsPath('project', '/Users/scott', '/proj')).toBe(
+      path.join('/proj', '.claude', 'settings.json')
+    )
+  })
+})
 
 describe('classifyStatusLine', () => {
   it('returns "none" when existing is undefined', () => {
