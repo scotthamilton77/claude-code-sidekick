@@ -132,7 +132,7 @@ export type StatuslineConfig = z.infer<typeof StatuslineConfigSchema>
 export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
   enabled: true,
   format:
-    "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix='] | '}{contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
+    "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
   thresholds: {
     tokens: { warning: 100000, critical: 160000 },
     cost: { warning: 0.5, critical: 1.0 },
@@ -215,6 +215,8 @@ export interface ContextUsageData {
 export interface StatuslineViewModel {
   /** Current model name (e.g., "claude-3-5-sonnet") */
   model: string
+  /** Model reasoning effort level (e.g., "high"); empty when the model does not report one */
+  effort: string
   /** Context window size formatted (e.g., "200k") */
   contextWindow: string
   /** Actual token usage without compaction buffer (e.g., "45k") */

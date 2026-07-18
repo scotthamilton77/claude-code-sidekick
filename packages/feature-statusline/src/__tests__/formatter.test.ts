@@ -14,6 +14,7 @@ import type { StatuslineViewModel } from '../types.js'
 function makeViewModel(overrides: Partial<StatuslineViewModel> = {}): StatuslineViewModel {
   return {
     model: 'opus',
+    effort: '',
     contextWindow: '200k',
     tokenUsageActual: '1k',
     tokenUsageEffective: '1k',

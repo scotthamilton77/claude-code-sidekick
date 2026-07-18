@@ -21,6 +21,15 @@ export interface ClaudeCodeModel {
 }
 
 /**
+ * Model reasoning effort from Claude Code status hook.
+ * Present only when the current model supports the effort parameter.
+ */
+export interface ClaudeCodeEffort {
+  /** Active effort level: "low", "medium", "high", "xhigh", or "max" */
+  level: string
+}
+
+/**
  * Workspace information from Claude Code status hook.
  */
 export interface ClaudeCodeWorkspace {
@@ -116,6 +125,8 @@ export interface ClaudeCodeStatusInput {
   cwd: string
   /** Model information */
   model: ClaudeCodeModel
+  /** Model reasoning effort (present only when the model supports the effort parameter) */
+  effort?: ClaudeCodeEffort
   /** Workspace paths */
   workspace: ClaudeCodeWorkspace
   /** Claude Code version */

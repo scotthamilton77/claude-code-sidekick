@@ -74,6 +74,7 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
 
   // Extract nested objects with safe typing
   const model = raw.model as { id?: string; display_name?: string } | undefined
+  const effort = raw.effort as { level?: string } | undefined
   const workspace = raw.workspace as { current_dir?: string; project_dir?: string } | undefined
   const outputStyle = raw.output_style as { name?: string } | undefined
   const cost = raw.cost as
@@ -113,6 +114,8 @@ export function parseStatuslineInput(raw: Record<string, unknown>): ClaudeCodeSt
       id: model?.id ?? 'unknown',
       display_name: model?.display_name ?? 'unknown',
     },
+    // Preserve effort only when present; absent when the model doesn't support the parameter
+    ...(typeof effort?.level === 'string' && { effort: { level: effort.level } }),
     workspace: {
       current_dir: workspace?.current_dir ?? raw.cwd,
       project_dir: workspace?.project_dir ?? raw.cwd,

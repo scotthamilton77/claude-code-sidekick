@@ -203,6 +203,7 @@ export class Formatter {
     // Raw token values (pre-color) — truncation operates on these
     const rawTokens: Record<string, string> = {
       model: viewModel.model,
+      effort: viewModel.effort,
       contextWindow: viewModel.contextWindow,
       tokenUsageActual: viewModel.tokenUsageActual,
       tokenUsageEffective: viewModel.tokenUsageEffective,
@@ -362,6 +363,8 @@ export class Formatter {
         return this.colorizeByStatus(value, viewModel.logStatus)
       case 'model':
         return this.colorize(value, this.theme.colors.model)
+      case 'effort':
+        return this.colorize(value, (this.theme.colors as Record<string, string>).effort ?? this.theme.colors.model)
       case 'contextWindow':
         return this.colorize(value, this.theme.colors.tokens)
       case 'duration':

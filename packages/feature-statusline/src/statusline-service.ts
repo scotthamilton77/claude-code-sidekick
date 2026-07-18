@@ -83,6 +83,7 @@ export interface MinimalSetupStatusService {
  */
 const EMPTY_STATUSLINE_VIEWMODEL: Omit<StatuslineViewModel, 'summary'> = {
   model: '',
+  effort: '',
   contextWindow: '',
   tokenUsageActual: '',
   tokenUsageEffective: '',
@@ -721,6 +722,7 @@ export class StatuslineService {
     const costUsd = this.hookInput?.cost.total_cost_usd ?? 0
     const durationMs = this.hookInput?.cost.total_duration_ms ?? 0
     const modelName = this.hookInput?.model.display_name ?? 'unknown'
+    const effort = this.hookInput?.effort?.level ?? ''
 
     // Format tokens - compute atomic placeholders for flexible template composition
     // Total includes autocompact buffer for accurate comparison with /context output
@@ -753,6 +755,7 @@ export class StatuslineService {
 
     return {
       model: this.formatModelName(modelName),
+      effort,
       contextWindow: formatTokens(contextWindowSize),
       tokenUsageActual: isIndeterminate ? '⟳ compacted' : formatTokens(effectiveTokens),
       tokenUsageEffective: isIndeterminate ? '⟳ compacted' : formatTokens(totalWithBuffer),
