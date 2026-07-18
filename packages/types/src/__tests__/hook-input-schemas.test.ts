@@ -506,6 +506,18 @@ describe('StatuslineInputSchema', () => {
     expect(result.success).toBe(true)
   })
 
+  it('accepts a model effort level', () => {
+    const result = StatuslineInputSchema.safeParse({
+      session_id: 'sess-123',
+      model: { id: 'claude-opus-4-1', display_name: 'Opus' },
+      effort: { level: 'high' },
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.effort).toEqual({ level: 'high' })
+    }
+  })
+
   it('rejects missing model', () => {
     const result = StatuslineInputSchema.safeParse({
       session_id: 'sess-123',

@@ -219,6 +219,23 @@ describe('parseStatuslineInput', () => {
     expect(result?.model.display_name).toBe('Claude 3 Opus')
   })
 
+  test('extracts model effort level', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      effort: { level: 'high' },
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.effort).toEqual({ level: 'high' })
+  })
+
+  test('leaves effort undefined when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.effort).toBeUndefined()
+  })
+
   test('extracts nested workspace fields', () => {
     const input = {
       session_id: 'test',

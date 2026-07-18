@@ -117,6 +117,7 @@ function createTestHookInput(overrides: {
   totalCostUsd?: number
   totalDurationMs?: number
   cwd?: string
+  effortLevel?: string
 }): ClaudeCodeStatusInput {
   return {
     hook_event_name: 'Status',
@@ -128,6 +129,7 @@ function createTestHookInput(overrides: {
       id: overrides.modelId ?? 'claude-opus-4-1',
       display_name: overrides.modelDisplayName ?? 'Opus',
     },
+    ...(overrides.effortLevel !== undefined && { effort: { level: overrides.effortLevel } }),
     workspace: {
       current_dir: overrides.cwd ?? '/test',
       project_dir: '/test',
@@ -791,6 +793,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -829,6 +832,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -868,6 +872,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -907,6 +912,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -945,6 +951,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -984,6 +991,7 @@ describe('Formatter class', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1044,6 +1052,7 @@ const makeViewModel = (overrides: Record<string, unknown> = {}): StatuslineViewM
   logStatus: 'normal' as const,
   personaName: '',
   devMode: '',
+  effort: '',
   ...overrides,
 })
 
@@ -1057,6 +1066,18 @@ describe('Formatter prefix/suffix syntax', () => {
     const viewModel = makeViewModel({ personaName: 'jarvis' })
     const result = formatter.format("{personaName,prefix='[',suffix=']'}", viewModel)
     expect(result).toBe('[jarvis]')
+  })
+
+  it('renders effort in parentheses attached to the model', () => {
+    const viewModel = makeViewModel({ model: 'Opus 4.8', effort: 'medium' })
+    const result = formatter.format("{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'}", viewModel)
+    expect(result).toBe('[Opus 4.8] (medium)')
+  })
+
+  it('omits the parenthesized effort when effort is empty', () => {
+    const viewModel = makeViewModel({ model: 'Opus 4.8', effort: '' })
+    const result = formatter.format("{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextWindow}", viewModel)
+    expect(result).toBe('[Opus 4.8] | 200k')
   })
 
   it('omits prefix and suffix when value is empty', () => {
@@ -1232,6 +1253,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1271,6 +1293,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '120k',
       tokenUsageEffective: '165k',
@@ -1309,6 +1332,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '180k',
       tokenUsageEffective: '225k',
@@ -1350,6 +1374,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1391,6 +1416,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1439,6 +1465,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1479,6 +1506,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1551,6 +1579,7 @@ describe('Formatter with colors enabled', () => {
 
     const viewModel = {
       model: 'claude-3-5-sonnet',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1786,6 +1815,7 @@ describe('Formatter.convertMarkdown', () => {
 
     const viewModel = {
       model: 'claude',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -1825,6 +1855,7 @@ describe('Formatter.convertMarkdown', () => {
 
     const viewModel = {
       model: 'claude',
+      effort: '',
       contextWindow: '200k',
       tokenUsageActual: '45k',
       tokenUsageEffective: '90k',
@@ -2643,6 +2674,43 @@ describe('StatuslineService', () => {
 
       const result = await service.render()
       expect(result.viewModel.model).toBe('3-opus')
+    })
+  })
+
+  describe('model effort level', () => {
+    it('maps hook input effort level into the view model', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          effortLevel: 'high',
+          totalInputTokens: 1000,
+          totalOutputTokens: 0,
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.effort).toBe('high')
+    })
+
+    it('renders empty effort when the hook input omits it', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          totalInputTokens: 1000,
+          totalOutputTokens: 0,
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.effort).toBe('')
     })
   })
 

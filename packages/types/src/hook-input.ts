@@ -173,6 +173,16 @@ export const StatuslineModelSchema = z.object({
 })
 
 /**
+ * Model reasoning effort provided by Claude Code in statusline input.
+ * Present only when the current model supports the effort parameter.
+ * @see https://code.claude.com/docs/en/statusline
+ */
+export const StatuslineEffortSchema = z.object({
+  /** Active effort level: "low", "medium", "high", "xhigh", or "max" */
+  level: z.string(),
+})
+
+/**
  * Context window usage provided by Claude Code in statusline input.
  */
 export const StatuslineContextWindowSchema = z.object({
@@ -229,6 +239,8 @@ export const StatuslineInputSchema = z.object({
   version: z.string().optional(),
   /** Model information with id and display_name */
   model: StatuslineModelSchema,
+  /** Model reasoning effort (present only when the model supports the effort parameter) */
+  effort: StatuslineEffortSchema.optional(),
   /** Workspace paths */
   workspace: StatuslineWorkspaceSchema.optional(),
   /** Cost and duration metrics */
@@ -279,6 +291,7 @@ export type HookInput = z.infer<typeof HookInputSchema>
 
 // Statusline types (not part of HookInput union - handled separately)
 export type StatuslineModel = z.infer<typeof StatuslineModelSchema>
+export type StatuslineEffort = z.infer<typeof StatuslineEffortSchema>
 export type StatuslineContextWindow = z.infer<typeof StatuslineContextWindowSchema>
 export type StatuslineCost = z.infer<typeof StatuslineCostSchema>
 export type StatuslineWorkspace = z.infer<typeof StatuslineWorkspaceSchema>
