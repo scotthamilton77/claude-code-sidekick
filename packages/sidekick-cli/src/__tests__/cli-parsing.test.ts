@@ -354,4 +354,249 @@ describe('parseStatuslineInput', () => {
     expect(result?.cost.total_cost_usd).toBe(0)
     expect(result?.cost.total_duration_ms).toBe(0)
   })
+
+  test('extracts prompt_id and session_name', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      prompt_id: 'prompt-abc',
+      session_name: 'my session',
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.prompt_id).toBe('prompt-abc')
+    expect(result?.session_name).toBe('my session')
+  })
+
+  test('leaves prompt_id and session_name undefined when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.prompt_id).toBeUndefined()
+    expect(result?.session_name).toBeUndefined()
+  })
+
+  test('extracts workspace added_dirs and repo', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      workspace: {
+        current_dir: '/project',
+        project_dir: '/project',
+        added_dirs: ['/project/other'],
+        repo: { host: 'github.com', owner: 'scotthamilton77', name: 'claude-code-sidekick' },
+      },
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.workspace.added_dirs).toEqual(['/project/other'])
+    expect(result?.workspace.repo).toEqual({
+      host: 'github.com',
+      owner: 'scotthamilton77',
+      name: 'claude-code-sidekick',
+    })
+  })
+
+  test('omits workspace added_dirs and repo when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.workspace.added_dirs).toBeUndefined()
+    expect(result?.workspace.repo).toBeUndefined()
+  })
+
+  test('omits malformed workspace added_dirs and repo instead of throwing', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      workspace: {
+        added_dirs: 'not-an-array',
+        repo: { host: 'github.com', owner: 42 },
+      },
+    }
+
+    expect(() => parseStatuslineInput(input)).not.toThrow()
+    const result = parseStatuslineInput(input)
+    expect(result?.workspace.added_dirs).toBeUndefined()
+    expect(result?.workspace.repo).toBeUndefined()
+  })
+
+  test('extracts context window used_percentage and remaining_percentage', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      context_window: {
+        total_input_tokens: 1000,
+        used_percentage: 8,
+        remaining_percentage: 92,
+      },
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.context_window.used_percentage).toBe(8)
+    expect(result?.context_window.remaining_percentage).toBe(92)
+  })
+
+  test('omits context window percentages when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.context_window.used_percentage).toBeUndefined()
+    expect(result?.context_window.remaining_percentage).toBeUndefined()
+  })
+
+  test('extracts exceeds_200k_tokens and fast_mode', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      exceeds_200k_tokens: true,
+      fast_mode: true,
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.exceeds_200k_tokens).toBe(true)
+    expect(result?.fast_mode).toBe(true)
+  })
+
+  test('omits exceeds_200k_tokens and fast_mode when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.exceeds_200k_tokens).toBeUndefined()
+    expect(result?.fast_mode).toBeUndefined()
+  })
+
+  test('ignores non-boolean exceeds_200k_tokens and fast_mode', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      exceeds_200k_tokens: 'yes',
+      fast_mode: 1,
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.exceeds_200k_tokens).toBeUndefined()
+    expect(result?.fast_mode).toBeUndefined()
+  })
+
+  test('extracts thinking', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      thinking: { enabled: true },
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.thinking).toEqual({ enabled: true })
+  })
+
+  test('omits thinking when absent or malformed', () => {
+    expect(parseStatuslineInput({ session_id: 'test', cwd: '/project' })?.thinking).toBeUndefined()
+    expect(
+      parseStatuslineInput({ session_id: 'test', cwd: '/project', thinking: { enabled: 'yes' } })?.thinking
+    ).toBeUndefined()
+  })
+
+  test('extracts rate_limits', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      rate_limits: {
+        five_hour: { used_percentage: 13, resets_at: 1784406600 },
+        seven_day: { used_percentage: 66, resets_at: 1784743200 },
+      },
+    }
+    const result = parseStatuslineInput(input)
+
+    expect(result?.rate_limits).toEqual({
+      five_hour: { used_percentage: 13, resets_at: 1784406600 },
+      seven_day: { used_percentage: 66, resets_at: 1784743200 },
+    })
+  })
+
+  test('omits rate_limits when absent', () => {
+    const result = parseStatuslineInput({ session_id: 'test', cwd: '/project' })
+
+    expect(result?.rate_limits).toBeUndefined()
+  })
+
+  test('omits malformed rate_limits windows instead of throwing', () => {
+    const input = {
+      session_id: 'test',
+      cwd: '/project',
+      rate_limits: {
+        five_hour: { used_percentage: 'not a number', resets_at: 1784406600 },
+        seven_day: 'not an object',
+      },
+    }
+
+    expect(() => parseStatuslineInput(input)).not.toThrow()
+    const result = parseStatuslineInput(input)
+    expect(result?.rate_limits?.five_hour).toBeUndefined()
+    expect(result?.rate_limits?.seven_day).toBeUndefined()
+    expect(result?.rate_limits).toEqual({})
+  })
+
+  test('round-trips the full captured Claude Code 2.1.214 payload', () => {
+    const input = {
+      session_id: 'sess-full',
+      transcript_path: '/tmp/transcript.jsonl',
+      cwd: '/home/user/project',
+      prompt_id: '131bc6a8-98e6-46b4-8063-7213c2d80e3a',
+      effort: { level: 'medium' },
+      session_name: 'sidekick statusline extra fields',
+      model: { id: 'claude-opus-4-8', display_name: 'Opus 4.8' },
+      workspace: {
+        current_dir: '/home/user/project',
+        project_dir: '/home/user/project',
+        added_dirs: [],
+        repo: { host: 'github.com', owner: 'scotthamilton77', name: 'claude-code-sidekick' },
+      },
+      version: '2.1.214',
+      output_style: { name: 'default' },
+      cost: {
+        total_cost_usd: 2.71,
+        total_duration_ms: 7936347,
+        total_api_duration_ms: 210708,
+        total_lines_added: 16,
+        total_lines_removed: 6,
+      },
+      context_window: {
+        total_input_tokens: 83932,
+        total_output_tokens: 238,
+        context_window_size: 1000000,
+        current_usage: {
+          input_tokens: 2,
+          output_tokens: 238,
+          cache_creation_input_tokens: 404,
+          cache_read_input_tokens: 83526,
+        },
+        used_percentage: 8,
+        remaining_percentage: 92,
+      },
+      exceeds_200k_tokens: false,
+      fast_mode: false,
+      thinking: { enabled: true },
+      rate_limits: {
+        five_hour: { used_percentage: 13, resets_at: 1784406600 },
+        seven_day: { used_percentage: 66, resets_at: 1784743200 },
+      },
+    }
+
+    const result = parseStatuslineInput(input)
+
+    expect(result?.prompt_id).toBe('131bc6a8-98e6-46b4-8063-7213c2d80e3a')
+    expect(result?.session_name).toBe('sidekick statusline extra fields')
+    expect(result?.workspace.added_dirs).toEqual([])
+    expect(result?.workspace.repo).toEqual({
+      host: 'github.com',
+      owner: 'scotthamilton77',
+      name: 'claude-code-sidekick',
+    })
+    expect(result?.context_window.used_percentage).toBe(8)
+    expect(result?.context_window.remaining_percentage).toBe(92)
+    expect(result?.exceeds_200k_tokens).toBe(false)
+    expect(result?.fast_mode).toBe(false)
+    expect(result?.thinking).toEqual({ enabled: true })
+    expect(result?.rate_limits).toEqual({
+      five_hour: { used_percentage: 13, resets_at: 1784406600 },
+      seven_day: { used_percentage: 66, resets_at: 1784743200 },
+    })
+  })
 })

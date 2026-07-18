@@ -25,6 +25,10 @@ import {
   StatuslineContextWindowSchema,
   StatuslineCostSchema,
   StatuslineWorkspaceSchema,
+  StatuslineRepoSchema,
+  StatuslineThinkingSchema,
+  StatuslineRateLimitWindowSchema,
+  StatuslineRateLimitsSchema,
   HookInputSchema,
 } from '../hook-input.js'
 import type { PostCompactInput } from '../hook-input.js'
@@ -442,6 +446,19 @@ describe('StatuslineContextWindowSchema', () => {
     })
     expect(result.success).toBe(true)
   })
+
+  it('accepts used_percentage and remaining_percentage', () => {
+    const result = StatuslineContextWindowSchema.safeParse({
+      total_input_tokens: 50000,
+      used_percentage: 8,
+      remaining_percentage: 92,
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.used_percentage).toBe(8)
+      expect(result.data.remaining_percentage).toBe(92)
+    }
+  })
 })
 
 describe('StatuslineCostSchema', () => {
@@ -479,6 +496,77 @@ describe('StatuslineWorkspaceSchema', () => {
     })
     expect(result.success).toBe(false)
   })
+
+  it('accepts workspace with added_dirs and repo', () => {
+    const result = StatuslineWorkspaceSchema.safeParse({
+      current_dir: '/home/user/project',
+      project_dir: '/home/user/project',
+      added_dirs: ['/home/user/other'],
+      repo: { host: 'github.com', owner: 'scotthamilton77', name: 'claude-code-sidekick' },
+    })
+    expect(result.success).toBe(true)
+  })
+})
+
+describe('StatuslineRepoSchema', () => {
+  it('accepts a valid repo', () => {
+    const result = StatuslineRepoSchema.safeParse({
+      host: 'github.com',
+      owner: 'scotthamilton77',
+      name: 'claude-code-sidekick',
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects missing owner', () => {
+    const result = StatuslineRepoSchema.safeParse({
+      host: 'github.com',
+      name: 'claude-code-sidekick',
+    })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe('StatuslineThinkingSchema', () => {
+  it('accepts a valid thinking flag', () => {
+    const result = StatuslineThinkingSchema.safeParse({ enabled: true })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects a non-boolean enabled', () => {
+    const result = StatuslineThinkingSchema.safeParse({ enabled: 'yes' })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe('StatuslineRateLimitWindowSchema', () => {
+  it('accepts a valid rate limit window', () => {
+    const result = StatuslineRateLimitWindowSchema.safeParse({
+      used_percentage: 13,
+      resets_at: 1784406600,
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects missing resets_at', () => {
+    const result = StatuslineRateLimitWindowSchema.safeParse({ used_percentage: 13 })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe('StatuslineRateLimitsSchema', () => {
+  it('accepts both windows', () => {
+    const result = StatuslineRateLimitsSchema.safeParse({
+      five_hour: { used_percentage: 13, resets_at: 1784406600 },
+      seven_day: { used_percentage: 66, resets_at: 1784743200 },
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('accepts an empty object (both windows optional)', () => {
+    const result = StatuslineRateLimitsSchema.safeParse({})
+    expect(result.success).toBe(true)
+  })
 })
 
 describe('StatuslineInputSchema', () => {
@@ -502,6 +590,15 @@ describe('StatuslineInputSchema', () => {
       cost: { total_cost_usd: 0.15 },
       context_window: { total_input_tokens: 50000 },
       output_style: { name: 'concise' },
+      prompt_id: 'prompt-abc',
+      session_name: 'my session',
+      exceeds_200k_tokens: false,
+      fast_mode: false,
+      thinking: { enabled: true },
+      rate_limits: {
+        five_hour: { used_percentage: 13, resets_at: 1784406600 },
+        seven_day: { used_percentage: 66, resets_at: 1784743200 },
+      },
     })
     expect(result.success).toBe(true)
   })
@@ -515,6 +612,62 @@ describe('StatuslineInputSchema', () => {
     expect(result.success).toBe(true)
     if (result.success) {
       expect(result.data.effort).toEqual({ level: 'high' })
+    }
+  })
+
+  it('accepts prompt_id and session_name', () => {
+    const result = StatuslineInputSchema.safeParse({
+      session_id: 'sess-123',
+      model: { id: 'claude-opus-4-1', display_name: 'Opus' },
+      prompt_id: 'prompt-abc',
+      session_name: 'my session',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.prompt_id).toBe('prompt-abc')
+      expect(result.data.session_name).toBe('my session')
+    }
+  })
+
+  it('omits prompt_id and session_name when absent', () => {
+    const result = StatuslineInputSchema.safeParse({
+      session_id: 'sess-123',
+      model: { id: 'claude-opus-4-1', display_name: 'Opus' },
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.prompt_id).toBeUndefined()
+      expect(result.data.session_name).toBeUndefined()
+    }
+  })
+
+  it('accepts exceeds_200k_tokens and fast_mode booleans', () => {
+    const result = StatuslineInputSchema.safeParse({
+      session_id: 'sess-123',
+      model: { id: 'claude-opus-4-1', display_name: 'Opus' },
+      exceeds_200k_tokens: true,
+      fast_mode: true,
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.exceeds_200k_tokens).toBe(true)
+      expect(result.data.fast_mode).toBe(true)
+    }
+  })
+
+  it('accepts thinking and rate_limits', () => {
+    const result = StatuslineInputSchema.safeParse({
+      session_id: 'sess-123',
+      model: { id: 'claude-opus-4-1', display_name: 'Opus' },
+      thinking: { enabled: true },
+      rate_limits: {
+        five_hour: { used_percentage: 13, resets_at: 1784406600 },
+      },
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.thinking).toEqual({ enabled: true })
+      expect(result.data.rate_limits?.five_hour).toEqual({ used_percentage: 13, resets_at: 1784406600 })
     }
   })
 

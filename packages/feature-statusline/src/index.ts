@@ -18,11 +18,16 @@ export * from './types.js'
 export type {
   ClaudeCodeStatusInput,
   ClaudeCodeModel,
+  ClaudeCodeEffort,
   ClaudeCodeWorkspace,
+  ClaudeCodeRepo,
   ClaudeCodeOutputStyle,
   ClaudeCodeCost,
   ClaudeCodeCurrentUsage,
   ClaudeCodeContextWindow,
+  ClaudeCodeThinking,
+  ClaudeCodeRateLimits,
+  ClaudeCodeRateLimitWindow,
   ClaudeCodeWorktree,
 } from './hook-types.js'
 

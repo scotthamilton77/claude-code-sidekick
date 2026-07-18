@@ -192,6 +192,10 @@ export const StatuslineContextWindowSchema = z.object({
   total_output_tokens: z.number().optional(),
   /** Maximum context window size for the model */
   context_window_size: z.number().optional(),
+  /** Percentage of context window used */
+  used_percentage: z.number().optional(),
+  /** Percentage of context window remaining */
+  remaining_percentage: z.number().optional(),
 })
 
 /**
@@ -211,6 +215,18 @@ export const StatuslineCostSchema = z.object({
 })
 
 /**
+ * Git repository information provided by Claude Code in statusline input.
+ */
+export const StatuslineRepoSchema = z.object({
+  /** Git hosting service (e.g., "github.com") */
+  host: z.string(),
+  /** Repository owner/organization */
+  owner: z.string(),
+  /** Repository name */
+  name: z.string(),
+})
+
+/**
  * Workspace information provided by Claude Code in statusline input.
  */
 export const StatuslineWorkspaceSchema = z.object({
@@ -218,6 +234,39 @@ export const StatuslineWorkspaceSchema = z.object({
   current_dir: z.string(),
   /** Original project directory */
   project_dir: z.string(),
+  /** Additional directories added to the session (e.g., via --add-dir) */
+  added_dirs: z.array(z.string()).optional(),
+  /** Git repository information, when the workspace is inside a known repo */
+  repo: StatuslineRepoSchema.optional(),
+})
+
+/**
+ * Extended thinking mode status provided by Claude Code in statusline input.
+ */
+export const StatuslineThinkingSchema = z.object({
+  /** Whether extended thinking is enabled for the session */
+  enabled: z.boolean(),
+})
+
+/**
+ * A single rate-limit window (e.g., five-hour or seven-day) provided by
+ * Claude Code in statusline input.
+ */
+export const StatuslineRateLimitWindowSchema = z.object({
+  /** Percentage of the window's quota used */
+  used_percentage: z.number(),
+  /** Unix epoch seconds when this window resets */
+  resets_at: z.number(),
+})
+
+/**
+ * Rate limit usage across windows provided by Claude Code in statusline input.
+ */
+export const StatuslineRateLimitsSchema = z.object({
+  /** Five-hour rolling window usage */
+  five_hour: StatuslineRateLimitWindowSchema.optional(),
+  /** Seven-day rolling window usage */
+  seven_day: StatuslineRateLimitWindowSchema.optional(),
 })
 
 /**
@@ -241,12 +290,24 @@ export const StatuslineInputSchema = z.object({
   model: StatuslineModelSchema,
   /** Model reasoning effort (present only when the model supports the effort parameter) */
   effort: StatuslineEffortSchema.optional(),
+  /** Unique identifier for the current prompt */
+  prompt_id: z.string().optional(),
+  /** User-assigned session name */
+  session_name: z.string().optional(),
   /** Workspace paths */
   workspace: StatuslineWorkspaceSchema.optional(),
   /** Cost and duration metrics */
   cost: StatuslineCostSchema.optional(),
   /** Context window usage */
   context_window: StatuslineContextWindowSchema.optional(),
+  /** Whether the session has exceeded 200k tokens */
+  exceeds_200k_tokens: z.boolean().optional(),
+  /** Whether fast mode is active for the session */
+  fast_mode: z.boolean().optional(),
+  /** Extended thinking mode status */
+  thinking: StatuslineThinkingSchema.optional(),
+  /** Rate limit usage across rolling windows */
+  rate_limits: StatuslineRateLimitsSchema.optional(),
   /** Output style configuration */
   output_style: z.object({ name: z.string() }).optional(),
 })
@@ -295,6 +356,10 @@ export type StatuslineEffort = z.infer<typeof StatuslineEffortSchema>
 export type StatuslineContextWindow = z.infer<typeof StatuslineContextWindowSchema>
 export type StatuslineCost = z.infer<typeof StatuslineCostSchema>
 export type StatuslineWorkspace = z.infer<typeof StatuslineWorkspaceSchema>
+export type StatuslineRepo = z.infer<typeof StatuslineRepoSchema>
+export type StatuslineThinking = z.infer<typeof StatuslineThinkingSchema>
+export type StatuslineRateLimitWindow = z.infer<typeof StatuslineRateLimitWindowSchema>
+export type StatuslineRateLimits = z.infer<typeof StatuslineRateLimitsSchema>
 export type StatuslineInput = z.infer<typeof StatuslineInputSchema>
 
 /**
