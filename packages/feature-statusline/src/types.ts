@@ -68,6 +68,20 @@ export function normalizeSymbolMode(value: boolean | 'full' | 'safe' | 'ascii'):
  * Matches docs/design/FEATURE-STATUSLINE.md §4 Configuration Schema.
  * All defaults come from assets/sidekick/defaults/features/statusline.defaults.yaml
  */
+/**
+ * Threshold configuration for a single rate-limit window (five_hour or seven_day).
+ */
+const RateLimitWindowThresholdsSchema = z.object({
+  /** Usage % at or above which the token renders (below this, tokens are empty strings) */
+  show: z.number(),
+  /** Usage % at or above which amber/warning color applies */
+  warning: z.number(),
+  /** Usage % at or above which red/critical color applies */
+  critical: z.number(),
+  /** Usage % at or above which the fire decoration is appended */
+  fire: z.number(),
+})
+
 export const StatuslineConfigSchema = z.object({
   enabled: z.boolean(),
   format: z.string(),
@@ -85,6 +99,10 @@ export const StatuslineConfigSchema = z.object({
       warning: z.number(),
       /** Error count threshold for red indicator (any error = critical) */
       critical: z.number(),
+    }),
+    rateLimits: z.object({
+      fiveHour: RateLimitWindowThresholdsSchema,
+      sevenDay: RateLimitWindowThresholdsSchema,
     }),
   }),
   theme: z.object({
@@ -111,6 +129,7 @@ export const StatuslineConfigSchema = z.object({
       cwd: z.string(),
       duration: z.string(),
       branch: z.string().optional(), // Optional: if set, overrides pattern-based coloring
+      rateLimits: z.string().optional(), // Optional: color for rate-limit reset timestamps; falls back to duration color
     }),
   }),
   devIndicator: z
@@ -137,6 +156,10 @@ export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
     tokens: { warning: 100000, critical: 160000 },
     cost: { warning: 0.5, critical: 1.0 },
     logs: { warning: 5, critical: 1 },
+    rateLimits: {
+      fiveHour: { show: 60, warning: 75, critical: 90, fire: 95 },
+      sevenDay: { show: 80, warning: 75, critical: 90, fire: 95 },
+    },
   },
   theme: {
     useNerdFonts: 'safe',
@@ -269,6 +292,22 @@ export interface StatuslineViewModel {
   personaName: string
   /** Dev-mode indicator label ('🛠 dev') when running a dev build; empty string otherwise. */
   devMode: string
+  /** 5-hour rate-limit usage (e.g., "62%"); absent/empty when not reported or below the show threshold */
+  rateLimitFiveHourPercentage?: string
+  /** 5-hour rate-limit reset time, local timezone, compressed (e.g., "09 Aug 1:30p"); absent/empty when not reported or below the show threshold */
+  rateLimitFiveHourResetsAt?: string
+  /** 5-hour rate-limit threshold status for color coding */
+  rateLimitFiveHourStatus?: ThresholdStatus
+  /** Whether the 5-hour rate-limit usage is at or above the fire-decoration threshold */
+  rateLimitFiveHourFire?: boolean
+  /** 7-day (weekly) rate-limit usage (e.g., "82%"); absent/empty when not reported or below the show threshold */
+  rateLimitWeekPercentage?: string
+  /** 7-day (weekly) rate-limit reset time, local timezone, compressed (e.g., "09 Aug 1:30p"); absent/empty when not reported or below the show threshold */
+  rateLimitWeekResetsAt?: string
+  /** 7-day (weekly) rate-limit threshold status for color coding */
+  rateLimitWeekStatus?: ThresholdStatus
+  /** Whether the 7-day rate-limit usage is at or above the fire-decoration threshold */
+  rateLimitWeekFire?: boolean
 }
 
 // ============================================================================

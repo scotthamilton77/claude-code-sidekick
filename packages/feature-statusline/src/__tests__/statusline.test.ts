@@ -118,6 +118,10 @@ function createTestHookInput(overrides: {
   totalDurationMs?: number
   cwd?: string
   effortLevel?: string
+  rateLimits?: {
+    fiveHour?: { usedPercentage: number; resetsAt: number }
+    sevenDay?: { usedPercentage: number; resetsAt: number }
+  }
 }): ClaudeCodeStatusInput {
   return {
     hook_event_name: 'Status',
@@ -155,6 +159,22 @@ function createTestHookInput(overrides: {
         cache_read_input_tokens: 0,
       },
     },
+    ...(overrides.rateLimits && {
+      rate_limits: {
+        ...(overrides.rateLimits.fiveHour && {
+          five_hour: {
+            used_percentage: overrides.rateLimits.fiveHour.usedPercentage,
+            resets_at: overrides.rateLimits.fiveHour.resetsAt,
+          },
+        }),
+        ...(overrides.rateLimits.sevenDay && {
+          seven_day: {
+            used_percentage: overrides.rateLimits.sevenDay.usedPercentage,
+            resets_at: overrides.rateLimits.sevenDay.resetsAt,
+          },
+        }),
+      },
+    }),
   }
 }
 
@@ -1076,7 +1096,10 @@ describe('Formatter prefix/suffix syntax', () => {
 
   it('omits the parenthesized effort when effort is empty', () => {
     const viewModel = makeViewModel({ model: 'Opus 4.8', effort: '' })
-    const result = formatter.format("{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextWindow}", viewModel)
+    const result = formatter.format(
+      "{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextWindow}",
+      viewModel
+    )
     expect(result).toBe('[Opus 4.8] | 200k')
   })
 
@@ -2711,6 +2734,129 @@ describe('StatuslineService', () => {
 
       const result = await service.render()
       expect(result.viewModel.effort).toBe('')
+    })
+  })
+
+  describe('rate limit windows', () => {
+    it('hides the 5-hour window below its show threshold (default 60%)', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          totalInputTokens: 1000,
+          totalOutputTokens: 0,
+          rateLimits: { fiveHour: { usedPercentage: 59, resetsAt: 1754765400 } },
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.rateLimitFiveHourPercentage).toBe('')
+      expect(result.viewModel.rateLimitFiveHourResetsAt).toBe('')
+      expect(result.viewModel.rateLimitFiveHourFire).toBe(false)
+    })
+
+    it('shows the 5-hour window at or above its show threshold', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          totalInputTokens: 1000,
+          totalOutputTokens: 0,
+          rateLimits: { fiveHour: { usedPercentage: 62, resetsAt: 1754765400 } },
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.rateLimitFiveHourPercentage).toBe('62%')
+      expect(result.viewModel.rateLimitFiveHourResetsAt).toMatch(/^\d{2} [A-Za-z]{3} \d{1,2}:\d{2}[ap]$/)
+      expect(result.viewModel.rateLimitFiveHourStatus).toBe('normal')
+      expect(result.viewModel.rateLimitFiveHourFire).toBe(false)
+    })
+
+    it('hides the weekly window below its show threshold (default 80%) even when it would otherwise be critical', async () => {
+      // Regression guard: show/warning/critical are independent knobs. A window can be
+      // hidden by `show` while still being above `warning`/`critical` numerically.
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          totalInputTokens: 1000,
+          totalOutputTokens: 0,
+          rateLimits: { sevenDay: { usedPercentage: 79, resetsAt: 1754765400 } },
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.rateLimitWeekPercentage).toBe('')
+    })
+
+    it('reports warning status at 75% and critical status at 90%', async () => {
+      const warningService = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          rateLimits: { sevenDay: { usedPercentage: 80, resetsAt: 1754765400 } },
+        }),
+      })
+      const warningResult = await warningService.render()
+      expect(warningResult.viewModel.rateLimitWeekStatus).toBe('warning')
+
+      const criticalService = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          rateLimits: { sevenDay: { usedPercentage: 91, resetsAt: 1754765400 } },
+        }),
+      })
+      const criticalResult = await criticalService.render()
+      expect(criticalResult.viewModel.rateLimitWeekStatus).toBe('critical')
+    })
+
+    it('sets the fire flag at or above the fire threshold (default 95%)', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({
+          rateLimits: { fiveHour: { usedPercentage: 96, resetsAt: 1754765400 } },
+        }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.rateLimitFiveHourFire).toBe(true)
+      expect(result.viewModel.rateLimitFiveHourStatus).toBe('critical')
+    })
+
+    it('leaves both windows empty when the hook input omits rate_limits entirely (free tier)', async () => {
+      const service = createStatuslineService({
+        stateService,
+        setupService,
+        sessionId,
+        cwd: '/test',
+        useColors: false,
+        hookInput: createTestHookInput({ totalInputTokens: 1000, totalOutputTokens: 0 }),
+      })
+
+      const result = await service.render()
+      expect(result.viewModel.rateLimitFiveHourPercentage).toBe('')
+      expect(result.viewModel.rateLimitWeekPercentage).toBe('')
     })
   })
 
