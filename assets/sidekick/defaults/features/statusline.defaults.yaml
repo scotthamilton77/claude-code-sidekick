@@ -32,6 +32,16 @@ settings:
   #   {title}                   - Session title
   #   {summary}                 - Session summary/intent
   #   {personaName}             - Current persona name (empty if disabled or no persona)
+  #   {rateLimitFiveHourPercentage} - 5-hour rolling rate-limit usage (e.g., "62%"); empty until
+  #                             usage reaches thresholds.rateLimits.fiveHour.show. Pro/Max only.
+  #   {rateLimitFiveHourResetsAt}   - 5-hour window reset time, local timezone, compressed
+  #                             (e.g., "09 Aug 1:30p"); empty under the same conditions as above.
+  #   {rateLimitWeekPercentage}     - 7-day (weekly) rate-limit usage (e.g., "82%"); empty until
+  #                             usage reaches thresholds.rateLimits.sevenDay.show. Pro/Max only.
+  #   {rateLimitWeekResetsAt}       - 7-day window reset time, local timezone, compressed. Same
+  #                             emptiness rule as {rateLimitWeekPercentage}.
+  #   Rate-limit percentage tokens color amber/red at thresholds.rateLimits.*.warning/critical,
+  #   and append a fire decoration (🔥, or a BMP/ASCII fallback per useNerdFonts) at .fire.
   #
   # Token attributes:
   #   {token,prefix='...',suffix='...'}
@@ -61,7 +71,7 @@ settings:
   #   Worktree-aware: "{branchWT,prefix=' | '}"                        → " | main" or " | feat/auth [wt]"
   #   Project name:   "{projectDirShort}"                               → "claude-code-sidekick"
   #
-  format: "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {cost} | {logs} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
+  format: "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {cost} | {logs} | {rateLimitFiveHourPercentage,prefix='5h:'} | {rateLimitWeekPercentage,prefix='7d:'} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
 
   # Threshold configuration for visual warnings
   thresholds:
@@ -83,6 +93,25 @@ settings:
       warning: 5
       # Error count at which to show red color (any error = critical)
       critical: 1
+    # Rate-limit window thresholds (Pro/Max subscribers only; absent for free tier).
+    # See {rateLimitFiveHourPercentage}/{rateLimitWeekPercentage}/etc. above.
+    rateLimits:
+      # 5-hour rolling window
+      fiveHour:
+        # Usage % at or above which the token renders at all (hidden below this)
+        show: 60
+        # Usage % at or above which amber color applies
+        warning: 75
+        # Usage % at or above which red color applies
+        critical: 90
+        # Usage % at or above which the fire decoration is appended
+        fire: 95
+      # 7-day (weekly) window
+      sevenDay:
+        show: 80
+        warning: 75
+        critical: 90
+        fire: 95
 
   # Theme configuration
   theme:
@@ -115,6 +144,7 @@ settings:
       # branch: magenta  # Optional: if set, overrides pattern-based coloring
       # Pattern-based defaults: main/master=green, feature/*=blue, hotfix/*=red, other=magenta
       # worktreeIndicator: dim  # Optional: color for [wt] suffix in branchWT (default: dim)
+      # rateLimits: white  # Optional: color for {rateLimitFiveHourResetsAt}/{rateLimitWeekResetsAt} (default: duration color)
 
   # Dev-mode indicator configuration
   # Controls the {devMode} token in the format string

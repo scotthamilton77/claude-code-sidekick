@@ -41,6 +41,7 @@ import {
   formatCost,
   formatCwd,
   formatDuration,
+  formatResetsAt,
   formatTokens,
   getBranchColor,
   getThresholdStatus,
@@ -64,6 +65,7 @@ import {
   StatuslineRenderResult,
   StatuslineViewModel,
   LogMetricsState,
+  type ThresholdStatus,
 } from './types.js'
 
 /**
@@ -107,6 +109,14 @@ const EMPTY_STATUSLINE_VIEWMODEL: Omit<StatuslineViewModel, 'summary'> = {
   logStatus: 'normal',
   personaName: '',
   devMode: '',
+  rateLimitFiveHourPercentage: '',
+  rateLimitFiveHourResetsAt: '',
+  rateLimitFiveHourStatus: 'normal',
+  rateLimitFiveHourFire: false,
+  rateLimitWeekPercentage: '',
+  rateLimitWeekResetsAt: '',
+  rateLimitWeekStatus: 'normal',
+  rateLimitWeekFire: false,
 } as const
 
 // ============================================================================
@@ -746,6 +756,17 @@ export class StatuslineService {
     const devMode =
       this.config.devIndicator.enabled && this.buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
 
+    // Rate-limit windows: tokens stay empty until usage crosses the configured "show" threshold,
+    // so template separators collapse cleanly (per Formatter's empty-token handling) until it matters.
+    const fiveHour = this.buildRateLimitFields(
+      this.hookInput?.rate_limits?.five_hour,
+      this.config.thresholds.rateLimits.fiveHour
+    )
+    const week = this.buildRateLimitFields(
+      this.hookInput?.rate_limits?.seven_day,
+      this.config.thresholds.rateLimits.sevenDay
+    )
+
     // Worktree-aware project directory resolution
     const worktree = this.hookInput?.worktree
     const projectRoot = worktree?.original_cwd || this.hookInput?.workspace?.project_dir || this.cwd
@@ -786,6 +807,36 @@ export class StatuslineService {
       logStatus,
       personaName,
       devMode,
+      rateLimitFiveHourPercentage: fiveHour.percentage,
+      rateLimitFiveHourResetsAt: fiveHour.resetsAt,
+      rateLimitFiveHourStatus: fiveHour.status,
+      rateLimitFiveHourFire: fiveHour.fire,
+      rateLimitWeekPercentage: week.percentage,
+      rateLimitWeekResetsAt: week.resetsAt,
+      rateLimitWeekStatus: week.status,
+      rateLimitWeekFire: week.fire,
+    }
+  }
+
+  /**
+   * Compute display fields for a single rate-limit window (5-hour or 7-day).
+   *
+   * Percentage and reset-time tokens stay empty below `thresholds.show`, so the
+   * Formatter's empty-token handling hides them (and cleans up separators) until
+   * usage is actually worth surfacing.
+   */
+  private buildRateLimitFields(
+    window: { used_percentage: number; resets_at: number } | undefined,
+    thresholds: { show: number; warning: number; critical: number; fire: number }
+  ): { percentage: string; resetsAt: string; status: ThresholdStatus; fire: boolean } {
+    if (!window || window.used_percentage < thresholds.show) {
+      return { percentage: '', resetsAt: '', status: 'normal', fire: false }
+    }
+    return {
+      percentage: `${Math.round(window.used_percentage)}%`,
+      resetsAt: formatResetsAt(window.resets_at),
+      status: getThresholdStatus(window.used_percentage, thresholds),
+      fire: window.used_percentage >= thresholds.fire,
     }
   }
 

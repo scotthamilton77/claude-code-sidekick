@@ -222,6 +222,10 @@ export class Formatter {
       logs: logsText,
       personaName: viewModel.personaName,
       devMode: viewModel.devMode,
+      rateLimitFiveHourPercentage: viewModel.rateLimitFiveHourPercentage ?? '',
+      rateLimitFiveHourResetsAt: viewModel.rateLimitFiveHourResetsAt ?? '',
+      rateLimitWeekPercentage: viewModel.rateLimitWeekPercentage ?? '',
+      rateLimitWeekResetsAt: viewModel.rateLimitWeekResetsAt ?? '',
       // Pre-formatted tokens (already contain ANSI if colors enabled)
       contextBar: formatContextBar(viewModel.contextUsage, this.useColors, symbolMode),
     }
@@ -262,6 +266,13 @@ export class Formatter {
         continue
       }
 
+      // Append fire decoration for rate-limit percentages at/above the fire threshold
+      if (tokenName === 'rateLimitFiveHourPercentage' && viewModel.rateLimitFiveHourFire) {
+        value += getRateLimitFireDecoration(symbolMode)
+      } else if (tokenName === 'rateLimitWeekPercentage' && viewModel.rateLimitWeekFire) {
+        value += getRateLimitFireDecoration(symbolMode)
+      }
+
       const options = parseTokenOptions(optionsStr)
 
       // Apply truncation to raw value (before colorization)
@@ -300,10 +311,20 @@ export class Formatter {
     // Add any remaining literal text after the last match
     result += template.slice(lastIndex)
 
-    // Clean up separators around empty markers (handles both | and \n)
-    result = result.replace(new RegExp(`\\s*[|\\n]\\s*${EMPTY_MARKER}\\s*[|\\n]\\s*`, 'g'), ' | ')
-    result = result.replace(new RegExp(`^${EMPTY_MARKER}\\s*[|\\n]\\s*`), '')
-    result = result.replace(new RegExp(`\\s*[|\\n]\\s*${EMPTY_MARKER}$`), '')
+    // Collapse markers with zero literal text between them (e.g. two directly-adjacent
+    // optional tokens like {rateLimitFiveHourPercentage}{rateLimitWeekPercentage}, both
+    // empty) into a single marker, so the separator-bounded cleanup below only ever has
+    // to reason about one marker per boundary.
+    result = result.replace(new RegExp(`(?:${EMPTY_MARKER})+`, 'g'), EMPTY_MARKER)
+
+    // Clean up separators around empty markers (handles both | and \n).
+    // Matches RUNS of "separator + marker" one-or-more times, so a chain of empty tokens
+    // each separated by a literal | or \n also collapses to a single separator instead of
+    // leaving a bare "| |".
+    const SEP = '\\s*[|\\n]\\s*'
+    result = result.replace(new RegExp(`${SEP}(?:${EMPTY_MARKER}${SEP})+`, 'g'), ' | ')
+    result = result.replace(new RegExp(`^(?:${EMPTY_MARKER}${SEP})+`), '')
+    result = result.replace(new RegExp(`(?:${SEP}${EMPTY_MARKER})+$`), '')
     result = result.replace(new RegExp(EMPTY_MARKER, 'g'), '')
 
     // Final edge cleanup: trailing/leading separators
@@ -390,6 +411,16 @@ export class Formatter {
         return this.colorize(value, personaColor)
       case 'devMode':
         return this.colorize(value, (this.theme.colors as Record<string, string>).devMode ?? 'yellow')
+      case 'rateLimitFiveHourPercentage':
+        return this.colorizeByStatus(value, viewModel.rateLimitFiveHourStatus ?? 'normal')
+      case 'rateLimitWeekPercentage':
+        return this.colorizeByStatus(value, viewModel.rateLimitWeekStatus ?? 'normal')
+      case 'rateLimitFiveHourResetsAt':
+      case 'rateLimitWeekResetsAt':
+        return this.colorize(
+          value,
+          (this.theme.colors as Record<string, string>).rateLimits ?? this.theme.colors.duration
+        )
       case 'contextBar':
         return value // already formatted with colors
       default:
@@ -458,6 +489,37 @@ export function formatCost(cost: number): string {
     return '$0.00'
   }
   return `$${cost.toFixed(2)}`
+}
+
+/**
+ * Format a Unix epoch-seconds reset time as a compressed, local-timezone date/time
+ * (e.g., 1754765400 → "09 Aug 1:30p"). Uses the host process's local timezone.
+ */
+export function formatResetsAt(epochSeconds: number): string {
+  const date = new Date(epochSeconds * 1000)
+  const day = String(date.getDate()).padStart(2, '0')
+  const month = date.toLocaleString('en-US', { month: 'short' })
+  const hours24 = date.getHours()
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  const meridiem = hours24 >= 12 ? 'p' : 'a'
+  const hours12 = hours24 % 12 || 12
+  return `${day} ${month} ${hours12}:${minutes}${meridiem}`
+}
+
+/**
+ * Decoration appended to a rate-limit percentage when usage crosses the "fire" threshold.
+ * Respects symbol mode: astral emoji in "full", BMP-safe glyph in "safe", plain ASCII otherwise.
+ */
+function getRateLimitFireDecoration(symbolMode: SymbolMode): string {
+  switch (symbolMode) {
+    case 'full':
+      return ' 🔥'
+    case 'safe':
+      return ' ‼'
+    case 'ascii':
+    default:
+      return ' !!'
+  }
 }
 
 /**
