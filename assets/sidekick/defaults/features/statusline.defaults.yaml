@@ -71,7 +71,7 @@ settings:
   #   Worktree-aware: "{branchWT,prefix=' | '}"                        → " | main" or " | feat/auth [wt]"
   #   Project name:   "{projectDirShort}"                               → "claude-code-sidekick"
   #
-  format: "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {cost} | {logs} | {rateLimitFiveHourPercentage,prefix='5h:'} | {rateLimitWeekPercentage,prefix='7d:'} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
+  format: "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {cost} | {rateLimitFiveHourPercentage,prefix='5h:'}{rateLimitFiveHourResetsAt,prefix=' (resets ',suffix=')'} | {rateLimitWeekPercentage,prefix='7d:'}{rateLimitWeekResetsAt,prefix=' (resets ',suffix=')'} | {logs} | {projectDirShort,maxLength=40}: {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}{summary,wrapAt=120,prefix=' | ',wrapPrefix='\\n'}"
 
   # Threshold configuration for visual warnings
   thresholds:
@@ -120,7 +120,7 @@ settings:
     #   "safe"          - BMP-only symbols that avoid VS Code terminal width issues (△, ×, ∗)
     #                     Use this if you see rendering artifacts in VS Code's integrated terminal
     #   false or "ascii"- ASCII-only characters for maximum compatibility ([#.|...], W:, E:, *)
-    useNerdFonts: safe
+    useNerdFonts: full
     # Markdown styling support for summary/title text
     # When enabled, converts markdown syntax to ANSI escape sequences
     supportedMarkdown:
