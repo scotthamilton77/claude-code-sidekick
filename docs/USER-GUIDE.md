@@ -744,11 +744,16 @@ snarky_welcome_examples:
 
 ### Logs
 
-Sidekick logs to `.sidekick/logs/` (project-level). The main log file is `.sidekick/sidekick.log`.
+Logs are **not** written into your repo. Each project logs to `~/.sidekick/projects/<encoded-id>/logs/`,
+where `<encoded-id>` is the absolute project root with `/` replaced by `-`. CLI logs are `sidekick.*.log`
+and daemon logs are `sidekickd.*.log`.
 
 ```bash
+# Resolve this project's state directory
+STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
+
 # Tail logs in real time
-tail -f .sidekick/sidekick.log
+tail -f "$STATE_DIR"/logs/sidekick.*.log
 
 # Enable debug logging via YAML config
 # Add to .sidekick/core.yaml or .sidekick/core.local.yaml:
@@ -783,7 +788,8 @@ sidekick daemon kill
 sidekick daemon start
 ```
 
-The daemon auto-starts when hooks fire. If it keeps dying, check `.sidekick/sidekick.log` for errors.
+The daemon auto-starts when hooks fire. If it keeps dying, check the daemon log
+(`~/.sidekick/projects/<encoded-id>/logs/sidekickd.*.log`) for errors.
 
 ### Statusline Not Showing
 
@@ -845,14 +851,36 @@ sidekick daemon start
 
 Check for stale socket files in `/tmp/` (named `sidekick-*.sock`). The `uninstall` command removes these.
 
-### State Directory Layout
+### Directory Layout
 
-Session state lives under `.sidekick/` at the project root:
+Sidekick splits storage in two. **Configuration** is committable and stays in your repo; **runtime state**
+is per-machine and lives outside it.
+
+**Project config** -- `<project-root>/.sidekick/`, safe to commit and share:
 
 ```
 .sidekick/
-  sidekick.log              # Main log file
-  logs/                     # Additional log files
+  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml
+  core.yaml                 # Config overrides (also llm/transcript/features.yaml)
+  core.local.yaml           # Machine-local overrides (untracked)
+  assets/                   # Project asset overrides: reminders/, prompts/, personas/
+  assets.local/             # Untracked asset overrides
+  .env                      # API keys, project-level (untracked)
+```
+
+**Project runtime state** -- `~/.sidekick/projects/<encoded-id>/`, outside the repo. `<encoded-id>` is the
+absolute project root with `/` replaced by `-`, so `/Users/you/code/app` becomes
+`-Users-you-code-app` (the same encoding Claude Code uses for `~/.claude/projects/`):
+
+```
+~/.sidekick/projects/<encoded-id>/
+  registry.json             # Project registration for UI discovery
+  setup-status.json         # Setup wizard state
+  sidekickd.pid             # Daemon PID (also acts as a lock)
+  sidekickd.token           # IPC auth token (mode 0600)
+  sidekickd.lock            # Daemon startup serialization
+  logs/                     # sidekick.*.log (CLI), sidekickd.*.log (daemon)
+  state/                    # Project-global state: daemon-health.json, daemon-status.json, ...
   sessions/
     <session-id>/
       state/
@@ -860,10 +888,12 @@ Session state lives under `.sidekick/` at the project root:
         session-persona.json    # Active persona selection
         snarky-message.json     # Latest snarky comment
         resume-message.json     # Welcome-back message
-  state/                    # Global state files
-  setup-status.json         # Setup wizard state
-  .env                      # API keys (project-level)
+      stage/<HookName>/         # Staged reminders awaiting delivery
+      logs/                     # Per-session logs
 ```
+
+The IPC socket is in neither location: it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` (Linux) or your
+OS temp dir, because Unix domain sockets are capped at 108 bytes.
 
 User-level state is under `~/.sidekick/`:
 

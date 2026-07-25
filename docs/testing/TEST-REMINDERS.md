@@ -156,8 +156,8 @@ ls -la "$STATE_DIR"/sessions/*/stage/Stop/
 # Check P&R baseline state
 cat "$STATE_DIR"/sessions/*/state/pr-baseline.json
 
-# Watch daemon logs
-tail -f "$STATE_DIR/logs/sidekickd.log"
+# Watch daemon logs (per-session; the project-wide rotated log is "$STATE_DIR"/logs/sidekickd.*.log)
+tail -f "$STATE_DIR"/sessions/*/logs/sidekickd.log
 ```
 
 ## Cleanup

@@ -320,7 +320,7 @@ logging:
   format: pretty
 
 paths:
-  state: .sidekick
+  state: .sidekick          # inert: read by nothing (see §6)
 
 # Daemon settings (optional - defaults shown)
 daemon:

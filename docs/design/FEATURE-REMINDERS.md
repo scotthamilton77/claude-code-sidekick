@@ -107,7 +107,7 @@ export const ReminderUtils = {
 
 **Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
 
-(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`. Staged reminders are runtime state, so they live outside the repo; committable reminder *definitions* stay under `<project-root>/.sidekick/` — see §8.1.)
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`. Staged reminders are runtime state, so they live outside the repo; committable reminder *definitions* stay under `<project-root>/.sidekick/assets/reminders/` — see §8.1.)
 
 > **Paths in this document are logical.** `.sidekick/` under a project root holds
 > *config only*. Runtime state — staging, session state, logs — lives at
@@ -547,9 +547,17 @@ Configuration cascades from defaults to user overrides:
 
 Reminder definitions combine configuration and template text in YAML format. Resolved at staging time using the asset cascade:
 
-1. `.sidekick/reminders/{id}.yaml` (project override)
-2. `~/.sidekick/reminders/{id}.yaml` (user override)
-3. `assets/sidekick/reminders/{id}.yaml` (built-in default)
+1. `.sidekick/assets.local/reminders/{id}.yaml` (project-local override, highest priority)
+2. `.sidekick/assets/reminders/{id}.yaml` (project override)
+3. `.claude/hooks/sidekick/assets/reminders/{id}.yaml` (project-installed)
+4. `~/.sidekick/assets/reminders/{id}.yaml` (user override)
+5. `~/.claude/hooks/sidekick/assets/reminders/{id}.yaml` (user-installed)
+6. `assets/sidekick/reminders/{id}.yaml` (built-in default, lowest priority)
+
+Reminder definitions are ordinary assets resolved under the key `reminders/{id}.yaml`, so they use
+the standard 6-layer asset cascade (`buildCascadeLayers` in `packages/sidekick-core/src/assets.ts`).
+Note the `assets/` path segment: there is no `.sidekick/reminders/` layer. (Personas are the
+exception — they have their own 3-layer cascade rooted at `.sidekick/personas/`, without `assets/`.)
 
 **Schema**:
 
@@ -668,5 +676,5 @@ reminders:
 ## 10. Migration from Legacy
 
 - **State**: Legacy counter files are ignored. Fresh start is acceptable.
-- **Templates**: Legacy `.txt` templates in `~/.claude/hooks/sidekick/reminders/` should be converted to YAML format and placed in `~/.sidekick/reminders/`.
+- **Templates**: Legacy `.txt` templates in `~/.claude/hooks/sidekick/reminders/` should be converted to YAML format and placed in `~/.sidekick/assets/reminders/`.
 - **Config**: Legacy `.conf` variables (`USER_PROMPT_CADENCE`, `TOOL_CADENCE`, etc.) are migrated to JSON config by the migration utility. Note: `TOOL_CADENCE` (session-wide) is replaced by `update_threshold` (per-turn).

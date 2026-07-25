@@ -39,7 +39,8 @@ export type PersonaChangeHandler = (event: PersonaChangeEvent) => void
  * Options for SessionPersonaWatcher.
  */
 export interface SessionPersonaWatcherOptions {
-  /** Project-level .sidekick directory */
+  /** Per-project runtime-state root (StateService.rootDir(), i.e.
+   * ~/.sidekick/projects/<encoded-id>) — NOT the project's .sidekick config dir. */
   sidekickDir: string
 }
 

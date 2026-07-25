@@ -83,8 +83,12 @@ INTEGRATION_TESTS=1 pnpm test
 
 <debugging>
 
-- **Logs are file-only** (not stdout). They are NOT in the repo — this project's logs live in
-  `~/.sidekick/projects/-Users-scott-src-projects-claude-code-sidekick/logs/*.log`. Don't expect console output
+- **Logs are file-only** (not stdout) and are NOT in the repo. Derive the path from wherever you are standing — this works from a worktree too, which is the usual case:
+  ```bash
+  STATE_DIR=~/.sidekick/projects/$(git rev-parse --show-toplevel | tr '/' '-')
+  tail -f "$STATE_DIR"/logs/sidekick.*.log    # CLI;  sidekickd.*.log for the daemon
+  ```
+  Don't expect console output
 - **pnpm timeouts**: pnpm commands can time out — account for this in test and debug workflows
 - **Scope**: `<project>/.sidekick/` holds committable **config only** (`core.yaml`, `llm.yaml`, `assets/`, `*.local.yaml`). ALL per-project **runtime state** — `sessions/`, `state/`, `logs/`, `sidekickd.pid`/`.token`/`.lock`, `setup-status.json` — lives in `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`. Search the project dir for config, the state dir for logs/sessions. (The IPC socket is neither: it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` or the OS temp dir.)
 </debugging>

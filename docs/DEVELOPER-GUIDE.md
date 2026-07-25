@@ -54,8 +54,10 @@ sidekick-cli  ----IPC (fire-and-forget)----> sidekick-daemon
     | reads staged files                           | writes staged files
     | (sync response to Claude Code)               | (async LLM calls, transcript analysis)
     v                                              v
-.sidekick/sessions/{id}/stage/              .sidekick/sessions/{id}/state/
+<stateRoot>/sessions/{id}/stage/            <stateRoot>/sessions/{id}/state/
 ```
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`, outside the repo.)
 
 ---
 
@@ -206,8 +208,8 @@ Each hook entry invokes the Sidekick CLI:
 The CLI must respond **synchronously** to Claude Code (hooks block the conversation). Expensive work (LLM calls, transcript analysis) runs in the **daemon** asynchronously.
 
 1. Claude Code fires a hook event.
-2. The **CLI** receives it, reads any staged files from `.sidekick/sessions/{id}/stage/`, and returns a response (e.g., a reminder message or empty).
-3. The CLI also sends the event to the **daemon** via IPC (fire-and-forget over Unix domain socket at `.sidekick/sidekickd.sock`).
+2. The **CLI** receives it, reads any staged files from `<stateRoot>/sessions/{id}/stage/`, and returns a response (e.g., a reminder message or empty).
+3. The CLI also sends the event to the **daemon** via IPC (fire-and-forget over a Unix domain socket). The socket lives in `$XDG_RUNTIME_DIR` or the OS temp dir as `sidekick-<hash>.sock` — not under `.sidekick/` — because `sockaddr_un` caps paths at 108 bytes.
 4. The daemon processes the event asynchronously: runs LLM calls, updates session state, stages files for future CLI reads.
 
 ### Dev-Mode vs Plugin
@@ -353,10 +355,13 @@ pnpm sidekick ui
 
 ### Logs
 
-Sidekick writes structured logs (pino JSON) to `.sidekick/sidekick.log`:
+Sidekick writes structured logs (pino JSON) outside the repo, to
+`~/.sidekick/projects/<encoded-id>/logs/` — `sidekick.*.log` from the CLI, `sidekickd.*.log` from the
+daemon. `<encoded-id>` is the absolute project root with `/` replaced by `-`:
 
 ```bash
-tail -f .sidekick/sidekick.log
+STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
+tail -f "$STATE_DIR"/logs/sidekick.*.log
 
 # Enable debug logging
 # Option 1: Environment variable

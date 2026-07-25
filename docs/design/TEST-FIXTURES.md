@@ -58,9 +58,12 @@ export function createMockContext(overrides: Partial<RuntimeContext> = {}): Runt
     transcript: new MockTranscriptService(),
     staging: new MockStagingService(),
     paths: {
-      project: '/mock/project',
-      home: '/mock/home',
-      sessionDir: '/mock/.sidekick/sessions/test-session',
+      projectDir: '/mock/project',
+      userConfigDir: '/mock/home/.sidekick',
+      projectConfigDir: '/mock/project/.sidekick',
+      // Runtime state is NOT under the project tree. Tests that exercise it
+      // supply projectStateDir explicitly, e.g. projectStateDir('/mock/project')
+      // => '/mock/home/.sidekick/projects/-mock-project'.
     },
     ...overrides
   };
