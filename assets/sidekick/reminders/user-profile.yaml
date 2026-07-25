@@ -1,6 +1,7 @@
 # user-profile.yaml
-# Persistent reminder injected on SessionStart and UserPromptSubmit
-# when a user profile exists at ~/.sidekick/user.yaml.
+# Injected once per session, on SessionStart (which also re-fires after
+# compaction), when a user profile exists at ~/.sidekick/user.yaml.
+# Name/role/interests are static facts and do not need per-turn repetition.
 id: user-profile
 blocking: false
 priority: 4

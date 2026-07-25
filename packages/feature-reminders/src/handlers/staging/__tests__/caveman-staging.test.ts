@@ -176,6 +176,25 @@ describe('caveman staging branch', () => {
     expect(stagedNames()).toContain('caveman-mode')
   })
 
+  it('delivers the caveman directive on the requested hook only', async () => {
+    setupCavemanState(stateService, { level: 'full', source: 'cli', updatedAt: 'x' })
+
+    // SessionStart path: that hook's own response carries the directive.
+    await stagePersonaRemindersForSession(ctx, sessionId, { deliveryHook: 'SessionStart' })
+    expect(staging.getRemindersForHook('SessionStart').some((r) => r.name === 'caveman-mode')).toBe(true)
+    expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'caveman-mode')).toBe(false)
+  })
+
+  it('delivers the caveman directive on UserPromptSubmit for mid-session toggles', async () => {
+    // Mid-session detection/CLI toggle has no SessionStart hook to ride on.
+    setupCavemanState(stateService, { level: 'full', source: 'cli', updatedAt: 'x' })
+
+    await stagePersonaRemindersForSession(ctx, sessionId)
+
+    expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'caveman-mode')).toBe(true)
+    expect(staging.getRemindersForHook('SessionStart').some((r) => r.name === 'caveman-mode')).toBe(false)
+  })
+
   it('removes a stale caveman reminder when caveman turns off', async () => {
     // A caveman directive lingers from a prior active session; caveman is now off.
     const stale: StagedReminder = { name: 'caveman-mode', blocking: false, priority: 5, persistent: false }

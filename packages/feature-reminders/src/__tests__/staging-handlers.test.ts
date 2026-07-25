@@ -2212,7 +2212,7 @@ additionalContext: "Standard user prompt reminder"
       expect(personaHandler).toBeDefined()
     })
 
-    it('stages remember-your-persona for UserPromptSubmit and SessionStart when persona is active', async () => {
+    it('stages remember-your-persona on SessionStart only when the SessionStart handler runs', async () => {
       const stateService = new MockStateService('/tmp/claude/test-persona-staging')
       const ctxWithState = createMockDaemonContext({
         staging,
@@ -2249,17 +2249,59 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
         ctxWithState as unknown as import('@sidekick/types').HandlerContext
       )
 
-      // Should be staged for both hooks
+      // The SessionStart hook response delivers the block; a UserPromptSubmit
+      // copy would repeat it on the user's very first prompt.
       const upsReminders = staging.getRemindersForHook('UserPromptSubmit')
       const ssReminders = staging.getRemindersForHook('SessionStart')
 
-      expect(upsReminders.some((r) => r.name === 'remember-your-persona')).toBe(true)
       expect(ssReminders.some((r) => r.name === 'remember-your-persona')).toBe(true)
+      expect(upsReminders.some((r) => r.name === 'remember-your-persona')).toBe(false)
 
       // Verify template interpolation
-      const upsReminder = upsReminders.find((r) => r.name === 'remember-your-persona')
-      expect(upsReminder?.additionalContext).toContain('Skippy')
-      expect(upsReminder?.additionalContext).toContain('snarky, playful')
+      const ssReminder = ssReminders.find((r) => r.name === 'remember-your-persona')
+      expect(ssReminder?.additionalContext).toContain('Skippy')
+      expect(ssReminder?.additionalContext).toContain('snarky, playful')
+
+      // Long-session reinforcement is preserved: the throttle re-stages the same
+      // reminder onto UserPromptSubmit every `reminder_thresholds` messages.
+      const throttle = await createRemindersState(stateService).reminderThrottle.read(sessionId)
+      expect(throttle.data['remember-your-persona']?.targetHook).toBe('UserPromptSubmit')
+      expect(throttle.data['remember-your-persona']?.cachedReminder.additionalContext).toContain('Skippy')
+    })
+
+    it('stages remember-your-persona on UserPromptSubmit for mid-session re-stages', async () => {
+      const stateService = new MockStateService('/tmp/claude/test-persona-midsession')
+      const ctxWithState = createMockDaemonContext({
+        staging,
+        logger,
+        handlers,
+        assets,
+        stateService,
+        paths: {
+          projectDir: '/tmp/claude/test-persona-midsession',
+          userConfigDir: '/mock/user',
+          projectConfigDir: '/mock/project-config',
+        },
+      })
+
+      assets.registerAll({
+        'reminders/remember-your-persona.yaml': `id: remember-your-persona
+blocking: false
+priority: 5
+persistent: false
+additionalContext: "Persona: {{persona_name}}"
+`,
+      })
+
+      setupPersonaState(stateService, 'skippy')
+      setupPersonaLoader('skippy', testPersona)
+
+      // No deliveryHook option: mid-session callers (persona change, caveman
+      // toggle, config toggle) have no SessionStart hook to ride on.
+      await stagePersonaRemindersForSession(ctxWithState, sessionId)
+
+      expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'remember-your-persona')).toBe(true)
+      expect(staging.getRemindersForHook('SessionStart').some((r) => r.name === 'remember-your-persona')).toBe(false)
     })
 
     it('does NOT stage when persona is disabled', async () => {
@@ -2425,8 +2467,11 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
       setupPersonaState(stateService, 'skippy')
       setupPersonaLoader('skippy', testPersona)
 
-      // Stage reminders with injection enabled
+      // Stage reminders with injection enabled — on BOTH hooks, so the cleanup
+      // assertion below proves the clear path covers hooks this call did not
+      // deliver on (a copy can be left there by an earlier SessionStart).
       await stagePersonaRemindersForSession(ctxEnabled, sessionId)
+      await stagePersonaRemindersForSession(ctxEnabled, sessionId, { deliveryHook: 'SessionStart' })
 
       // Verify reminders are staged
       expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'remember-your-persona')).toBe(true)
