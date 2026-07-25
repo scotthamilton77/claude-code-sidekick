@@ -13,7 +13,10 @@
  * @see ../statusline-gate.ts
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import {
   createMockDaemonContext,
   MockLogger,
@@ -25,7 +28,8 @@ import {
 } from '@sidekick/testing-fixtures'
 import type { DaemonContext, SessionSummaryState, EventContext, StatuslineAvailabilityProbe } from '@sidekick/types'
 import { evaluateStatuslineGate } from '../statusline-gate.js'
-import { orchestrateSideEffects } from '../handlers/update-summary.js'
+import { orchestrateSideEffects, performAnalysis, resetAnalysisGuard } from '../handlers/update-summary.js'
+import type { TranscriptEvent } from '@sidekick/core'
 import { createSessionSummaryState, type SessionSummaryStateAccessors } from '../state.js'
 import { DEFAULT_SESSION_SUMMARY_CONFIG } from '../types.js'
 
@@ -79,7 +83,7 @@ function createCtx(overrides?: {
 }): DaemonContext {
   const config = new MockConfigService()
   if (overrides?.gateMessagesOnStatusline !== undefined) {
-    config.setConfig({
+    config.set({
       features: {
         'session-summary': {
           enabled: true,
@@ -210,7 +214,7 @@ describe('evaluateStatuslineGate', () => {
 
     it('ignores a non-boolean override and keeps the default', async () => {
       const config = new MockConfigService()
-      config.setConfig({
+      config.set({
         features: {
           'session-summary': { enabled: true, settings: { gateMessagesOnStatusline: 'nope' } },
         },
@@ -274,9 +278,9 @@ describe('orchestrateSideEffects honours the gate', () => {
       (l) => l.meta?.type === 'snarky-message:skipped' || l.meta?.type === 'resume-message:skipped'
     )
     expect(skipped).toHaveLength(2)
+    // logEvent spreads the event payload into meta, so `reason` sits at the top.
     for (const entry of skipped) {
-      const payload = entry.meta?.payload as { reason?: string } | undefined
-      expect(payload?.reason).toBe('no_statusline_configured')
+      expect(entry.meta?.reason).toBe('no_statusline_configured')
     }
   })
 
@@ -339,5 +343,96 @@ describe('orchestrateSideEffects honours the gate', () => {
 
     expect(checked).toBe(false)
     expect(loggedEventTypes()).not.toContain('resume-message:skipped')
+  })
+})
+
+// ============================================================================
+// Non-regression: the session SUMMARY is never gated
+// ============================================================================
+
+describe('performAnalysis is NOT gated by statusline availability', () => {
+  let llm: MockLLMService
+  let assets: MockAssetResolver
+  let stateService: MockStateService
+  let transcript: MockTranscriptService
+  let logger: MockLogger
+  let tempDir: string
+
+  const SUMMARY_RESPONSE = JSON.stringify({
+    session_title: 'Refactoring auth',
+    session_title_confidence: 0.9,
+    latest_intent: 'Splitting the token module',
+    latest_intent_confidence: 0.9,
+    pivot_detected: false,
+  })
+
+  beforeEach(async () => {
+    resetAnalysisGuard()
+    llm = new MockLLMService()
+    assets = new MockAssetResolver()
+    transcript = new MockTranscriptService()
+    logger = new MockLogger()
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-gate-summary-'))
+    stateService = new MockStateService(tempDir)
+
+    assets.register('prompts/session-summary.prompt.txt', 'Analyze: {{transcript}}')
+    assets.register('prompts/snarky-message.prompt.txt', 'Snark: {{session_title}}')
+    assets.register('prompts/resume-message.prompt.txt', 'Resume: {{sessionTitle}}')
+    transcript.setMockExcerptContent('User: refactor auth')
+    transcript.setMetrics({ turnCount: 5, toolCount: 10, lastProcessedLine: 100 })
+  })
+
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true })
+  })
+
+  const analysisEvent = (): TranscriptEvent =>
+    ({
+      kind: 'transcript',
+      eventType: 'UserPrompt',
+      context: { sessionId: SESSION_ID, timestamp: Date.now() },
+      payload: { lineNumber: 100, content: 'refactor auth' },
+      metadata: {},
+    }) as TranscriptEvent
+
+  it('still writes a session summary when no statusline is configured', async () => {
+    // Session titles drive the web UI session picker / SummaryStrip and the
+    // `sidekick sessions` table, none of which need a statusline. Gating the
+    // summary would leave every session untitled.
+    const ctx = createCtx({
+      statuslineAvailability: noStatuslineProbe,
+      llm,
+      assets,
+      stateService,
+      transcript,
+      logger,
+    })
+    llm.queueResponses([SUMMARY_RESPONSE])
+
+    await performAnalysis(analysisEvent(), ctx, createSessionSummaryState(stateService), 'user_prompt_forced')
+
+    const stored = await createSessionSummaryState(stateService).sessionSummary.read(SESSION_ID)
+    expect(stored.data?.session_title).toBe('Refactoring auth')
+    // Exactly one LLM call: the fast-lite analysis. Snarky/resume suppressed.
+    expect(llm.recordedRequests).toHaveLength(1)
+    expect(llm.recordedRequests[0].messages[0].content).toContain('Analyze:')
+  })
+
+  it('emits session-summary:finish, never session-summary:skipped, when gated', async () => {
+    const ctx = createCtx({
+      statuslineAvailability: noStatuslineProbe,
+      llm,
+      assets,
+      stateService,
+      transcript,
+      logger,
+    })
+    llm.queueResponses([SUMMARY_RESPONSE])
+
+    await performAnalysis(analysisEvent(), ctx, createSessionSummaryState(stateService), 'user_prompt_forced')
+
+    const types = logger.recordedLogs.map((l) => l.meta?.type)
+    expect(types).toContain('session-summary:finish')
+    expect(types).not.toContain('session-summary:skipped')
   })
 })
