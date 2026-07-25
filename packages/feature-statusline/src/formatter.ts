@@ -194,7 +194,13 @@ export class Formatter {
 
     const branchColor = this.theme.colors.branch ?? viewModel.branchColor
     const symbolMode = normalizeSymbolMode(this.theme.useNerdFonts)
-    const logsText = formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
+    // {logs} reports Sidekick's own warning/error counters, two of whose three
+    // source files are daemon-written. A hidden project never starts a daemon,
+    // so those counts would freeze at whatever they were when it was hidden —
+    // a permanently stale number is worse than no number.
+    const logsText = viewModel.hiddenProject
+      ? ''
+      : formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
 
     // Convert markdown for title/summary
     const convertedSummary = this.convertMarkdown(viewModel.summary)
@@ -222,6 +228,10 @@ export class Formatter {
       logs: logsText,
       personaName: viewModel.personaName,
       devMode: viewModel.devMode,
+      // Affordance so a hidden project is self-explaining rather than a mystery
+      // ("why is my statusline suddenly bare?"). Empty — and therefore free, as
+      // empty tokens collapse with their prefix/suffix — in every other project.
+      hidden: viewModel.hiddenProject ? 'hidden' : '',
       rateLimitFiveHourPercentage: viewModel.rateLimitFiveHourPercentage ?? '',
       rateLimitFiveHourResetsAt: viewModel.rateLimitFiveHourResetsAt ?? '',
       rateLimitWeekPercentage: viewModel.rateLimitWeekPercentage ?? '',
@@ -411,6 +421,8 @@ export class Formatter {
         return this.colorize(value, personaColor)
       case 'devMode':
         return this.colorize(value, (this.theme.colors as Record<string, string>).devMode ?? 'yellow')
+      case 'hidden':
+        return this.colorize(value, (this.theme.colors as Record<string, string>).hidden ?? 'dim')
       case 'rateLimitFiveHourPercentage':
         return this.colorizeByStatus(value, viewModel.rateLimitFiveHourStatus ?? 'normal')
       case 'rateLimitWeekPercentage':

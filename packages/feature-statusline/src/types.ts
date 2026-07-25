@@ -151,7 +151,7 @@ export type StatuslineConfig = z.infer<typeof StatuslineConfigSchema>
 export const DEFAULT_STATUSLINE_CONFIG: StatuslineConfig = {
   enabled: true,
   format:
-    "{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
+    "{hidden,suffix=' | '}{devMode,suffix=' | '}{personaName,prefix='[',suffix='] | '}{model,prefix='[',suffix=']'}{effort,prefix=' (',suffix=')'} | {contextBar} {tokenPercentageActual} | {logs} | {cwd,maxLength=40,truncateStyle='path'}{branchWT,prefix=' | ',maxLength=40}{title,wrapAt=80,prefix=' | ',wrapPrefix='\\n'}\n{summary}",
   thresholds: {
     tokens: { warning: 100000, critical: 160000 },
     cost: { warning: 0.5, critical: 1.0 },
@@ -292,6 +292,16 @@ export interface StatuslineViewModel {
   personaName: string
   /** Dev-mode indicator label ('🛠 dev') when running a dev build; empty string otherwise. */
   devMode: string
+  /**
+   * True when Sidekick is hidden in this project (`core.projects.hidden`).
+   *
+   * Drives two things in the formatter: the `{hidden}` affordance token, and
+   * blanking of `{logs}` — whose counts come from daemon-written files that go
+   * permanently stale once the daemon stops being started for this project.
+   *
+   * @see packages/sidekick-core/src/hidden-projects.ts
+   */
+  hiddenProject: boolean
   /** 5-hour rate-limit usage (e.g., "62%"); absent/empty when not reported or below the show threshold */
   rateLimitFiveHourPercentage?: string
   /** 5-hour rate-limit reset time, local timezone, compressed (e.g., "09 Aug 1:30p"); absent/empty when not reported or below the show threshold */

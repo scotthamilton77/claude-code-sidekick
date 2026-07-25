@@ -14,7 +14,14 @@
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import type { Logger, ConfigService, AssetResolver } from '@sidekick/core'
-import { LogEvents, logEvent, StateService, toErrorMessage, type EventLogContext } from '@sidekick/core'
+import {
+  LogEvents,
+  isProjectHidden,
+  logEvent,
+  StateService,
+  toErrorMessage,
+  type EventLogContext,
+} from '@sidekick/core'
 import { checkDevModeConflict } from '../utils/dev-mode-guard.js'
 // Re-export for use by CLI
 export type { ClaudeCodeStatusInput } from '@sidekick/feature-statusline'
@@ -257,10 +264,25 @@ export async function handleStatuslineCommand(
   // Create StateService for state file access
   const stateService = new StateService(projectDir, { homeDir })
 
+  // Is Sidekick hidden here? The statusline still renders — it is the one
+  // automatic surface that survives hiding — but drops every daemon/LLM-derived
+  // token. Fails safe to "not hidden" on any config problem.
+  const hiddenVerdict = isProjectHidden(projectDir, { homeDir, logger })
+  if (hiddenVerdict.hidden) {
+    logger.debug('Project is hidden; rendering reduced statusline', {
+      projectDir,
+      matchedPath: hiddenVerdict.matchedPath,
+      match: hiddenVerdict.match,
+    })
+  }
+
   // Wait for persona state file on new sessions.
   // Claude Code fires statusline and SessionStart in parallel; persona state
   // may not yet exist when the statusline first renders.
-  if (sessionId !== 'current') {
+  //
+  // Never poll in a hidden project: SessionStart no-ops there, so the file will
+  // never appear and every single render would burn the full 1s timeout.
+  if (!hiddenVerdict.hidden && sessionId !== 'current') {
     const personaStatePath = stateService.sessionStatePath(sessionId, 'session-persona.json')
     if (!existsSync(personaStatePath)) {
       const POLL_INTERVAL_MS = 25
@@ -334,6 +356,8 @@ export async function handleStatuslineCommand(
     assets: options.assets,
     // Pass persona config for resume freshness threshold
     personaConfig: resumeFreshnessHours !== undefined ? { resumeFreshnessHours } : undefined,
+    // Suppress daemon/LLM-derived tokens when Sidekick is hidden here
+    hiddenProject: hiddenVerdict.hidden,
   })
 
   try {

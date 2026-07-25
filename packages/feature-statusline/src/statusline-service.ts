@@ -117,6 +117,7 @@ const EMPTY_STATUSLINE_VIEWMODEL: Omit<StatuslineViewModel, 'summary'> = {
   rateLimitWeekResetsAt: '',
   rateLimitWeekStatus: 'normal',
   rateLimitWeekFire: false,
+  hiddenProject: false,
 } as const
 
 // ============================================================================
@@ -184,6 +185,21 @@ export interface StatuslineServiceConfig {
    * Accepts MinimalSetupStatusService for easy test mocking.
    */
   setupService?: MinimalSetupStatusService
+  /**
+   * True when Sidekick is hidden in this project (`core.projects.hidden`).
+   *
+   * The statusline keeps rendering — that is the whole point, hiding removes
+   * Sidekick's *opinions*, not the user's context readout — but every token
+   * whose only source is the daemon or an LLM is dropped, and the setup /
+   * daemon-health nags are suppressed (a hidden project has no daemon *by
+   * design*, so warning about its absence would be a self-inflicted false
+   * alarm).
+   *
+   * Resolved by the caller via `isProjectHidden()`; injected rather than
+   * computed here so the feature package stays free of config-cascade
+   * knowledge and remains trivially testable.
+   */
+  hiddenProject?: boolean
 }
 
 // ============================================================================
@@ -221,6 +237,8 @@ export class StatuslineService {
   /** Setup status service for health checking */
   private readonly setupService: MinimalSetupStatusService
   private readonly buildId: string
+  /** Sidekick is hidden in this project — suppress daemon/LLM-derived tokens. */
+  private readonly hiddenProject: boolean
 
   constructor(serviceConfig: StatuslineServiceConfig) {
     // Build config from cascade: configService takes precedence, then direct config, then defaults
@@ -253,6 +271,7 @@ export class StatuslineService {
         logger: serviceConfig.logger,
       })
     this.buildId = computeBuildIdentity()
+    this.hiddenProject = serviceConfig.hiddenProject ?? false
   }
 
   /**
@@ -450,21 +469,29 @@ export class StatuslineService {
    * for model/tokens/cost/duration instead of reading from state files.
    */
   async render(): Promise<StatuslineRenderResult> {
-    // Check setup status FIRST - if unhealthy, return only the warning
-    const setupCheck = await this.checkSetupStatus()
-    if (setupCheck.state !== 'healthy') {
-      return this.buildWarningResult(setupCheck.warning)
-    }
+    // Both warning short-circuits below are nags to go *set Sidekick up*. In a
+    // hidden project the user has already decided the opposite, and neither
+    // warning can ever clear: nothing configures a project you have opted out
+    // of, and no daemon is started for it by design. Rendering them would turn
+    // an intentional setting into a permanent scold, and would replace the
+    // entire statusline with it.
+    if (!this.hiddenProject) {
+      // Check setup status FIRST - if unhealthy, return only the warning
+      const setupCheck = await this.checkSetupStatus()
+      if (setupCheck.state !== 'healthy') {
+        return this.buildWarningResult(setupCheck.warning)
+      }
 
-    // Check daemon health - if daemon failed, show degraded warning
-    // Lower priority than setup issues (checked second)
-    if (this.projectDir) {
-      const daemonHealth = await readDaemonHealth(this.projectDir, this.homeDir)
-      if (daemonHealth.status === 'failed') {
-        const warning = daemonHealth.error
-          ? `Daemon not running: ${daemonHealth.error}. Sidekick features limited.`
-          : 'Daemon not running. Sidekick features limited.'
-        return this.buildWarningResult(warning)
+      // Check daemon health - if daemon failed, show degraded warning
+      // Lower priority than setup issues (checked second)
+      if (this.projectDir) {
+        const daemonHealth = await readDaemonHealth(this.projectDir, this.homeDir)
+        if (daemonHealth.status === 'failed') {
+          const warning = daemonHealth.error
+            ? `Daemon not running: ${daemonHealth.error}. Sidekick features limited.`
+            : 'Daemon not running. Sidekick features limited.'
+          return this.buildWarningResult(warning)
+        }
       }
     }
 
@@ -500,8 +527,10 @@ export class StatuslineService {
       new SessionStateAccessor(this.stateService, CavemanModeDescriptor).read(this.sessionId),
     ])
 
-    // Load persona definition if persona is selected
-    const persona = this.loadPersonaDefinition(personaResult.data)
+    // Load persona definition if persona is selected.
+    // Skipped when hidden: the persona name is suppressed anyway, and discovery
+    // walks every persona YAML on disk — real I/O for a value we would discard.
+    const persona = this.hiddenProject ? null : this.loadPersonaDefinition(personaResult.data)
 
     // Resolve the active caveman level (per-session state wins, else config default).
     const cavemanDefault =
@@ -529,7 +558,9 @@ export class StatuslineService {
       summaryResult.data.session_title === '' ||
       (summaryResult.data.session_title_confidence ?? 0) === 0
 
-    if (hasNoMeaningfulSummary && !effectiveResumeData && this.sessionsDir && this.sessionId) {
+    // Skipped when hidden: discovery scans the whole sessions directory to find
+    // a previous session's resume message — an LLM artifact we will not render.
+    if (!this.hiddenProject && hasNoMeaningfulSummary && !effectiveResumeData && this.sessionsDir && this.sessionId) {
       // Use the injected (correctly-rooted) StateService directly. The legacy
       // string-arg wrapper reconstructs the project root from the sessions path,
       // which is wrong now that state lives under ~/.sidekick/projects/<id>/.
@@ -751,7 +782,7 @@ export class StatuslineService {
 
     // Get persona name (empty if no persona or disabled), decorated with the active caveman level
     const baseName = persona && persona.id !== 'disabled' ? persona.display_name : ''
-    const personaName = decoratePersonaName(baseName, cavemanLevel)
+    const personaName = this.hiddenProject ? '' : decoratePersonaName(baseName, cavemanLevel)
 
     const devMode =
       this.config.devIndicator.enabled && this.buildId.startsWith('dev:') ? this.config.devIndicator.label : ''
@@ -798,9 +829,13 @@ export class StatuslineService {
       worktreeName: worktree?.name ?? '',
       branchWT: formatBranch(branch),
       displayMode,
-      summary: summaryText,
-      title,
-      snarkyComment: snarkyMessage || undefined,
+      // Title, summary and snark are all LLM output. Blanked here rather than
+      // upstream so that a project hidden AFTER it was used cannot leak a
+      // leftover artifact from disk — suppression must not depend on the
+      // artifact files happening to be absent.
+      summary: this.hiddenProject ? '' : summaryText,
+      title: this.hiddenProject ? '' : title,
+      snarkyComment: this.hiddenProject ? undefined : snarkyMessage || undefined,
       contextUsage,
       warningCount: logMetrics.warningCount,
       errorCount: logMetrics.errorCount,
@@ -815,6 +850,7 @@ export class StatuslineService {
       rateLimitWeekResetsAt: week.resetsAt,
       rateLimitWeekStatus: week.status,
       rateLimitWeekFire: week.fire,
+      hiddenProject: this.hiddenProject,
     }
   }
 
