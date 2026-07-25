@@ -312,6 +312,7 @@ reminders:
     source_code_patterns:              # Globs that trigger verify-completion
       - "**/*.ts"
       - "**/*.py"
+      - "!**/assets/**/*.yaml"         # "!" excludes; exclusions always win
       # ... (see defaults for full list)
     completion_detection:
       enabled: true

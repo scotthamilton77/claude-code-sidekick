@@ -29,9 +29,9 @@ Each verification category (`build`, `typecheck`, `test`, `lint`) tracks a state
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `pause_and_reflect_threshold` | number | 60 | Tool calls per turn before pause-and-reflect fires (counts `toolsThisTurn` since last user prompt) |
-| `reminder_thresholds.<id>` | number | varies | Throttle (in conversation messages) between injections of a given reminder. Only applies to reminders whose YAML sets `throttle: true`. Built-in defaults: `user-prompt-submit: 10`, `remember-your-persona: 5` |
+| `reminder_thresholds.<id>` | number | varies | Throttle (in conversation messages) between injections of a given reminder. Sets the interval only — which reminders are throttled is registered in code via `registerThrottledReminder()`, not by any YAML field. An entry for a reminder that never registers is ignored. Built-in defaults: `user-prompt-submit: 10`, `remember-your-persona: 20`, `caveman-mode: 20` |
 | `command_runners[].prefix` | array of `{ prefix }` | (full default list) | Bash prefixes that switch tool-pattern matching from anchored (first token) to unanchored (anywhere). E.g. with prefix `uv run`, the command `uv run mypy` matches the `mypy` pattern even though `uv` is the first token. **Array merge: replace** — your override fully replaces defaults |
-| `source_code_patterns` | array of glob | (full default list) | Glob patterns (picomatch) — edits to matching files stage the verify-completion reminder. Documentation files (`*.md`) are excluded by default |
+| `source_code_patterns` | array of glob | (full default list) | Glob patterns (picomatch) — edits to matching files stage the verify-completion reminder. Documentation files (`*.md`) are excluded by default. Prefix an entry with `!` to exclude; exclusions win over positive patterns regardless of order. Defaults exclude YAML/TOML under `assets/` and `content/` (prose and data, not build-affecting config) |
 | `max_verification_cycles` | number | -1 | Re-eval limit (`-1`=unlimited, `0`=disabled, positive=exact limit) |
 
 ### Default `command_runners` prefixes

@@ -545,7 +545,7 @@ reason: Checkpoint - {{toolsThisTurn}} tools used this turn
 
 ### 8.2 Source Code Patterns
 
-The `source_code_patterns` configuration determines which file edits trigger the `verify-completion` reminder. Uses [picomatch](https://github.com/micromatch/picomatch) glob syntax.
+The `source_code_patterns` configuration decides which files count as source when Bash-driven changes are detected via `git status` (`stage-stop-bash-changes`). Direct `Write`/`Edit`/`MultiEdit` calls are filtered by each verification tool's own `clearing_patterns` instead (`track-verification-tools`). Both lists use [picomatch](https://github.com/micromatch/picomatch) glob syntax and are evaluated by `matchesFilePatterns`.
 
 **Default patterns** (defined in `assets/sidekick/defaults/features/reminders.defaults.yaml`):
 
@@ -565,10 +565,17 @@ source_code_patterns:
   - "**/*.yml"
   - "**/package.json"
   - "**/Dockerfile"
+  # Exclusions — content assets, not code
+  - "!**/assets/**/*.yaml"
+  - "!**/content/**/*.yaml"
   # ... and more (see defaults file for full list)
 ```
 
-**Note**: Documentation files (`*.md`) are intentionally excluded to reduce noise when the assistant is only updating docs.
+**Exclusions**: an entry prefixed with `!` removes matching paths from the set. Exclusions always win over positive patterns, regardless of order, so ordering the list is never load-bearing. `matchesFilePatterns` implements this — raw `picomatch.isMatch(path, patterns)` is pure OR and would treat a `!` entry as an *additional* inverted branch that matches nearly everything, so exclusions must not be passed straight to picomatch.
+
+An exclusion-only list (no positive patterns) matches nothing.
+
+**Note**: Documentation files (`*.md`) are intentionally excluded to reduce noise when the assistant is only updating docs. The same reasoning covers YAML/TOML under `assets/` and `content/`: in a project whose assets directory holds prose, personas, or prompt templates, editing them cannot change what build/typecheck/test/lint would report. Non-YAML files under those directories are still treated as source. Host projects should extend the exclusion list for their own content directories (the array is replaced wholesale by a project override, so restate the exclusions you want to keep).
 
 ### 8.3 Smart Completion Detection Configuration
 

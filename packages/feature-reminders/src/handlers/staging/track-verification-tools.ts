@@ -23,7 +23,7 @@ import type {
   VerificationToolsState,
 } from '@sidekick/types'
 import { DecisionEvents, isDaemonContext, isHookEvent, isTranscriptEvent } from '@sidekick/types'
-import picomatch from 'picomatch'
+import { matchesFilePatterns } from '../../file-pattern-matcher.js'
 import { findMatchingPattern } from '../../tool-pattern-matcher.js'
 import { resolveReminder, stageReminder } from '../../reminder-utils.js'
 import {
@@ -181,7 +181,7 @@ export async function stageToolsForFiles(
         continue
       }
 
-      if (!picomatch.isMatch(filePath, toolConfig.clearing_patterns)) {
+      if (!matchesFilePatterns(filePath, toolConfig.clearing_patterns)) {
         const emitKey = `${reminderId}:pattern_mismatch`
         if (!emittedNotStaged.has(emitKey)) {
           emittedNotStaged.add(emitKey)
