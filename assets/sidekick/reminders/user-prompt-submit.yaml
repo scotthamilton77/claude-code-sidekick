@@ -7,7 +7,6 @@ persistent: false
 
 additionalContext: |
   <do-immediately>
-  - Review the user's request carefully and ensure you understand the requirements; ask for clarification if needed
   - If the user has just told you to start work tracked by an identifier:
     - Read the work item details completely
     - Come up with a clear title for the overall work item's desired outcome
@@ -15,9 +14,8 @@ additionalContext: |
   </do-immediately>
   <reminders>
   - Stay focused on the immediate task; don't drift into tangential improvements
-    - If you identify unrelated issues or new work, give yourself a task to ask the user if they want to tackle them now or add to the user's task tracking system
+    - If you spot unrelated issues or new work, surface it and let the user choose: tackle it now, or file it in the project's tracker
   - Update the user with progress summaries for long-running tasks
-  - Use appropriate AGENTS/SKILLS
   - When stopping after modifying project files, be explicit about your status:
     - If DONE with the task: Say so clearly ("I've completed...", "That's all done")
     - If PAUSING for input/feedback: Say so ("Let me know if...", "What would you like...")
