@@ -198,9 +198,7 @@ export class Formatter {
     // source files are daemon-written. A hidden project never starts a daemon,
     // so those counts would freeze at whatever they were when it was hidden —
     // a permanently stale number is worse than no number.
-    const logsText = viewModel.hiddenProject
-      ? ''
-      : formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
+    const logsText = viewModel.hiddenProject ? '' : formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
 
     // Convert markdown for title/summary
     const convertedSummary = this.convertMarkdown(viewModel.summary)

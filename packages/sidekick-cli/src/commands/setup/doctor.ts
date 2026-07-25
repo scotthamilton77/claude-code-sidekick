@@ -18,6 +18,7 @@ import {
   detectLegacyGitignoreSection,
   removeLegacyGitignoreSection,
   findZombieDaemons,
+  isProjectHidden,
   killZombieDaemons,
   tryReadYaml,
   USER_STATUS_FILENAME,
@@ -65,6 +66,7 @@ const DOCTOR_CHECK_NAMES = [
   'legacy-state',
   'build-identity',
   'session-summary',
+  'hidden',
 ] as const
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 
@@ -494,6 +496,28 @@ export async function runDoctor(
   stdout.write('\nSidekick Doctor\n')
   stdout.write('===============\n\n')
 
+  // --- Hidden-project banner ---
+  // Printed FIRST and unconditionally (not gated on --only), because it
+  // reframes every check below it. In a hidden project "no daemon" and "hooks
+  // not responding" are the intended state, not faults — without this banner
+  // the rest of the report reads as a broken install, and the user files a bug
+  // against a setting they chose. This is the single highest-value line in the
+  // whole command for someone who has forgotten they hid this repo.
+  const hiddenVerdict = isProjectHidden(projectDir, { homeDir, logger })
+  if (hiddenVerdict.hidden) {
+    stdout.write('⚠ THIS PROJECT IS HIDDEN — Sidekick is disabled here.\n')
+    stdout.write(`  Matched '${hiddenVerdict.matchedPath}' in core.projects.hidden (${hiddenVerdict.match} match).\n`)
+    stdout.write('  No daemon is started or contacted, and hooks no-op. Checks below may\n')
+    stdout.write('  report missing daemons or inactive hooks; that is expected, not a fault.\n')
+    stdout.write(`  Re-enable with: sidekick project unhide ${hiddenVerdict.matchedPath}\n\n`)
+  } else if (hiddenVerdict.error) {
+    // The list could not be read, so we are running un-hidden by fail-safe.
+    // Surface it: silently ignoring a malformed hidden list is exactly how a
+    // user ends up believing hiding "doesn't work".
+    stdout.write(`⚠ Hidden-project list could not be read: ${hiddenVerdict.error}\n`)
+    stdout.write('  Treating every project as NOT hidden until this is fixed.\n\n')
+  }
+
   // --- Fire all requested checks, report each as it completes ---
   // Node.js is single-threaded: each .then() callback runs to completion
   // before the next, so stdout.write calls never interleave mid-line.
@@ -722,8 +746,22 @@ export async function runDoctor(
       zombieCount === 0 &&
       legacyState.length === 0 &&
       legacyConfig.length === 0
-    const overallIcon = isHealthy ? '✓' : '⚠'
-    stdout.write(`${overallIcon} Overall: ${isHealthy ? 'healthy' : 'needs attention'}\n`)
+    // A hidden project reports "hidden", never "needs attention": the failures
+    // it accumulates (no daemon, hooks inactive) are the setting working, and
+    // labelling them as problems invites the user to "fix" their own choice.
+    const overallIcon = hiddenVerdict.hidden ? '•' : isHealthy ? '✓' : '⚠'
+    const overallLabel = hiddenVerdict.hidden
+      ? 'hidden (Sidekick disabled here)'
+      : isHealthy
+        ? 'healthy'
+        : 'needs attention'
+    stdout.write(`${overallIcon} Overall: ${overallLabel}\n`)
+
+    if (hiddenVerdict.hidden) {
+      // Exit 0: hidden is a valid, chosen state, so `doctor` must not fail CI
+      // or scripts on account of it.
+      return { exitCode: 0 }
+    }
 
     if (!isHealthy && options?.fix) {
       return runDoctorFixes(projectDir, logger, stdout, {

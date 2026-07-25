@@ -218,9 +218,7 @@ describe('hidden-project suppression at the hook chokepoint', () => {
      * Only the absence of the suppression event isolates the guard itself.
      */
     function expectGuardDidNotFire(): void {
-      const serialised = JSON.stringify(
-        logger.info.mock.calls.concat(logger.debug.mock.calls, logger.warn.mock.calls)
-      )
+      const serialised = JSON.stringify(logger.info.mock.calls.concat(logger.debug.mock.calls, logger.warn.mock.calls))
       expect(serialised).not.toContain('project:hidden-suppressed')
     }
 
