@@ -114,7 +114,10 @@ describe('hidden-project token suppression', () => {
     // The service sets these to '' when hidden; confirm they collapse cleanly
     // rather than leaving stray separators behind.
     const vm = makeViewModel({ hiddenProject: true, title: '', summary: '', personaName: '' })
-    const out = fmt.format("{personaName,prefix='[',suffix='] | '}{model}{title,prefix=' | '}{summary,prefix=' | '}", vm)
+    const out = fmt.format(
+      "{personaName,prefix='[',suffix='] | '}{model}{title,prefix=' | '}{summary,prefix=' | '}",
+      vm
+    )
     expect(out).toBe('opus')
   })
 })
