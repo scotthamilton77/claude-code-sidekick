@@ -14,6 +14,7 @@ import {
   projectStateDir,
   reconstructTranscriptPath,
   ServiceFactoryImpl,
+  ClaudeCodeStatuslineProbe,
   StateService,
   LogEvents,
   logEvent,
@@ -40,6 +41,8 @@ import {
   generateSnarkyMessageOnDemand,
   generateResumeMessageOnDemand,
   createSessionSummaryState,
+  evaluateStatuslineGate,
+  SessionSummaryEvents,
 } from '@sidekick/feature-session-summary'
 import type {
   HandlerRegistry,
@@ -54,6 +57,7 @@ import type {
   ProfileProviderFactory as ProfileProviderFactoryInterface,
   CleanupReason,
   SessionType,
+  StatuslineAvailabilityProbe,
 } from '@sidekick/types'
 import type { LLMProvider } from '@sidekick/shared-providers'
 import { homedir } from 'os'
@@ -120,6 +124,14 @@ export class Daemon {
   private registryService: ProjectRegistryService
   private timerManager: TimerManager
   private sessionLogWriter: SessionLogWriter
+  /**
+   * Probe for whether a sidekick statusline is configured for this project.
+   * Surfaced on DaemonContext so the session-summary gate can suppress
+   * analysis/snarky/resume LLM work nothing would render. Fails open.
+   *
+   * @see packages/feature-session-summary/src/statusline-gate.ts
+   */
+  private statuslineAvailability: StatuslineAvailabilityProbe
 
   /**
    * Parent session type keyed by sessionId. Only updated by parent hooks
@@ -239,6 +251,17 @@ export class Daemon {
     // Project registry for UI discovery (~/.sidekick/projects/)
     const registryRoot = path.join(homedir(), '.sidekick', 'projects')
     this.registryService = new ProjectRegistryService(registryRoot, this.logger)
+
+    // Statusline availability probe. Reads ~/.claude/settings.json and
+    // <project>/.claude/settings.local.json behind a short TTL cache.
+    // ConfigWatcher is deliberately not used for invalidation: it watches
+    // .sidekick/ and the assets dir, never .claude/settings*.json. The TTL
+    // bounds how long a mid-session statusline addition goes unnoticed.
+    this.statuslineAvailability = new ClaudeCodeStatuslineProbe({
+      projectDir,
+      homeDir: homedir(),
+      logger: this.logger,
+    })
 
     // Non-caching state service for staging files (cross-process access)
     // CLI writes/deletes staging files, daemon reads them - caching would cause staleness
@@ -667,6 +690,20 @@ export class Daemon {
     this.logger.info('Regenerating messages after persona change', { sessionId })
 
     try {
+      // Statusline availability gate. Unlike performAnalysis this path
+      // generates snarky + resume only, so both skips are reported. The gate
+      // fails open — any detection error still regenerates.
+      const gate = await evaluateStatuslineGate(await this.getContextForTask(sessionId))
+      if (gate.skip) {
+        logEvent(this.logger, SessionSummaryEvents.snarkyMessageSkipped({ sessionId }, gate.reason))
+        logEvent(this.logger, LogEvents.resumeSkipped({ sessionId }, {}, gate.reason))
+        this.logger.debug('No statusline configured; skipping message regeneration', {
+          sessionId,
+          ...gate.detail,
+        })
+        return
+      }
+
       // Stage placeholder snarky message and clear stale resume message immediately,
       // so the statusline doesn't show the previous persona's messages during LLM regeneration
       await stagePersonaTransition(this.stateService, sessionId)
@@ -1303,6 +1340,7 @@ export class Daemon {
       transcript: transcriptService,
       stateService: this.stateService,
       orchestrator: this.orchestrator,
+      statuslineAvailability: this.statuslineAvailability,
     }
   }
 
@@ -1378,6 +1416,7 @@ export class Daemon {
         consume: () => this.consumeCachedPersona(),
       },
       sessionType: this.sessionTypes.get(sessionId) ?? 'interactive',
+      statuslineAvailability: this.statuslineAvailability,
     }
 
     // Update handler registry with session info and providers

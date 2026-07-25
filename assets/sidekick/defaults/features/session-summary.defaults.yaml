@@ -60,20 +60,32 @@ settings:
   # tokens than benefit. Set true to re-enable. Requires `enabled: true`.
   resumeMessages: false
 
-  # Skip session analysis, snarky messages, and resume messages when no sidekick
-  # statusline is configured for this project. Those outputs exist primarily to
-  # feed the statusline, so without one the LLM spend buys nothing visible.
+  # Gates SNARKY AND RESUME MESSAGES ONLY. Session titles and intent are never
+  # affected — the summary/analysis call always runs, so the web UI session
+  # picker, the SummaryStrip, and the `sidekick sessions` table keep their
+  # titles regardless of this setting.
+  #
+  # When true, sidekick skips the snarky and resume LLM calls if no sidekick
+  # statusline is configured for this project. Those two messages are rendered
+  # only by the statusline, and they use the expensive `creative` /
+  # `creative-long` profiles, so without a statusline the spend buys nothing
+  # a user sees.
   #
   # Fails open: detection reads ~/.claude/settings.json and
   # .claude/settings.local.json, and ANY error, missing file, or malformed JSON
   # results in generating anyway. Only a definitive "no statusline" skips.
+  # The result is cached for 30s, so adding a statusline mid-session resumes
+  # generation within 30 seconds — no restart needed.
   #
-  # Set to false if you consume session-summary.json / snarky-message.json /
-  # resume-message.json without a statusline — e.g. via `sidekick ui`, the
-  # `sidekick sessions` command, or your own tooling. Note that session titles
-  # in the web UI and in `sidekick sessions` come from session-summary.json,
-  # so leaving this true on a statusline-less setup leaves those untitled.
-  requireStatusline: true
+  # Set to false if you read snarky-message.json / resume-message.json without
+  # a statusline — e.g. the `sidekick ui` State tab and timeline, or
+  # `sidekick persona test`. (`persona test` is never gated; it generates on
+  # demand regardless of this setting.)
+  #
+  # Cascade: set under features.session-summary.settings in
+  # ~/.sidekick/features.yaml (user) or .sidekick/features.yaml (project,
+  # wins over user).
+  gateMessagesOnStatusline: true
 
   # Countdown configuration for summary refresh timing
   # Counts ToolResult events (each tool use decrements by 1)

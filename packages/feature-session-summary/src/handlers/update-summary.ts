@@ -477,6 +477,16 @@ export async function resetCountdown(
 /**
  * Step 5: Orchestrate side-effect generation (snarky + resume messages).
  * Spawns snarky and resume generation in parallel when conditions are met.
+ *
+ * This is the statusline gate's chokepoint. Snarky and resume are separate LLM
+ * calls from the analysis above (distinct profiles: `creative` /
+ * `creative-long` vs the analysis `fast-lite`), and unlike the summary they
+ * have no consumer beyond the statusline and debug surfaces — so they are
+ * gated here while the summary itself always runs. The summary feeds the web
+ * UI session picker, SummaryStrip, and the `sidekick sessions` table, none of
+ * which involve a statusline.
+ *
+ * @see ../statusline-gate.ts
  * @internal Exported for testing.
  */
 export async function orchestrateSideEffects(
@@ -488,28 +498,49 @@ export async function orchestrateSideEffects(
   currentSummary: SessionSummaryState | null,
   updatedSummary: SessionSummaryState
 ): Promise<void> {
-  const sideEffects: Promise<void>[] = []
-
   // Snarky message: generate when title or intent changed significantly
   // OR when this is the first summary (no previous state exists)
   const changes = hasSignificantChange(updatedSummary, currentSummary)
   const isInitialAnalysis = !currentSummary
-  if (config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged)) {
-    sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
-  }
+  const wantSnarky = config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged)
 
   // Resume message: generate when pivot detected OR when no resume exists yet,
   // and only when resume generation is enabled.
   // @see docs/design/FEATURE-RESUME.md §3.2
   const hasResume = await resumeMessageExists(summaryState, sessionId)
-  if (config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)) {
+  const wantResume = config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)
+
+  if (!wantSnarky && !wantResume) return
+
+  // Statusline availability gate. Fails open — only a definitive
+  // "no statusline configured" suppresses generation.
+  const gate = await evaluateStatuslineGate(ctx)
+  if (gate.skip) {
+    if (wantSnarky) {
+      logEvent(ctx.logger, SessionSummaryEvents.snarkyMessageSkipped(eventContext, gate.reason))
+    }
+    if (wantResume) {
+      logEvent(ctx.logger, LogEvents.resumeSkipped(eventContext, {}, gate.reason))
+    }
+    ctx.logger.debug('No statusline configured; skipping persona message generation', {
+      sessionId,
+      wantSnarky,
+      wantResume,
+      ...gate.detail,
+    })
+    return
+  }
+
+  const sideEffects: Promise<void>[] = []
+  if (wantSnarky) {
+    sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
+  }
+  if (wantResume) {
     sideEffects.push(generateResumeMessage(ctx, summaryState, eventContext, updatedSummary, config))
   }
 
   // Await all side-effects (errors are logged internally, won't fail main flow)
-  if (sideEffects.length > 0) {
-    await Promise.all(sideEffects)
-  }
+  await Promise.all(sideEffects)
 }
 
 /**
@@ -586,21 +617,6 @@ export async function performAnalysis(
   // parent that spawns subagents is unaffected.
   if (ctx.sessionType === 'non-interactive') {
     ctx.logger.debug('Non-interactive session; skipping summary analysis', { sessionId, reason })
-    return
-  }
-
-  // Statusline availability gate. Analysis is the single chokepoint for this
-  // whole pipeline — snarky and resume are downstream side-effects of it — so
-  // one check here suppresses all three. Fails open by construction.
-  // @see ../statusline-gate.ts
-  const gate = await evaluateStatuslineGate(ctx)
-  if (gate.skip) {
-    logEvent(ctx.logger, SessionSummaryEvents.summarySkippedForReason(eventContext, gate.reason))
-    ctx.logger.debug('No statusline configured; skipping summary analysis', {
-      sessionId,
-      reason,
-      ...gate.detail,
-    })
     return
   }
 

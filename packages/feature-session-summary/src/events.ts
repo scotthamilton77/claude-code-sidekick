@@ -188,25 +188,5 @@ export const SessionSummaryEvents = {
       },
     }
   },
-
-  /**
-   * Create a SummarySkipped event for a skip decided before countdown is
-   * consulted (no countdown metadata to report).
-   */
-  summarySkippedForReason(context: EventLogContext, reason: SkipReason): SummarySkippedEvent {
-    return {
-      type: 'session-summary:skipped',
-      time: Date.now(),
-      source: 'daemon',
-      context: {
-        sessionId: context.sessionId,
-        correlationId: context.correlationId,
-        traceId: context.traceId,
-        hook: context.hook,
-        taskId: context.taskId,
-      },
-      payload: { reason },
-    }
-  },
 }
 /* v8 ignore stop */

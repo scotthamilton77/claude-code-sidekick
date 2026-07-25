@@ -1,13 +1,23 @@
 /**
  * Statusline availability gate.
  *
- * Session analysis, snarky messages, and resume messages exist primarily to
- * feed the statusline. When no statusline is configured, generating them burns
- * real LLM spend on output that is never rendered.
+ * Snarky and resume messages exist to feed the statusline. They are separate
+ * LLM calls from the session analysis — distinct profiles (`creative`,
+ * `creative-long`) and distinct prompts — so they can be suppressed on their
+ * own. When no statusline is configured, generating them burns real LLM spend
+ * on prose that is never rendered into the user's session chrome.
+ *
+ * The session summary is deliberately NOT gated. Despite the shared pipeline
+ * it has first-class consumers that have nothing to do with a statusline: the
+ * web UI session picker and SummaryStrip (`sessions-api.ts`) and the
+ * `sidekick sessions` CLI table both title sessions from `session-summary.json`.
+ * Gating it would leave those untitled — a self-inflicted regression for a
+ * cheap `fast-lite` classifier call.
  *
  * This module is the single chokepoint: every call site that would kick off
- * that LLM work calls {@link evaluateStatuslineGate} and honours its verdict.
- * The fail-open rule and the config override live here and nowhere else.
+ * snarky/resume generation calls {@link evaluateStatuslineGate} and honours
+ * its verdict. The fail-open rule and the config override live here, nowhere
+ * else.
  *
  * ## Fail open, always
  *
@@ -19,11 +29,10 @@
  *
  * ## Escape hatch
  *
- * `features.session-summary.settings.requireStatusline` (default `true`).
+ * `features.session-summary.settings.gateMessagesOnStatusline` (default `true`).
  * Set to `false` to keep generating regardless of statusline configuration —
- * relevant for anyone consuming `session-summary.json`, `snarky-message.json`,
- * or `resume-message.json` through the web UI, the `sessions` CLI command, or
- * programmatically.
+ * relevant for anyone reading `snarky-message.json` / `resume-message.json`
+ * through the web UI State tab, the UI timeline, or `sidekick persona test`.
  *
  * @see docs/design/FEATURE-STATUSLINE.md
  */
@@ -43,23 +52,23 @@ export interface StatuslineGateDecision {
   detail: {
     scope: StatuslineAvailability['scope']
     availabilityReason: StatuslineAvailability['reason']
-    requireStatusline: boolean
+    gateMessagesOnStatusline: boolean
   }
 }
 
 /**
- * Read the `requireStatusline` override without throwing on a malformed config.
+ * Read the `gateMessagesOnStatusline` override without throwing on a malformed config.
  * Anything other than an explicit `false` leaves the gate enabled.
  */
 function readRequireStatusline(ctx: DaemonContext): boolean {
   try {
     const settings = ctx.config.getFeature<SessionSummaryConfig>('session-summary').settings
-    const value = (settings as Partial<SessionSummaryConfig> | undefined)?.requireStatusline
+    const value = (settings as Partial<SessionSummaryConfig> | undefined)?.gateMessagesOnStatusline
     if (typeof value === 'boolean') return value
   } catch {
     // Unreadable config is not evidence about the statusline — keep the default.
   }
-  return DEFAULT_SESSION_SUMMARY_CONFIG.requireStatusline
+  return DEFAULT_SESSION_SUMMARY_CONFIG.gateMessagesOnStatusline
 }
 
 /**
@@ -67,7 +76,7 @@ function readRequireStatusline(ctx: DaemonContext): boolean {
  * Never throws.
  */
 export async function evaluateStatuslineGate(ctx: DaemonContext): Promise<StatuslineGateDecision> {
-  const requireStatusline = readRequireStatusline(ctx)
+  const gateMessagesOnStatusline = readRequireStatusline(ctx)
 
   const generate = (availability: StatuslineAvailability): StatuslineGateDecision => ({
     skip: false,
@@ -75,11 +84,11 @@ export async function evaluateStatuslineGate(ctx: DaemonContext): Promise<Status
     detail: {
       scope: availability.scope,
       availabilityReason: availability.reason,
-      requireStatusline,
+      gateMessagesOnStatusline,
     },
   })
 
-  if (!requireStatusline) {
+  if (!gateMessagesOnStatusline) {
     return generate({ available: true, scope: 'unknown', reason: 'probe-unavailable' })
   }
 
@@ -94,7 +103,7 @@ export async function evaluateStatuslineGate(ctx: DaemonContext): Promise<Status
     detail: {
       scope: availability.scope,
       availabilityReason: availability.reason,
-      requireStatusline,
+      gateMessagesOnStatusline,
     },
   }
 }

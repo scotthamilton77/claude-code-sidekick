@@ -748,16 +748,10 @@ export interface CleanupLogCompletedPayload {
   dryRun: boolean
 }
 
-/**
- * Payload for `session-summary:skipped` — summary update was skipped.
- *
- * `countdown` / `countdown_threshold` are only meaningful for countdown-driven
- * deferrals; they are absent for skips decided before countdown is consulted
- * (e.g. `no_statusline_configured`). `reason` is always present.
- */
+/** Payload for `session-summary:skipped` — summary update was skipped. */
 export interface SessionSummarySkippedPayload {
-  countdown?: number
-  countdown_threshold?: number
+  countdown: number
+  countdown_threshold: number
   reason: string
 }
 
