@@ -226,7 +226,8 @@ accept a second reason (`StatuslineGateDecision` is a discriminated union over
 belt-and-braces.
 
 **Do not mistake that fold for the enforcement.** Per
-`FEATURE-STATUSLINE.md §11.4` ("Remit"), `evaluateStatuslineGate` is a
+`FEATURE-STATUSLINE.md` §11.4 "Remit" (added by #211; if §11 isn't there yet,
+that PR hasn't landed), `evaluateStatuslineGate` is a
 message-generation gate, not a general enforcement point: it is reached only on
 the snarky/resume path, and `orchestrateSideEffects` consults it only when one
 of those messages would actually be generated — so with `snarkyMessages: false`
