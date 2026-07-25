@@ -182,6 +182,13 @@ export {
   detectPluginInstallation,
   detectPluginLiveness,
 } from './plugin-detector'
+export {
+  ClaudeCodeStatuslineProbe,
+  checkStatuslineAvailability,
+  DEFAULT_STATUSLINE_TTL_MS,
+  type ClaudeCodeStatuslineProbeOptions,
+  type StatuslineDetector,
+} from './statusline-availability'
 export { runDoctorCheck, type StatusFileIO } from './doctor-engine'
 // Re-export validation utilities from shared-providers
 export { validateOpenRouterKey, validateOpenAIKey, type ValidationResult } from '@sidekick/shared-providers'

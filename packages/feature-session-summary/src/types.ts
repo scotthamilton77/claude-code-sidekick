@@ -55,6 +55,17 @@ export interface SessionSummaryConfig {
   snarkyMessages: boolean
   /** Generate resume ("welcome back") messages. Default false — more tokens than benefit. */
   resumeMessages: boolean
+  /**
+   * Skip session analysis / snarky / resume LLM work when no sidekick
+   * statusline is configured for the project. Default true.
+   *
+   * Set false if you consume `session-summary.json`, `snarky-message.json`, or
+   * `resume-message.json` through the web UI, the `sessions` CLI command, or
+   * programmatically without running a statusline.
+   *
+   * Fails open: any detection error still generates.
+   */
+  requireStatusline: boolean
   countdown: {
     lowConfidence: number
     mediumConfidence: number
@@ -114,6 +125,7 @@ export const DEFAULT_SESSION_SUMMARY_CONFIG: SessionSummaryConfig = {
   maxResumeWords: 20,
   snarkyMessages: true,
   resumeMessages: false,
+  requireStatusline: true,
   countdown: {
     lowConfidence: 5,
     mediumConfidence: 10,

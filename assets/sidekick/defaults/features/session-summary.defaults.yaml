@@ -60,6 +60,21 @@ settings:
   # tokens than benefit. Set true to re-enable. Requires `enabled: true`.
   resumeMessages: false
 
+  # Skip session analysis, snarky messages, and resume messages when no sidekick
+  # statusline is configured for this project. Those outputs exist primarily to
+  # feed the statusline, so without one the LLM spend buys nothing visible.
+  #
+  # Fails open: detection reads ~/.claude/settings.json and
+  # .claude/settings.local.json, and ANY error, missing file, or malformed JSON
+  # results in generating anyway. Only a definitive "no statusline" skips.
+  #
+  # Set to false if you consume session-summary.json / snarky-message.json /
+  # resume-message.json without a statusline — e.g. via `sidekick ui`, the
+  # `sidekick sessions` command, or your own tooling. Note that session titles
+  # in the web UI and in `sidekick sessions` come from session-summary.json,
+  # so leaving this true on a statusline-less setup leaves those untitled.
+  requireStatusline: true
+
   # Countdown configuration for summary refresh timing
   # Counts ToolResult events (each tool use decrements by 1)
   # Lower values = more frequent updates (more LLM calls)

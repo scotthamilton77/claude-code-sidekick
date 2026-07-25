@@ -212,6 +212,17 @@ export interface SnarkyMessageFinishEvent extends LoggingEventBase<SnarkyMessage
   source: 'daemon'
 }
 
+/**
+ * Emitted when snarky message generation is skipped before any LLM call.
+ * Currently raised when no statusline is configured to consume the message.
+ *
+ * @see docs/design/FEATURE-STATUSLINE.md
+ */
+export interface SnarkyMessageSkippedEvent extends LoggingEventBase<SnarkyMessageSkippedPayload> {
+  type: 'snarky-message:skipped'
+  source: 'daemon'
+}
+
 /** Emitted when session title changes (conditional on diff). */
 export interface SessionTitleChangedEvent extends LoggingEventBase<SessionTitleChangedPayload> {
   type: 'session-title:changed'
@@ -407,6 +418,7 @@ export type DaemonLoggingEvent =
   | SessionSummaryFinishEvent
   | SnarkyMessageStartEvent
   | SnarkyMessageFinishEvent
+  | SnarkyMessageSkippedEvent
   | SessionTitleChangedEvent
   | IntentChangedEvent
   | SummarySkippedEvent
@@ -736,18 +748,35 @@ export interface CleanupLogCompletedPayload {
   dryRun: boolean
 }
 
-/** Payload for `session-summary:skipped` — summary update was skipped. */
+/**
+ * Payload for `session-summary:skipped` — summary update was skipped.
+ *
+ * `countdown` / `countdown_threshold` are only meaningful for countdown-driven
+ * deferrals; they are absent for skips decided before countdown is consulted
+ * (e.g. `no_statusline_configured`). `reason` is always present.
+ */
 export interface SessionSummarySkippedPayload {
-  countdown: number
-  countdown_threshold: number
+  countdown?: number
+  countdown_threshold?: number
   reason: string
 }
 
-/** Payload for `resume-message:skipped` — resume generation was skipped. */
+/**
+ * Payload for `resume-message:skipped` — resume generation was skipped.
+ *
+ * The confidence fields are only meaningful for confidence-driven skips; they
+ * are absent for skips decided before the summary is read (e.g.
+ * `no_statusline_configured`). `reason` is always present.
+ */
 export interface ResumeMessageSkippedPayload {
-  title_confidence: number
-  intent_confidence: number
-  min_confidence: number
+  title_confidence?: number
+  intent_confidence?: number
+  min_confidence?: number
+  reason: string
+}
+
+/** Payload for `snarky-message:skipped` — snarky generation was skipped. */
+export interface SnarkyMessageSkippedPayload {
   reason: string
 }
 

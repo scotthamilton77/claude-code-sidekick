@@ -458,11 +458,11 @@ export const LogEvents = {
   resumeSkipped(
     context: EventLogContext,
     metadata: {
-      title_confidence: number
-      intent_confidence: number
-      min_confidence: number
+      title_confidence?: number
+      intent_confidence?: number
+      min_confidence?: number
     },
-    reason: 'confidence_below_threshold' | 'no_pivot_detected'
+    reason: 'confidence_below_threshold' | 'no_pivot_detected' | 'no_statusline_configured'
   ): ResumeSkippedEvent {
     return {
       type: 'resume-message:skipped',

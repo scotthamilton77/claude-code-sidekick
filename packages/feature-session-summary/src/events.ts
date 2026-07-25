@@ -16,6 +16,7 @@ import type {
   SessionTitleChangedEvent,
   IntentChangedEvent,
   SummarySkippedEvent,
+  SnarkyMessageSkippedEvent,
   EventLogContext,
   SessionSummaryStartPayload,
   SessionSummaryFinishPayload,
@@ -27,6 +28,12 @@ import type {
 
 // Re-export for consumers
 export type { EventLogContext } from '@sidekick/types'
+
+/**
+ * Machine-readable skip reasons for pre-LLM skips.
+ * `no_statusline_configured` is emitted by the statusline availability gate.
+ */
+export type SkipReason = 'no_statusline_configured'
 
 /**
  * Factory functions for creating session-summary-related logging events.
@@ -135,6 +142,23 @@ export const SessionSummaryEvents = {
     }
   },
 
+  /** Emitted when snarky generation is skipped before any LLM call. */
+  snarkyMessageSkipped(context: EventLogContext, reason: SkipReason): SnarkyMessageSkippedEvent {
+    return {
+      type: 'snarky-message:skipped',
+      time: Date.now(),
+      source: 'daemon',
+      context: {
+        sessionId: context.sessionId,
+        correlationId: context.correlationId,
+        traceId: context.traceId,
+        hook: context.hook,
+        taskId: context.taskId,
+      },
+      payload: { reason },
+    }
+  },
+
   /**
    * Create a SummarySkipped event (logged when summary update is deferred).
    * @see docs/design/FEATURE-SESSION-SUMMARY.md §3.4
@@ -162,6 +186,26 @@ export const SessionSummaryEvents = {
         countdown_threshold: metadata.countdown_threshold,
         reason: 'countdown_active',
       },
+    }
+  },
+
+  /**
+   * Create a SummarySkipped event for a skip decided before countdown is
+   * consulted (no countdown metadata to report).
+   */
+  summarySkippedForReason(context: EventLogContext, reason: SkipReason): SummarySkippedEvent {
+    return {
+      type: 'session-summary:skipped',
+      time: Date.now(),
+      source: 'daemon',
+      context: {
+        sessionId: context.sessionId,
+        correlationId: context.correlationId,
+        traceId: context.traceId,
+        hook: context.hook,
+        taskId: context.taskId,
+      },
+      payload: { reason },
     }
   },
 }

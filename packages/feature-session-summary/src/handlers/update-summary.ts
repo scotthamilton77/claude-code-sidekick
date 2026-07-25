@@ -20,6 +20,7 @@ import { DEFAULT_SESSION_SUMMARY_CONFIG, RESUME_MIN_CONFIDENCE } from '../types.
 import { createSessionSummaryState, type SessionSummaryStateAccessors } from '../state.js'
 import { ensurePersonaForSession } from './persona-selection.js'
 import { generateSnarkyCore, generateResumeCore } from './message-generation-core.js'
+import { evaluateStatuslineGate } from '../statusline-gate.js'
 
 /** Human-readable titles for decision:recorded events shown in the UI timeline. */
 const DECISION_TITLE_SKIP = 'Skip session analysis'
@@ -585,6 +586,21 @@ export async function performAnalysis(
   // parent that spawns subagents is unaffected.
   if (ctx.sessionType === 'non-interactive') {
     ctx.logger.debug('Non-interactive session; skipping summary analysis', { sessionId, reason })
+    return
+  }
+
+  // Statusline availability gate. Analysis is the single chokepoint for this
+  // whole pipeline — snarky and resume are downstream side-effects of it — so
+  // one check here suppresses all three. Fails open by construction.
+  // @see ../statusline-gate.ts
+  const gate = await evaluateStatuslineGate(ctx)
+  if (gate.skip) {
+    logEvent(ctx.logger, SessionSummaryEvents.summarySkippedForReason(eventContext, gate.reason))
+    ctx.logger.debug('No statusline configured; skipping summary analysis', {
+      sessionId,
+      reason,
+      ...gate.detail,
+    })
     return
   }
 
