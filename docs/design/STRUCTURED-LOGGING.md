@@ -32,7 +32,7 @@ The logging system is built on **Pino**, chosen for its low overhead and rich ec
 
 CLI and Daemon each maintain **separate log files**. The Monitoring UI aggregates both for unified time-travel debugging.
 
-- **CLI Log**: `<stateRoot>/logs/cli.log`
+- **CLI Log**: `<stateRoot>/logs/sidekick.log`
 - **Daemon Log**: `<stateRoot>/logs/sidekickd.log`
 
 (`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`; in user scope, `~/.sidekick/`. See §4.2.)
@@ -51,7 +51,7 @@ graph TD
     CLILogger -->|JSON Stream| Redactor
     DaemonLogger -->|JSON Stream| Redactor
     Redactor -->|Sanitized JSON| FileTransport
-    FileTransport -->|cli.log| CLIFile["&lt;stateRoot&gt;/logs/cli.log"]
+    FileTransport -->|sidekick.log| CLIFile["&lt;stateRoot&gt;/logs/sidekick.log"]
     FileTransport -->|sidekickd.log| DaemonFile["&lt;stateRoot&gt;/logs/sidekickd.log"]
     CLILogger -->|Interactive| PrettyTransport[Console stderr]
 ```
@@ -251,15 +251,16 @@ hookLogger.info({ type: "ReminderConsumed" }, "Reminder returned to Claude");
 1.  **Log Files** (separate per component):
     - **Paths**:
       - Project Scope (`<stateRoot>` = `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`):
-        - CLI: `<stateRoot>/logs/cli.log`
+        - CLI: `<stateRoot>/logs/sidekick.log`
         - Daemon: `<stateRoot>/logs/sidekickd.log`
       - User Scope (no project context):
-        - CLI: `~/.sidekick/logs/cli.log`
+        - CLI: `~/.sidekick/logs/sidekick.log`
         - Daemon: `~/.sidekick/logs/sidekickd.log`
+    - **Routing**: by event source — `cli` → `sidekick.log`, everything else (daemon, transcript) → `sidekickd.log`.
     - **Format**: JSON Lines (NDJSON).
     - **Rotation**:
       - **Mechanism**: Use `pino-roll` as the file transport. This handles rotation within the Node.js process, ensuring cross-platform compatibility (Windows/Linux) without external dependencies like `logrotate`.
-      - **Policy**: Rotate when file size exceeds **10MB**. Keep a maximum of **5 rotated files** (e.g., `cli.1.log`, `cli.2.log`).
+      - **Policy**: Rotate when file size exceeds **10MB**. Keep a maximum of **5 rotated files** (e.g., `sidekick.1.log`, `sidekick.2.log`).
     - **Concurrency**: Each component writes to its own file, eliminating concurrency concerns. The Monitoring UI reads both files and merges by timestamp for unified debugging.
 
 2.  **Console (Stderr)**:
@@ -297,7 +298,7 @@ Privacy is critical. We must not log PII or sensitive user content by default.
 
 ### 6.2 `sidekick-cli`
 
-- Initialize logger at startup with `source: 'cli'`, writing to `cli.log`.
+- Initialize logger at startup with `source: 'cli'`, writing to `sidekick.log`.
 - Generate `correlation_id` for each hook invocation.
 - Set `scope` based on execution context (project vs user).
 - Ensure `uncaughtException` and `unhandledRejection` are caught and logged.

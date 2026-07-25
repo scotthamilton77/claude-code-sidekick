@@ -492,4 +492,4 @@ _Recommendation_: Rely on the auth token mechanism. The token file is protected 
 ### 6.3 Log Rotation
 
 _Question_: `sidekickd.log` will grow indefinitely.
-_Recommendation_: The Daemon should use the shared `LogManager` from `sidekick-core`, which implements log rotation via `pino-roll` (10MB limit, 5 files). This ensures consistent behavior with the CLI logs (`logs/cli.log`).
+_Recommendation_: The Daemon should use the shared `LogManager` from `sidekick-core`, which implements log rotation via `pino-roll` (10MB limit, 5 files). This ensures consistent behavior with the CLI logs (`logs/sidekick.log`).

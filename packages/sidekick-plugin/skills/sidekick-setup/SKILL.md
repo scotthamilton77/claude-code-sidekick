@@ -381,8 +381,9 @@ cat .sidekick/features.yaml
 #   global:
 #     debugDumpEnabled: true
 
-# Check daemon logs
-tail -f .sidekick/logs/daemon.log
+# Check daemon logs (runtime state lives outside the repo)
+STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
+tail -f "$STATE_DIR"/logs/sidekickd.*.log
 ```
 
 ## Related skills

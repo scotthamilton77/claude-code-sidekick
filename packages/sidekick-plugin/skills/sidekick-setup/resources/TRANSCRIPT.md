@@ -15,7 +15,7 @@ Sidekick watches Claude Code's transcript files (JSONL) to drive session summari
 ## Tuning
 
 - **Sluggish summaries / statusline updates** → lower `watchDebounceMs` (e.g. 50). The watcher will react faster but spend more CPU on rapid bursts.
-- **High disk I/O on the `.sidekick/` directory** → raise `metricsPersistIntervalMs` (e.g. 15000). Trade-off: a daemon crash loses up to that interval's worth of metrics.
+- **High disk I/O on the per-project state directory** (`~/.sidekick/projects/<encoded-id>/`) → raise `metricsPersistIntervalMs` (e.g. 15000). Trade-off: a daemon crash loses up to that interval's worth of metrics.
 
 ## Local Override
 
