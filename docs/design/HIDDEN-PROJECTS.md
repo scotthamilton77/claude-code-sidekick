@@ -223,7 +223,23 @@ Hidden-project policy is strictly broader, which is why its primary enforcement
 is the hook chokepoint rather than the gate. The gate's seam is shaped to
 accept a second reason (`StatuslineGateDecision` is a discriminated union over
 `SkipReason` with a free-form `detail`), so `project_hidden` folds in as
-belt-and-braces for the case of a daemon started by an explicit command.
+belt-and-braces.
+
+**Do not mistake that fold for the enforcement.** Per
+`FEATURE-STATUSLINE.md §11.4` ("Remit"), `evaluateStatuslineGate` is a
+message-generation gate, not a general enforcement point: it is reached only on
+the snarky/resume path, and `orchestrateSideEffects` consults it only when one
+of those messages would actually be generated — so with `snarkyMessages: false`
+and `resumeMessages: false` it is never consulted at all. A hidden project whose
+suppression depended on that gate would therefore be un-suppressed by an
+unrelated config change. The hook chokepoint (§5.1) is the boundary; the gate
+fold only covers the residual case of a daemon started by an explicit command.
+
+This is the load-bearing invariant of the whole design, and the one most likely
+to be "simplified" away later: **routing a broader policy through a narrower
+gate is how gates end up meaning nothing.** If someone ever collapses these two
+mechanisms into one, hiding silently stops suppressing the session summary and
+the persona.
 
 ## 6. What hiding does *not* suppress
 
