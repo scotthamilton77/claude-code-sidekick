@@ -32,8 +32,10 @@ The logging system is built on **Pino**, chosen for its low overhead and rich ec
 
 CLI and Daemon each maintain **separate log files**. The Monitoring UI aggregates both for unified time-travel debugging.
 
-- **CLI Log**: `.sidekick/logs/cli.log`
-- **Daemon Log**: `.sidekick/logs/sidekickd.log`
+- **CLI Log**: `<stateRoot>/logs/cli.log`
+- **Daemon Log**: `<stateRoot>/logs/sidekickd.log`
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`; in user scope, `~/.sidekick/`. See §4.2.)
 
 This separation avoids concurrency issues from multiple processes writing to a single file and simplifies debugging when isolating CLI vs Daemon behavior.
 
@@ -49,8 +51,8 @@ graph TD
     CLILogger -->|JSON Stream| Redactor
     DaemonLogger -->|JSON Stream| Redactor
     Redactor -->|Sanitized JSON| FileTransport
-    FileTransport -->|cli.log| CLIFile[.sidekick/logs/cli.log]
-    FileTransport -->|sidekickd.log| DaemonFile[.sidekick/logs/sidekickd.log]
+    FileTransport -->|cli.log| CLIFile["&lt;stateRoot&gt;/logs/cli.log"]
+    FileTransport -->|sidekickd.log| DaemonFile["&lt;stateRoot&gt;/logs/sidekickd.log"]
     CLILogger -->|Interactive| PrettyTransport[Console stderr]
 ```
 
@@ -248,10 +250,10 @@ hookLogger.info({ type: "ReminderConsumed" }, "Reminder returned to Claude");
 
 1.  **Log Files** (separate per component):
     - **Paths**:
-      - Project Scope:
-        - CLI: `<project_root>/.sidekick/logs/cli.log`
-        - Daemon: `<project_root>/.sidekick/logs/sidekickd.log`
-      - User Scope:
+      - Project Scope (`<stateRoot>` = `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`):
+        - CLI: `<stateRoot>/logs/cli.log`
+        - Daemon: `<stateRoot>/logs/sidekickd.log`
+      - User Scope (no project context):
         - CLI: `~/.sidekick/logs/cli.log`
         - Daemon: `~/.sidekick/logs/sidekickd.log`
     - **Format**: JSON Lines (NDJSON).

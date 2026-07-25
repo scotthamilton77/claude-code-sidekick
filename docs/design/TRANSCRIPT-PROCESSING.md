@@ -322,8 +322,9 @@ Token counts are accumulated incrementally as new entries arrive. Each assistant
 
 ### 3.5 Metrics Persistence
 
-**File Location**: `.sidekick/sessions/{session_id}/state/transcript-metrics.json`
+**File Location**: `<stateRoot>/sessions/{session_id}/state/transcript-metrics.json`
 Defined in `packages/types/src/services/state.ts` via `SessionMetricsStateSchema`.
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`.)
 
 ```typescript
 interface PersistedTranscriptState {
@@ -363,12 +364,12 @@ interface CompactionEntry {
 }
 ```
 
-**File Location**: `.sidekick/sessions/{session_id}/state/compaction-history.json`
+**File Location**: `<stateRoot>/sessions/{session_id}/state/compaction-history.json`
 
 ### 4.3 File Structure
 
 ```
-.sidekick/sessions/{session_id}/
+<stateRoot>/sessions/{session_id}/
 ├── transcripts/
 │   ├── pre-compact-1699999999999.jsonl  # Full transcript before first compaction
 │   └── pre-compact-1700000000000.jsonl  # Full transcript before second compaction
@@ -451,7 +452,7 @@ transcript file changed
   → persist metrics (debounced 100ms)
 ```
 
-- **Persistence**: TranscriptService writes normalized transcript to `.sidekick/sessions/{session_id}/transcript.json` for the Monitoring UI and downstream consumers.
+- **Persistence**: TranscriptService writes normalized transcript to `<stateRoot>/sessions/{session_id}/transcript.json` for the Monitoring UI and downstream consumers.
 
 ### 6.2 Schema Contracts
 

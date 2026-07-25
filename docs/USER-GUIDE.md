@@ -39,7 +39,7 @@ The wizard walks through seven steps:
 
 1. **Plugin installation** -- installs the marketplace and plugin (offers scope selection: user, project, or local).
 2. **Statusline** -- configures the Claude Code status bar (user or project scope).
-3. **Git configuration** -- adds `.sidekick/` to `.gitignore` so logs and session data are not committed.
+3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets and machine-local overrides (`.env`, `.env.local`, `*.local.yaml`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
 4. **API key configuration** -- configures your OpenRouter API key for all LLM features.
 5. **Persona features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-configuration** -- whether Sidekick should auto-configure when you enter a new project.
@@ -79,7 +79,7 @@ The wizard walks through seven steps:
 
 1. **Plugin Installation** -- verifies the marketplace and plugin are installed; offers to install if missing.
 2. **Statusline Configuration** -- user-level (`~/.claude/settings.json`, works everywhere) or project-level (`.claude/settings.local.json`, this project only).
-3. **Git Configuration** -- adds `.sidekick/` entries to `.gitignore` so logs and session data are not committed.
+3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, and `*.local.yaml`. Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
 4. **API Key Configuration** -- configures your OpenRouter API key for all LLM features (session titles, topic classification, completion detection, and persona messages).
 5. **Persona Features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-Configuration** -- whether Sidekick should auto-configure when you enter a new project. Only available when the plugin is installed at user scope, since auto-configure relies on hooks firing globally.
@@ -152,7 +152,7 @@ logging:
   #   statusline: trace
 
 paths:
-  state: .sidekick         # State directory (relative to project root)
+  state: .sidekick         # DEAD KEY -- has no effect, see note below
 
 daemon:
   idleTimeoutMs: 300000    # Idle shutdown: 5 minutes
@@ -164,6 +164,11 @@ ipc:
   maxRetries: 3
   retryDelayMs: 100
 ```
+
+> **`paths.state` is inert.** It is still required by the schema and still shipped as a default, but no
+> code reads it. The runtime-state location is derived, not configured: it is always
+> `~/.sidekick/projects/<encoded-id>/` for project scope and `~/.sidekick/` for user scope. Setting it
+> (or `SIDEKICK_STATE_PATH`) changes nothing. Tracked as a defect; do not rely on it.
 
 ### LLM Configuration (`llm.yaml`)
 
@@ -358,11 +363,13 @@ session-summary:
 
 ### Customizing Reminders
 
-Reminders are YAML templates. To customize, copy from `assets/sidekick/reminders/` to `.sidekick/reminders/`:
+Reminders are YAML templates resolved through the asset cascade, so project overrides go in
+`.sidekick/assets/reminders/` (committable) or `.sidekick/assets.local/reminders/` (untracked):
 
 ```bash
-cp assets/sidekick/reminders/pause-and-reflect.yaml .sidekick/reminders/
-# Edit .sidekick/reminders/pause-and-reflect.yaml
+mkdir -p .sidekick/assets/reminders
+cp assets/sidekick/reminders/pause-and-reflect.yaml .sidekick/assets/reminders/
+# Edit .sidekick/assets/reminders/pause-and-reflect.yaml
 ```
 
 Available reminders:
@@ -513,7 +520,8 @@ sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR
 
 Provides LLM-generated session titles, intent summaries, and topic classification. Uses adaptive polling -- frequency decreases as classification confidence increases.
 
-Session data is stored in `.sidekick/sessions/<session-id>/state/session-summary.json`.
+Session data is stored outside the repo, in
+`~/.sidekick/projects/<encoded-id>/sessions/<session-id>/state/session-summary.json`.
 
 ### Statusline
 

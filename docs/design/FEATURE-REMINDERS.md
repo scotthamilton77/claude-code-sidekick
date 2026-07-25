@@ -105,7 +105,9 @@ export const ReminderUtils = {
 
 #### Staged Reminder File
 
-**Location**: `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+**Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`. Staged reminders are runtime state, so they live outside the repo; committable reminder *definitions* stay under `<project-root>/.sidekick/` — see §8.1.)
 
 > **Paths in this document are logical.** `.sidekick/` under a project root holds
 > *config only*. Runtime state — staging, session state, logs — lives at
@@ -191,7 +193,7 @@ This is more efficient than checking thresholds on every ToolCall event.
 **Staging** (Daemon, SessionStart):
 
 1. `reminders:stage-default-user-prompt` resolves the `user-prompt-submit` template
-2. Creates `.sidekick/sessions/{id}/stage/UserPromptSubmit/user-prompt-submit.json`
+2. Creates `<stateRoot>/sessions/{id}/stage/UserPromptSubmit/user-prompt-submit.json`
 3. Sets `persistent: false`, `priority: 10`
 4. `reminders:throttle-register-ups-session-start` records a throttle entry
    holding the target hook and the template variables — **not** the resolved text
@@ -226,7 +228,7 @@ This is more efficient than checking thresholds on every ToolCall event.
 3. If `toolsThisTurn >= pause_threshold`:
    - **Unstages `verify-completion`** if staged (prevents cascade—see rationale below)
    - Resolves `pause-and-reflect` reminder definition
-   - Stages to `.sidekick/sessions/{id}/stage/PreToolUse/PauseAndReflectReminder.json`
+   - Stages to `<stateRoot>/sessions/{id}/stage/PreToolUse/PauseAndReflectReminder.json`
    - Sets `blocking: true`, `persistent: false`, `priority: 80`
 
 **Rationale for unstaging verify-completion**: When pause-and-reflect blocks the model, the Stop hook fires. If verify-completion were still staged, it would be consumed immediately—defeating the purpose of pausing to reflect mid-turn. By unstaging verify-completion, the model can reflect and continue working without triggering premature completion verification.
@@ -248,7 +250,7 @@ This is more efficient than checking thresholds on every ToolCall event.
 2. Detects source file edit (Write, Edit, Multiedit on `.ts`, `.js`, `.py`, etc.) from `event.payload` (**note to claude**: we can also look at documentation-only updates, and stage a different reminder - when it's time to implement, let's discuss)
 3. If `stage/Stop/VerifyCompletionReminder.json` doesn't exist (idempotent):
    - Resolves `verify-completion` reminder definition
-   - Stages `.sidekick/sessions/{id}/stage/Stop/VerifyCompletionReminder.json`
+   - Stages `<stateRoot>/sessions/{id}/stage/Stop/VerifyCompletionReminder.json`
    - Sets `blocking: true`, `persistent: false`, `priority: 50`
 
 **Unstaging** (Daemon):
@@ -302,7 +304,7 @@ await ipc.send('reminder.consumed', {
 })
 ```
 
-The Daemon stores the baseline in `.sidekick/sessions/{id}/state/pr-baseline.json`:
+The Daemon stores the baseline in `<stateRoot>/sessions/{id}/state/pr-baseline.json`:
 
 ```typescript
 interface PRBaselineState {
@@ -420,7 +422,7 @@ onConsume: async ({ reminder, reader, cliCtx, sessionId }) => {
 
 ```typescript
 function consumeReminder(ctx: RuntimeContext, hookName: string): HookResult {
-  const stageDir = `.sidekick/sessions/${ctx.sessionId}/stage/${hookName}/`
+  const stageDir = `${stateRoot}/sessions/${ctx.sessionId}/stage/${hookName}/`
 
   // Find all staged reminders, sort by priority descending
   const files = glob(`${stageDir}/*.json`)

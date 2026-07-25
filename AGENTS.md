@@ -83,9 +83,10 @@ INTEGRATION_TESTS=1 pnpm test
 
 <debugging>
 
-- **Logs are file-only** (not stdout). Check `.sidekick/*.log` directly — don't expect console output
+- **Logs are file-only** (not stdout). They are NOT in the repo — this project's logs live in
+  `~/.sidekick/projects/-Users-scott-src-projects-claude-code-sidekick/logs/*.log`. Don't expect console output
 - **pnpm timeouts**: pnpm commands can time out — account for this in test and debug workflows
-- **Scope**: Search project-level configs/logs first (`.sidekick/`), not user-scope (`~/.sidekick/`), unless explicitly told otherwise
+- **Scope**: `<project>/.sidekick/` holds committable **config only** (`core.yaml`, `llm.yaml`, `assets/`, `*.local.yaml`). ALL per-project **runtime state** — `sessions/`, `state/`, `logs/`, `sidekickd.pid`/`.token`/`.lock`, `setup-status.json` — lives in `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`. Search the project dir for config, the state dir for logs/sessions. (The IPC socket is neither: it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` or the OS temp dir.)
 </debugging>
 
 <plugin_testing>

@@ -19,12 +19,14 @@ The CLI and Daemon operate asynchronously:
 
 The Daemon prepares future CLI actions by staging files. This decouples async Daemon work from sync CLI responses.
 
-**Staging Directory**: `.sidekick/sessions/{session_id}/stage/{hook_name}/`
+**Staging Directory**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/`
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`. Used throughout this document.)
 
 **Example Structure**:
 
 ```
-.sidekick/sessions/{session_id}/
+<stateRoot>/sessions/{session_id}/
 └── stage/
     ├── UserPromptSubmit/
     │   └── UserPromptSubmitReminder.json
@@ -295,7 +297,7 @@ This section describes the reminder system in general, but does not go into deta
 
 ### 4.1 Reminder File Schema
 
-**Location**: `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+**Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
 
 Per **docs/design/FEATURE-REMINDERS.md §3.3**, staged reminders use typed text fields:
 
@@ -336,7 +338,7 @@ interface StagedReminder {
 
 When a hook fires, the CLI:
 
-1. Scan `.sidekick/sessions/{session_id}/stage/{hook_name}/*.json`
+1. Scan `<stateRoot>/sessions/{session_id}/stage/{hook_name}/*.json`
 2. Sort by `priority` (descending)
 3. Take highest priority reminder
 4. If `persistent: false` → delete file
@@ -348,14 +350,14 @@ When a hook fires, the CLI:
 
 When conditions are met to stage a reminder:
 
-1. Create/overwrite `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+1. Create/overwrite `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
 2. Log `ReminderStaged` event to Daemon log
 
 ### 4.5 Daemon Unstaging Logic
 
 When context changes require removing a staged reminder:
 
-1. Delete `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json` if exists
+1. Delete `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json` if exists
 2. Log `ReminderUnstaged` event to Daemon log
 
 **Example**: `UnstageVerifyCompletion` handler deletes `VerifyCompletionReminder` on `UserPromptSubmit` event, since a new prompt includes its own reminders to compensate for Claude Code's forgetfulness.
@@ -382,7 +384,7 @@ When context changes require removing a staged reminder:
   │   │   └─[Daemon] Invoke SessionStart handlers
   │   │       ├─[InitSessionState] Init daemon session state
   │   │       │   ├─ startup|clear: clean slate
-  │   │       │   └─ startup|clear: delete all files in `.sidekick/sessions/{session_id}/` recursively
+  │   │       │   └─ startup|clear: delete all files in `<stateRoot>/sessions/{session_id}/` recursively
   │   │       ├─[InitTranscriptService] Register transcript with TranscriptService
   │   │       │   ├─ Start watching transcript file
   │   │       │   ├─ startup|clear: reset metrics to zero
@@ -547,7 +549,7 @@ When context changes require removing a staged reminder:
 [Claude Code] Call sidekick-hook.sh (includes transcript_path)
   ├─[sidekick-hook.sh] Call sidekick.cli --hook PreCompact $transcript_path
   │   ├─[CLI] SYNCHRONOUS: Copy transcript file
-  │   │   └─ Copy to `.sidekick/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl`
+  │   │   └─ Copy to `<stateRoot>/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl`
   │   ├─[CLI] Send PreCompact event to daemon (with transcriptSnapshotPath)
   │   │   └─[Daemon] Invoke PreCompact handlers
   │   │       └─[CapturePreCompactState] Call TranscriptService.capturePreCompactState(path)
@@ -578,7 +580,7 @@ When context changes require removing a staged reminder:
 **File Structure After Compaction**:
 
 ```
-.sidekick/sessions/{session_id}/
+<stateRoot>/sessions/{session_id}/
 ├── transcripts/
 │   ├── pre-compact-1699999999999.jsonl  # Full transcript before first compaction
 │   └── pre-compact-1700000000000.jsonl  # Full transcript before second compaction

@@ -51,7 +51,7 @@ Per **docs/design/flow.md §2.3**, handlers register with filters to specify whi
 
 | File                                                         | Owner      | Description                           |
 | ------------------------------------------------------------ | ---------- | ------------------------------------- |
-| `.sidekick/sessions/{session_id}/state/session-summary.json` | Daemon | Current summary (title, intent, etc.) |
+| `~/.sidekick/projects/<encoded-id>/sessions/{session_id}/state/session-summary.json` | Daemon | Current summary (title, intent, etc.) |
 
 ### 2.4 Data Flow
 

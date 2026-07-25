@@ -77,7 +77,9 @@ Sidekick is a **TypeScript-based hook system** that enhances Claude Code with se
 - **Daemon** (`packages/sidekick-daemon`): Background process for session management
 - **Plugin** (`packages/sidekick-plugin`): Claude Code hooks.json configuration
 
-Session state is maintained in `.sidekick/` at the project root (gitignored).
+Storage is split in two: committable configuration lives in `.sidekick/` at the project root, while
+per-project runtime state (sessions, logs, daemon files) lives outside the repo in
+`~/.sidekick/projects/<encoded-id>/`.
 
 ## Usage
 

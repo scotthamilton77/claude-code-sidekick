@@ -11,6 +11,24 @@ Before testing, ensure:
 - **CLI hooks are installed** (consume staged reminders)
 - **`pause_and_reflect_threshold: 5`** in the reminders config
 
+### Locating runtime state
+
+Staged reminders, session state, and logs are **runtime state**: they do **not** live in
+`<project-root>/.sidekick/` (that directory holds committable config only). They live in the
+per-project state directory `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the
+absolute project root path with every `/` replaced by `-`.
+
+Run this once, **from the project root**, in the shell you will use for the verification commands
+below:
+
+```bash
+# Per-project runtime state lives outside the repo:
+STATE_DIR=~/.sidekick/projects/$(pwd | sed 's|/|-|g')
+ls "$STATE_DIR"   # sanity check: expect sessions/ state/ logs/
+```
+
+All commands below use `"$STATE_DIR"`.
+
 ## Key Behaviors Under Test
 
 | # | Behavior | Description |
@@ -72,10 +90,10 @@ Before testing, ensure:
    Write: /tmp/claude/test-vc-scenario3.ts
    Content: export const test = 'scenario3'
    ```
-3. Verify VC staged: `ls .sidekick/sessions/*/stage/Stop/`
+3. Verify VC staged: `ls "$STATE_DIR"/sessions/*/stage/Stop/`
 4. Perform 4 more Read operations (tools 3-6)
 5. On tool 6: P&R threshold met → P&R staged, VC deleted
-6. Verify VC unstaged: `ls .sidekick/sessions/*/stage/Stop/`
+6. Verify VC unstaged: `ls "$STATE_DIR"/sessions/*/stage/Stop/`
 7. Attempt to stop
 8. **Expected**: No VC reminder
 
@@ -127,17 +145,19 @@ Before testing, ensure:
 ## Verification Commands
 
 ```bash
+# Assumes $STATE_DIR is set (see "Locating runtime state" above)
+
 # Check staged P&R
-ls -la .sidekick/sessions/*/stage/PreToolUse/
+ls -la "$STATE_DIR"/sessions/*/stage/PreToolUse/
 
 # Check staged VC
-ls -la .sidekick/sessions/*/stage/Stop/
+ls -la "$STATE_DIR"/sessions/*/stage/Stop/
 
 # Check P&R baseline state
-cat .sidekick/sessions/*/state/pr-baseline.json
+cat "$STATE_DIR"/sessions/*/state/pr-baseline.json
 
 # Watch daemon logs
-tail -f .sidekick/sessions/*/sidekickd.log
+tail -f "$STATE_DIR/logs/sidekickd.log"
 ```
 
 ## Cleanup
@@ -150,6 +170,6 @@ rm -f /tmp/claude/test-vc-*.ts
 
 | Issue | Check |
 |-------|-------|
-| No reminders | Is daemon running? Check `.sidekick/sessions/` exists |
+| No reminders | Is daemon running? Check `"$STATE_DIR"/sessions/` exists |
 | P&R wrong timing | Verify threshold=5, check if VC reset baseline |
 | VC not staging | Only triggers for source files (.ts, .js, .py, etc.) |
