@@ -11,6 +11,7 @@ Sidekick is a Claude Code hooks companion that adds session summaries, reminders
 - [Configuration](#configuration)
 - [CLI Commands](#cli-commands)
 - [Features](#features)
+- [Hiding Sidekick in a Project](#hiding-sidekick-in-a-project)
 - [Personas](#personas)
 - [Troubleshooting](#troubleshooting)
 
@@ -380,6 +381,19 @@ Available reminders:
 
 All commands support `--format=json` for structured output. Invoke commands via `npx @scotthamilton77/sidekick <command>` or just `sidekick <command>` if you have the package installed globally.
 
+### `project` -- Hide/Unhide Projects
+
+Disable Sidekick entirely in a given project. See
+[Hiding Sidekick in a Project](#hiding-sidekick-in-a-project) for the full behaviour.
+
+```bash
+sidekick project hide                # Hide the current project
+sidekick project hide <path>         # Hide a specific project
+sidekick project unhide [path]       # Re-enable
+sidekick project list                # List hidden projects
+sidekick project status              # Is this project hidden, and why
+```
+
 ### `sessions` -- List Tracked Sessions
 
 ```bash
@@ -582,6 +596,83 @@ Replaces the persona-voice reminder injected into Claude's system prompt with a 
 **Levels:** `off` (default), `lite`, `full`, `ultra`
 
 **Statusline tags:** `[PersonaName (caveman-lite)]`, `[PersonaName (caveman)]` (for `full`), `[PersonaName (caveman-ultra)]`. With no persona: `[caveman-lite]`, `[caveman]`, `[caveman-ultra]`.
+
+---
+
+## Hiding Sidekick in a Project
+
+Some repos should not have Sidekick running in them at all — a client repo, a
+repo you don't own, or anywhere an unexplained statusline token would need
+justifying. Hiding turns Sidekick off for that project without uninstalling it
+and **without putting a single file inside the repo**.
+
+### Commands
+
+```bash
+sidekick project hide              # hide the current project
+sidekick project hide ~/src/work/client-repo
+sidekick project unhide            # re-enable the current project
+sidekick project list              # all hidden projects + this project's status
+sidekick project status            # is this project hidden, and why
+```
+
+All accept `--format=json`.
+
+### What changes when a project is hidden
+
+| | Behaviour |
+|---|---|
+| Daemon | Never started or contacted. No process, no socket, no PID file. |
+| Hooks | Return immediately with "nothing to say". No LLM calls, no state written. |
+| Statusline | **Still renders**, minus the tokens only Sidekick can produce. |
+| Explicit CLI commands | Work normally. |
+
+The statusline keeps everything it can compute locally — model, context bar,
+token percentages, cost, session duration, working directory, git branch,
+worktree, and rate limits. It drops the session title, the summary/snark line,
+the persona name, and the log counters, because those come from the daemon or
+an LLM.
+
+A dim `hidden` marker appears at the front of the statusline so you can tell
+"deliberately quiet" from "broken" at a glance.
+
+### Where it's stored
+
+In your **user** config only — `~/.sidekick/core.yaml`:
+
+```yaml
+projects:
+  hidden:
+    - /Users/me/src/work/client-repo
+```
+
+This is deliberate. A per-project setting would mean committing Sidekick config
+into the very repo you're trying to keep it out of, and would not work at all
+for a repo you can't write to. It also means a project cannot un-hide itself.
+
+Prefer the `sidekick project` commands over editing this by hand; they preserve
+the file's comments and validate the result.
+
+### Path matching
+
+- Hiding a directory also hides **everything under it**, so launching Claude
+  from a subdirectory doesn't accidentally re-enable Sidekick.
+- **Git worktrees** of a hidden repository are hidden too.
+- `~` is expanded, symlinks are resolved, and trailing slashes are ignored.
+- Case is ignored on macOS and Windows, respected on Linux — matching how those
+  filesystems actually behave.
+- Similar names do **not** collide: hiding `/src/client` leaves
+  `/src/client-archive` completely alone.
+
+### If something looks wrong
+
+Run `sidekick doctor`. If the project is hidden it says so in the first line of
+the report, names the entry that matched, and tells you how to undo it.
+
+If your hidden list has a typo or is malformed, Sidekick treats **every**
+project as *not* hidden and logs a warning — a broken config never silently
+disables Sidekick everywhere. `sidekick doctor` and `sidekick project list`
+both surface the parse error.
 
 ---
 

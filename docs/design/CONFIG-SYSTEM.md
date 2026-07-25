@@ -429,6 +429,29 @@ The following are internal implementation concerns, not exposed via configuratio
 - **Staging directory structure**: Fixed at `<stateRoot>/sessions/{session_id}/stage/{hook_name}/` (see §6).
 - **Event schema**: Defined in code, not configurable (see docs/design/flow.md Section 3.2).
 
+## 11.1 Deliberate cascade exception: `core.projects.hidden`
+
+`core.projects.hidden` is the one key that is **declared in the schema but not
+read through the cascade**. `isProjectHidden`
+(`packages/sidekick-core/src/hidden-projects.ts`) reads it directly from user
+scope via `configGet(..., { scope: 'user' })`.
+
+This is not an oversight. Cascade resolution would let a project ship a
+`.sidekick/core.yaml` that removes itself from the hidden list and thereby
+un-hide itself — the thing being suppressed getting a vote on its own
+suppression. Hiding is a statement the *user* makes *about* a project, so only
+`~/.sidekick/core.yaml` is consulted.
+
+It remains declared in `CoreConfigSchema` because that schema is `.strict()`.
+An undeclared key in `~/.sidekick/core.yaml` would fail cascade validation and
+break config loading for every command, so the key must exist in the schema
+even though the cascade's resolved value is never the one used.
+
+Any future key with the same "user asserts something about a project" shape
+should follow this pattern rather than relying on cascade precedence.
+
+See `docs/design/HIDDEN-PROJECTS.md`.
+
 ## 12. Decisions
 
 - **Domain-based files**: Configuration split by functional domain for clarity and independent override.
