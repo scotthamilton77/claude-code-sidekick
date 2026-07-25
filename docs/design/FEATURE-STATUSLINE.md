@@ -542,6 +542,15 @@ Both consume `evaluateStatuslineGate(ctx)`; neither re-implements the policy.
    `stagePersonaTransition`, so no placeholder is staged that nothing would
    later replace.
 
+**Remit: this is a message-generation gate, not a general enforcement point.**
+It is reached only on the snarky/resume path, and in `orchestrateSideEffects`
+only when at least one of those messages would actually be generated — with
+both disabled by config, the gate is never consulted at all. Any policy broader
+than "should we generate these two messages" (suppressing the summary, the
+persona, or the session entirely) needs its own chokepoint further up, such as
+hook dispatch. Routing a broader policy through this narrower gate is how gates
+end up meaning nothing.
+
 ### 11.5 Caching and mid-session changes
 
 Detection is two file reads, so the verdict is cached for **30 seconds**
