@@ -191,6 +191,27 @@ const ProjectsSchema = z
   })
   .strict()
 
+/**
+ * Top-level `core.projects` — project-scoped policy that is NOT daemon-specific.
+ *
+ * Deliberately a sibling of `core.daemon.projects` rather than a member of it:
+ * `daemon.projects` configures registry pruning, a daemon-internal concern.
+ * Hiding governs the hook dispatcher and the statusline too, neither of which
+ * should be reading daemon config to decide whether to render.
+ */
+const CoreProjectsSchema = z
+  .object({
+    /**
+     * Absolute paths (or `~/…`) of projects where Sidekick is disabled.
+     *
+     * Read from USER SCOPE ONLY — see `hidden-projects.ts`. Declared here
+     * because CoreConfigSchema is `.strict()`: without it, a user who hides a
+     * project would break cascade validation for every command.
+     */
+    hidden: z.array(z.string()).default([]),
+  })
+  .strict()
+
 const CleanupSchema = z
   .object({
     sessionMaxAgeDays: z.number().min(1).default(7),
@@ -230,6 +251,7 @@ export const CoreConfigSchema = z
   .object({
     logging: LoggingSchema,
     paths: PathsSchema,
+    projects: CoreProjectsSchema.default({ hidden: [] }),
     daemon: DaemonSchema,
     ipc: IpcSchema,
     development: DevelopmentSchema,

@@ -26,6 +26,23 @@ paths:
   # Optional: Custom assets directory path (omit to use defaults)
   # assets: /path/to/custom/assets
 
+# Project-scoped policy (not daemon-specific)
+projects:
+  # Projects where Sidekick is disabled entirely: no daemon is started or
+  # contacted, hooks no-op, and the statusline drops its LLM/daemon-derived
+  # tokens (title, summary, persona, logs) while still rendering everything it
+  # can compute locally.
+  #
+  # Read from USER SCOPE ONLY (~/.sidekick/core.yaml). A project cannot un-hide
+  # itself, and hiding a repo requires no files inside that repo.
+  #
+  # Matching: `~` is expanded, symlinks resolved, trailing slashes ignored, case
+  # folded on macOS/Windows. Hiding a directory also hides its subdirectories
+  # and any git worktree of the hidden repository.
+  #
+  # Manage with `sidekick project hide|unhide|list` rather than editing by hand.
+  hidden: []
+
 # Daemon process configuration
 daemon:
   # Time in ms before idle daemon shuts down (5 minutes)
