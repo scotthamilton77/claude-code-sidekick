@@ -423,3 +423,32 @@ Profiles are defined in `llm.yaml` (e.g., `fast-lite` for cheap/fast analysis, `
 | Dual-Registration Pattern                    | Per **docs/design/CORE-RUNTIME.md §6.10**: Use role discriminant (`context.role === 'daemon'`). See §2.5.                                      |
 | Resume message trigger                       | **LLM-based pivot detection**. Summary LLM returns `pivot_detected: boolean`. Replaces heuristic distance calculations. See §3.2.4.                |
 | Snarky message: single or separate LLM call? | **Separate LLM call** with its own provider/model/temperature config. Allows creative model for snark, fast model for summary. See §3.2.3, §3.2.4. |
+
+## 7. Statusline Availability Gate
+
+Snarky and resume generation — the two side-effects spawned by
+`orchestrateSideEffects` (§3.2.4) — are skipped when no sidekick statusline is
+configured for the project, because the statusline is what renders them.
+
+**The session summary itself is never gated.** Title and intent feed the web UI
+session picker and SummaryStrip and the `sidekick sessions` table, none of
+which involve a statusline, and the analysis call is the cheap `fast-lite` one.
+Only the `creative` / `creative-long` message calls are suppressed.
+
+The gate is a single function, `evaluateStatuslineGate(ctx)`, and it **fails
+open**: a definitive "no statusline configured" is the only thing that
+suppresses work. Detection errors, unreadable or malformed
+`.claude/settings*.json`, and a missing probe all generate, because a silently
+empty statusline is far worse than one wasted LLM call.
+
+Skips emit `snarky-message:skipped` / `resume-message:skipped` with
+`reason: "no_statusline_configured"`.
+
+Detection is cached for 30 seconds, so adding a statusline mid-session resumes
+generation within 30 seconds without a daemon restart.
+
+Override with `features.session-summary.settings.gateMessagesOnStatusline: false`
+(default `true`) — see §4.
+
+Full design, including the harness-agnostic probe seam and the caching
+rationale: **docs/design/FEATURE-STATUSLINE.md §11**.
