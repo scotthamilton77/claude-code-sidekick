@@ -376,6 +376,22 @@ export interface CliErrorOccurredEvent extends LoggingEventBase<ErrorOccurredPay
 export type ErrorOccurredEvent = DaemonErrorOccurredEvent | CliErrorOccurredEvent
 
 /**
+ * Emitted when Sidekick suppresses automatic work because the project is
+ * hidden (`core.projects.hidden`).
+ *
+ * This event is the ONLY trace a hidden project leaves. Without it, "Sidekick
+ * does nothing here" and "Sidekick is broken here" look identical in the logs,
+ * which is precisely the unfalsifiable bug report hiding is most likely to
+ * cause. Always carries the matched entry and how it matched.
+ *
+ * @see packages/sidekick-core/src/hidden-projects.ts
+ */
+export interface ProjectHiddenSuppressedEvent extends LoggingEventBase<ProjectHiddenSuppressedPayload> {
+  type: 'project:hidden-suppressed'
+  source: 'cli'
+}
+
+/**
  * Union of all CLI logging events.
  */
 export type CLILoggingEvent =
@@ -384,6 +400,7 @@ export type CLILoggingEvent =
   | HookCompletedEvent
   | StatuslineRenderedEvent
   | StatuslineErrorEvent
+  | ProjectHiddenSuppressedEvent
   | CliErrorOccurredEvent
 
 /**
@@ -741,6 +758,18 @@ export interface SessionSummarySkippedPayload {
   countdown: number
   countdown_threshold: number
   reason: string
+}
+
+/** Payload for `project:hidden-suppressed` — automatic Sidekick work was suppressed. */
+export interface ProjectHiddenSuppressedPayload {
+  /** What was suppressed, e.g. the hook name or 'statusline'. */
+  surface: string
+  /** The project path that was matched. */
+  projectRoot: string
+  /** The `core.projects.hidden` entry that matched, as the user wrote it. */
+  matchedPath: string
+  /** How the match was reached: exact path, parent directory, or git worktree. */
+  match: 'exact' | 'ancestor' | 'worktree'
 }
 
 /** Payload for `resume-message:skipped` — resume generation was skipped. */

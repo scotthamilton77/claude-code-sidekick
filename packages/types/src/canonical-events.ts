@@ -38,6 +38,7 @@ import type {
   SessionEvictionStartedPayload,
   SessionSummarySkippedPayload,
   ResumeMessageSkippedPayload,
+  ProjectHiddenSuppressedPayload,
   StatuslineErrorPayload,
   TranscriptEmittedPayload,
   TranscriptPreCompactPayload,
@@ -108,6 +109,7 @@ export const UI_EVENT_TYPES = [
   // Skipped operation events
   'session-summary:skipped',
   'resume-message:skipped',
+  'project:hidden-suppressed',
   // Error events
   'statusline:error',
   // Transcript events
@@ -162,6 +164,7 @@ export interface UIEventPayloadMap {
   'session:eviction-started': SessionEvictionStartedPayload
   'session-summary:skipped': SessionSummarySkippedPayload
   'resume-message:skipped': ResumeMessageSkippedPayload
+  'project:hidden-suppressed': ProjectHiddenSuppressedPayload
   'statusline:error': StatuslineErrorPayload
   'transcript:emitted': TranscriptEmittedPayload
   'transcript:pre-compact': TranscriptPreCompactPayload
@@ -247,6 +250,7 @@ export const UI_EVENT_VISIBILITY = {
   'session:eviction-started': 'log',
   'session-summary:skipped': 'log',
   'resume-message:skipped': 'log',
+  'project:hidden-suppressed': 'log',
   'transcript:emitted': 'log',
   'transcript:pre-compact': 'log',
   'bulk-processing:start': 'log',

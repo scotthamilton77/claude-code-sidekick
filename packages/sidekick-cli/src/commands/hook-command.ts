@@ -17,10 +17,13 @@ import type { Writable } from 'node:stream'
 import type { Logger, SetupState } from '@sidekick/core'
 import {
   DaemonClient,
+  LogEvents,
   SetupStatusService,
   createAssetResolver,
   getDefaultAssetsDir,
   isInSandbox,
+  isProjectHidden,
+  logEvent,
   toErrorMessage,
   updateDaemonHealth,
 } from '@sidekick/core'
@@ -470,6 +473,40 @@ export async function handleUnifiedHookCommand(
   }
 
   const { projectRoot, hookInput, correlationId, runtime, forceDevMode } = options
+
+  // Hidden-project guard. THE chokepoint for daemon suppression.
+  //
+  // Every automatic daemon interaction in the product funnels through this
+  // function: `ensureDaemonForHook` below is the only thing that spawns a
+  // daemon outside an explicit `sidekick daemon|persona|dev-mode|uninstall`
+  // command, and all IPC happens downstream of it in `handleHookCommand`.
+  // Returning here — before auto-configure, before spawn, before any socket
+  // exists — is what makes hiding actually free: no pid file, no socket, no
+  // ~/.sidekick/daemons/<hash>.pid, no LLM call, no state written.
+  //
+  // Placed immediately after the subprocess guard and before anything with a
+  // side effect, for the same reason that guard is where it is.
+  //
+  // `{}` is the Claude Code "nothing to say" response — never an error, never
+  // a stall. Fails safe: an unreadable hidden list yields hidden=false and the
+  // hook proceeds normally (see isProjectHidden).
+  const hiddenVerdict = isProjectHidden(projectRoot, { homeDir: runtime.homeDir, logger })
+  if (hiddenVerdict.hidden) {
+    logEvent(
+      logger,
+      LogEvents.projectHiddenSuppressed(
+        { sessionId: hookInput.sessionId, correlationId, hook: hookName },
+        {
+          surface: `hook:${hookName}`,
+          projectRoot,
+          matchedPath: hiddenVerdict.matchedPath ?? '',
+          match: hiddenVerdict.match ?? 'exact',
+        }
+      )
+    )
+    stdout.write('{}\n')
+    return { exitCode: 0, output: '{}' }
+  }
 
   logger.debug('Unified hook command invoked', { hookName, sessionId: hookInput.sessionId })
 

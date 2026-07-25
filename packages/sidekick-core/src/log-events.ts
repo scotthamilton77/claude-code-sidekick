@@ -48,6 +48,7 @@ import type {
   PersonaChangedEvent,
   StatuslineRenderedEvent,
   StatuslineErrorEvent,
+  ProjectHiddenSuppressedEvent,
   TranscriptEventEmittedEvent,
   PreCompactCapturedEvent,
   DaemonErrorOccurredEvent,
@@ -380,6 +381,34 @@ export const LogEvents = {
    * Create a StatuslineError event (logged when statusline render fails with fallback).
    * @see docs/design/FEATURE-STATUSLINE.md §8.5
    */
+  /**
+   * Emitted whenever automatic Sidekick work is suppressed because the project
+   * is hidden. The one breadcrumb distinguishing "hidden on purpose" from
+   * "broken" — always include the matched entry and how it matched.
+   */
+  projectHiddenSuppressed(
+    context: EventLogContext,
+    metadata: {
+      surface: string
+      projectRoot: string
+      matchedPath: string
+      match: 'exact' | 'ancestor' | 'worktree'
+    }
+  ): ProjectHiddenSuppressedEvent {
+    return {
+      type: 'project:hidden-suppressed',
+      time: Date.now(),
+      source: 'cli',
+      context: buildContext(context),
+      payload: {
+        surface: metadata.surface,
+        projectRoot: metadata.projectRoot,
+        matchedPath: metadata.matchedPath,
+        match: metadata.match,
+      },
+    }
+  },
+
   statuslineError(
     context: EventLogContext,
     reason: 'state_file_missing' | 'parse_error' | 'git_timeout' | 'unknown',
