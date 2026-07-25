@@ -12,7 +12,6 @@ additionalContext: |
     - Read the work item details completely
     - Come up with a clear title for the overall work item's desired outcome
     - Clearly announce in response "Starting work on task [identifier]: [title]..." before beginning
-  - Track your progress methodically - use Tasks and update them as you complete steps
   </do-immediately>
   <reminders>
   - Stay focused on the immediate task; don't drift into tangential improvements
