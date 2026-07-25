@@ -1,22 +1,24 @@
 /**
  * Claude Code statusline availability probe.
  *
- * Wraps {@link detectActualStatusline} (which reads `statusLine.command` from
- * `~/.claude/settings.json` and `<project>/.claude/settings.local.json`) behind
- * the harness-agnostic {@link StatuslineAvailabilityProbe} seam, adds a short
- * TTL cache, and enforces the fail-open contract.
+ * Wraps {@link detectStatuslineConfiguration} (which reads `statusLine.command`
+ * from `~/.claude/settings.json` and `<project>/.claude/settings.local.json`)
+ * behind the harness-agnostic {@link StatuslineAvailabilityProbe} seam, adds a
+ * short TTL cache, and enforces the fail-open contract.
  *
  * ## Fail-open
  *
- * `check()` never rejects. A definitive `'none'` from detection is the ONLY
- * input that yields `available: false`. A thrown error, an unreadable or
- * malformed settings file, or an unrecognised status value all resolve to
- * `available: true` with `reason: 'detection-error'`.
+ * `check()` never rejects. A DEFINITIVE `'none'` is the ONLY input that yields
+ * `available: false`. A thrown error, an unreadable or malformed settings
+ * file, or an unrecognised status value all resolve to `available: true` with
+ * `reason: 'detection-error'`.
  *
- * (`detectActualStatusline` already swallows per-file read/parse failures and
- * treats them as "not found in this file". The try/catch here covers the
- * residual cases: a detector that throws outright, or a future/alternate
- * detector implementation that is less forgiving.)
+ * Note we deliberately use {@link detectStatuslineConfiguration} rather than
+ * `detectActualStatusline`: the latter collapses an unreadable or malformed
+ * settings file into `'none'`, which would let a single stray comma in
+ * `settings.json` silently suppress generation for a user who does have a
+ * statusline. The richer detection reports that case as `indeterminate` and we
+ * fail open on it.
  *
  * ## Caching
  *
@@ -32,7 +34,7 @@
  */
 
 import type { Logger, StatuslineAvailability, StatuslineAvailabilityProbe, StatuslineStatus } from '@sidekick/types'
-import { detectActualStatusline } from './plugin-detector.js'
+import { detectStatuslineConfiguration, type StatuslineDetection } from './plugin-detector.js'
 import { toErrorMessage } from './error-utils.js'
 
 /**
@@ -49,7 +51,7 @@ export const DEFAULT_STATUSLINE_TTL_MS = 30_000
  * Harness-specific detector signature. Defaults to Claude Code's settings
  * reader; a different harness supplies its own without touching call sites.
  */
-export type StatuslineDetector = (projectDir: string, homeDir: string) => Promise<StatuslineStatus>
+export type StatuslineDetector = (projectDir: string, homeDir: string) => Promise<StatuslineDetection>
 
 /** Statuses that mean "a sidekick statusline is configured somewhere". */
 const CONFIGURED_STATUSES: ReadonlySet<string> = new Set<StatuslineStatus>(['both', 'project', 'user'])
@@ -83,7 +85,7 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
     this.homeDir = options.homeDir
     this.logger = options.logger
     this.ttlMs = options.ttlMs ?? DEFAULT_STATUSLINE_TTL_MS
-    this.detect = options.detect ?? detectActualStatusline
+    this.detect = options.detect ?? detectStatuslineConfiguration
   }
 
   async check(): Promise<StatuslineAvailability> {
@@ -107,13 +109,20 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
   private async probe(): Promise<StatuslineAvailability> {
     let value: StatuslineAvailability
     try {
-      const status = await this.detect(this.projectDir, this.homeDir)
-      if (status === 'none') {
-        value = { available: false, scope: 'none', reason: 'not-configured' }
-      } else if (CONFIGURED_STATUSES.has(status)) {
+      const detection = await this.detect(this.projectDir, this.homeDir)
+      const status = detection?.status
+      if (CONFIGURED_STATUSES.has(status)) {
         value = { available: true, scope: status, reason: 'configured' }
+      } else if (detection?.indeterminate) {
+        // A settings file existed but could not be read or parsed. 'none' here
+        // may be a false negative, so generate.
+        const error = detection.errors.map((e) => `${e.path}: ${e.error}`).join('; ')
+        this.logger?.warn('Statusline settings unreadable; failing open (will generate)', { error })
+        value = { available: true, scope: 'unknown', reason: 'detection-error', error }
+      } else if (status === 'none') {
+        value = { available: false, scope: 'none', reason: 'not-configured' }
       } else {
-        // Unrecognised status from a detector we do not control — fail open.
+        // Unrecognised shape from a detector we do not control — fail open.
         this.logger?.warn('Unrecognised statusline detection result; failing open', { status })
         value = {
           available: true,

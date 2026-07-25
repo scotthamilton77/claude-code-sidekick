@@ -1,0 +1,391 @@
+/**
+ * Tests for the statusline availability probe and gate function.
+ *
+ * The overwhelming majority of these assert the FAIL-OPEN contract: the only
+ * input allowed to produce `available: false` is a definitive "no statusline
+ * configured". Everything else — throws, unreadable files, malformed JSON,
+ * unrecognised shapes, missing probes — must generate.
+ *
+ * @see packages/sidekick-core/src/statusline-availability.ts
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import {
+  ClaudeCodeStatuslineProbe,
+  checkStatuslineAvailability,
+  DEFAULT_STATUSLINE_TTL_MS,
+  type StatuslineDetector,
+} from '../statusline-availability.js'
+import { detectStatuslineConfiguration, detectActualStatusline } from '../plugin-detector.js'
+import type { StatuslineDetection } from '../plugin-detector.js'
+import type { StatuslineAvailabilityProbe } from '@sidekick/types'
+
+/** Detector stub returning a fixed detection. */
+function detectorReturning(detection: StatuslineDetection): StatuslineDetector {
+  return () => Promise.resolve(detection)
+}
+
+const definitiveNone: StatuslineDetection = { status: 'none', indeterminate: false, errors: [] }
+
+describe('ClaudeCodeStatuslineProbe', () => {
+  describe('skips ONLY on a definitive none', () => {
+    it('reports unavailable when detection definitively finds no statusline', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: detectorReturning(definitiveNone),
+      })
+
+      const result = await probe.check()
+
+      expect(result).toEqual({ available: false, scope: 'none', reason: 'not-configured' })
+    })
+  })
+
+  describe('generates when a statusline is configured', () => {
+    it.each(['user', 'project', 'both'] as const)('reports available for scope %s', async (status) => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: detectorReturning({ status, indeterminate: false, errors: [] }),
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.scope).toBe(status)
+      expect(result.reason).toBe('configured')
+    })
+  })
+
+  describe('fail-open: every error path still generates', () => {
+    it('generates when the detector throws', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: () => Promise.reject(new Error('boom')),
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('detection-error')
+      expect(result.error).toContain('boom')
+    })
+
+    it('generates when the detector throws synchronously', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: () => {
+          throw new Error('sync boom')
+        },
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('detection-error')
+    })
+
+    it('generates when detection is indeterminate (unreadable settings)', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: detectorReturning({
+          status: 'none',
+          indeterminate: true,
+          errors: [{ path: '/h/.claude/settings.json', error: 'EACCES' }],
+        }),
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('detection-error')
+      expect(result.error).toContain('EACCES')
+    })
+
+    it('generates when the detector returns an unrecognised status', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: detectorReturning({
+          status: 'wat' as StatuslineDetection['status'],
+          indeterminate: false,
+          errors: [],
+        }),
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('detection-error')
+    })
+
+    it('generates when the detector resolves undefined', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: (() => Promise.resolve(undefined)) as unknown as StatuslineDetector,
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('detection-error')
+    })
+
+    it('prefers a found statusline over an indeterminate sibling file', async () => {
+      const probe = new ClaudeCodeStatuslineProbe({
+        projectDir: '/p',
+        homeDir: '/h',
+        detect: detectorReturning({
+          status: 'user',
+          indeterminate: false,
+          errors: [{ path: '/p/.claude/settings.local.json', error: 'bad json' }],
+        }),
+      })
+
+      const result = await probe.check()
+
+      expect(result.available).toBe(true)
+      expect(result.reason).toBe('configured')
+    })
+  })
+
+  describe('caching', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('serves a cached verdict within the TTL', async () => {
+      const detect = vi.fn(() => Promise.resolve(definitiveNone))
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      await probe.check()
+      await probe.check()
+      await probe.check()
+
+      expect(detect).toHaveBeenCalledTimes(1)
+    })
+
+    it('re-detects after the TTL expires', async () => {
+      const detect = vi.fn(() => Promise.resolve(definitiveNone))
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect, ttlMs: 1000 })
+
+      await probe.check()
+      vi.advanceTimersByTime(1001)
+      await probe.check()
+
+      expect(detect).toHaveBeenCalledTimes(2)
+    })
+
+    it('picks up a statusline added mid-session once the TTL lapses', async () => {
+      const detect = vi
+        .fn<StatuslineDetector>()
+        .mockResolvedValueOnce(definitiveNone)
+        .mockResolvedValue({ status: 'user', indeterminate: false, errors: [] })
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      expect((await probe.check()).available).toBe(false)
+
+      // Anything under the TTL is still the stale "no statusline" verdict...
+      vi.advanceTimersByTime(DEFAULT_STATUSLINE_TTL_MS - 1)
+      expect((await probe.check()).available).toBe(false)
+
+      // ...and the window is bounded by the TTL, not the daemon's lifetime.
+      vi.advanceTimersByTime(2)
+      expect((await probe.check()).available).toBe(true)
+    })
+
+    it('re-detects after invalidate()', async () => {
+      const detect = vi.fn(() => Promise.resolve(definitiveNone))
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      await probe.check()
+      probe.invalidate()
+      await probe.check()
+
+      expect(detect).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not cache when ttlMs is 0', async () => {
+      const detect = vi.fn(() => Promise.resolve(definitiveNone))
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect, ttlMs: 0 })
+
+      await probe.check()
+      await probe.check()
+
+      expect(detect).toHaveBeenCalledTimes(2)
+    })
+
+    it('coalesces concurrent misses onto a single detection', async () => {
+      const detect = vi.fn(() => Promise.resolve(definitiveNone))
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      const results = await Promise.all([probe.check(), probe.check(), probe.check()])
+
+      expect(detect).toHaveBeenCalledTimes(1)
+      expect(results.every((r) => r.available === false)).toBe(true)
+    })
+
+    it('does not cache a rejected detection as permanent', async () => {
+      const detect = vi
+        .fn<StatuslineDetector>()
+        .mockRejectedValueOnce(new Error('transient'))
+        .mockResolvedValue({ status: 'user', indeterminate: false, errors: [] })
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect, ttlMs: 0 })
+
+      expect((await probe.check()).reason).toBe('detection-error')
+      expect((await probe.check()).reason).toBe('configured')
+    })
+  })
+})
+
+describe('checkStatuslineAvailability (the shared gate entry point)', () => {
+  it('generates when no probe is wired up', async () => {
+    const result = await checkStatuslineAvailability(undefined)
+
+    expect(result.available).toBe(true)
+    expect(result.reason).toBe('probe-unavailable')
+  })
+
+  it('generates when the probe throws', async () => {
+    const probe: StatuslineAvailabilityProbe = {
+      check: () => Promise.reject(new Error('probe exploded')),
+      invalidate: () => {},
+    }
+
+    const result = await checkStatuslineAvailability(probe)
+
+    expect(result.available).toBe(true)
+    expect(result.reason).toBe('detection-error')
+    expect(result.error).toContain('probe exploded')
+  })
+
+  it('generates when the probe returns a malformed verdict', async () => {
+    const probe = {
+      check: () => Promise.resolve({ nonsense: true }),
+      invalidate: () => {},
+    } as unknown as StatuslineAvailabilityProbe
+
+    const result = await checkStatuslineAvailability(probe)
+
+    expect(result.available).toBe(true)
+    expect(result.reason).toBe('detection-error')
+  })
+
+  it('passes through a definitive unavailable verdict', async () => {
+    const probe: StatuslineAvailabilityProbe = {
+      check: () => Promise.resolve({ available: false, scope: 'none', reason: 'not-configured' }),
+      invalidate: () => {},
+    }
+
+    expect((await checkStatuslineAvailability(probe)).available).toBe(false)
+  })
+})
+
+describe('detectStatuslineConfiguration (definitive vs indeterminate)', () => {
+  let tmpDir: string
+  let projectDir: string
+  let homeDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-statusline-'))
+    projectDir = path.join(tmpDir, 'project')
+    homeDir = path.join(tmpDir, 'home')
+    await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
+    await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true })
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  const userSettings = (): string => path.join(homeDir, '.claude', 'settings.json')
+  const projectSettings = (): string => path.join(projectDir, '.claude', 'settings.local.json')
+
+  it('treats missing settings files as a definitive none', async () => {
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result).toEqual({ status: 'none', indeterminate: false, errors: [] })
+  })
+
+  it('treats malformed JSON as INDETERMINATE, not none', async () => {
+    // The whole point: a stray comma must not silently suppress generation.
+    await fs.writeFile(userSettings(), '{ "statusLine": { "command": "sidekick statusline" },,, }')
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result.status).toBe('none')
+    expect(result.indeterminate).toBe(true)
+    expect(result.errors).toHaveLength(1)
+  })
+
+  it('treats an unreadable settings path as indeterminate', async () => {
+    // A directory where a file is expected produces EISDIR, not ENOENT.
+    await fs.mkdir(userSettings())
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result.indeterminate).toBe(true)
+  })
+
+  it('is definitive when settings exist but configure no statusline', async () => {
+    await fs.writeFile(userSettings(), JSON.stringify({ hooks: {} }))
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result).toEqual({ status: 'none', indeterminate: false, errors: [] })
+  })
+
+  it('is definitive when a statusline is found even if the sibling file is malformed', async () => {
+    await fs.writeFile(userSettings(), JSON.stringify({ statusLine: { command: 'npx sidekick statusline' } }))
+    await fs.writeFile(projectSettings(), 'not json at all')
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result.status).toBe('user')
+    expect(result.indeterminate).toBe(false)
+  })
+
+  it.each([
+    ['user only', true, false, 'user'],
+    ['project only', false, true, 'project'],
+    ['both', true, true, 'both'],
+  ] as const)('resolves scope for %s', async (_label, inUser, inProject, expected) => {
+    if (inUser) {
+      await fs.writeFile(userSettings(), JSON.stringify({ statusLine: { command: 'sidekick statusline' } }))
+    }
+    if (inProject) {
+      await fs.writeFile(projectSettings(), JSON.stringify({ statusLine: { command: 'sidekick statusline' } }))
+    }
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result.status).toBe(expected)
+  })
+
+  it('ignores a non-sidekick statusline command', async () => {
+    await fs.writeFile(userSettings(), JSON.stringify({ statusLine: { command: 'starship prompt' } }))
+
+    const result = await detectStatuslineConfiguration(projectDir, homeDir)
+
+    expect(result.status).toBe('none')
+  })
+
+  it('keeps detectActualStatusline collapsing indeterminate to none (reporting contract)', async () => {
+    await fs.writeFile(userSettings(), 'broken')
+
+    // Existing reporting callers (doctor, setup status) rely on this shape.
+    await expect(detectActualStatusline(projectDir, homeDir)).resolves.toBe('none')
+  })
+})

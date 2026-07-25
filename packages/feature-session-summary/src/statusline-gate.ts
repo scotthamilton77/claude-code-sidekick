@@ -38,29 +38,38 @@
  */
 
 import { checkStatuslineAvailability } from '@sidekick/core'
-import type { DaemonContext, StatuslineAvailability } from '@sidekick/types'
+import type { DaemonContext } from '@sidekick/types'
+import type { SkipReason } from './events.js'
 import type { SessionSummaryConfig } from './types.js'
 import { DEFAULT_SESSION_SUMMARY_CONFIG } from './types.js'
 
-/** Verdict returned to call sites. */
-export interface StatuslineGateDecision {
-  /** True only when we are confident no statusline will consume the output. */
-  skip: boolean
-  /** Machine-readable reason, suitable for a skip event payload. */
-  reason: 'no_statusline_configured'
-  /** Diagnostic detail for the debug log accompanying a skip. */
-  detail: {
-    scope: StatuslineAvailability['scope']
-    availabilityReason: StatuslineAvailability['reason']
-    gateMessagesOnStatusline: boolean
-  }
-}
+/**
+ * Verdict returned to call sites.
+ *
+ * A discriminated union, so `reason` and `detail` exist only on a skip. There
+ * is no meaningful "reason" for proceeding, and carrying a reason literal on
+ * the generate path invites a call site to log a skip reason for work that ran.
+ *
+ * Deliberately shaped so additional suppression policies can be folded in
+ * without touching call sites: widen {@link SkipReason}, add a branch to
+ * {@link evaluateStatuslineGate}, and attach that policy's own diagnostics to
+ * `detail`.
+ */
+export type StatuslineGateDecision =
+  | { skip: false }
+  | {
+      skip: true
+      /** Machine-readable reason, suitable for a skip event payload. */
+      reason: SkipReason
+      /** Free-form diagnostics spread into the debug log accompanying a skip. */
+      detail: Record<string, unknown>
+    }
 
 /**
  * Read the `gateMessagesOnStatusline` override without throwing on a malformed config.
  * Anything other than an explicit `false` leaves the gate enabled.
  */
-function readRequireStatusline(ctx: DaemonContext): boolean {
+function readGateMessagesOnStatusline(ctx: DaemonContext): boolean {
   try {
     const settings = ctx.config.getFeature<SessionSummaryConfig>('session-summary').settings
     const value = (settings as Partial<SessionSummaryConfig> | undefined)?.gateMessagesOnStatusline
@@ -76,25 +85,14 @@ function readRequireStatusline(ctx: DaemonContext): boolean {
  * Never throws.
  */
 export async function evaluateStatuslineGate(ctx: DaemonContext): Promise<StatuslineGateDecision> {
-  const gateMessagesOnStatusline = readRequireStatusline(ctx)
-
-  const generate = (availability: StatuslineAvailability): StatuslineGateDecision => ({
-    skip: false,
-    reason: 'no_statusline_configured',
-    detail: {
-      scope: availability.scope,
-      availabilityReason: availability.reason,
-      gateMessagesOnStatusline,
-    },
-  })
-
+  const gateMessagesOnStatusline = readGateMessagesOnStatusline(ctx)
   if (!gateMessagesOnStatusline) {
-    return generate({ available: true, scope: 'unknown', reason: 'probe-unavailable' })
+    return { skip: false }
   }
 
   const availability = await checkStatuslineAvailability(ctx.statuslineAvailability, ctx.logger)
   if (availability.available) {
-    return generate(availability)
+    return { skip: false }
   }
 
   return {

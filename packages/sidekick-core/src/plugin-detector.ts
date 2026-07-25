@@ -140,44 +140,103 @@ export function spawnWithTimeout(
 }
 
 /**
- * Detect actual statusline configuration by reading Claude settings files.
- * Returns WHERE the statusline is configured, matching PluginInstallationStatus pattern.
+ * Result of reading one settings file for a sidekick statusline command.
+ *
+ * `indeterminate` distinguishes "this file says no statusline" from "we could
+ * not find out". A missing file is a definitive no; an unreadable or malformed
+ * one is not. Callers that merely *report* status can collapse the two;
+ * callers that *suppress work* must not.
  */
-export async function detectActualStatusline(projectDir: string, homeDir: string): Promise<StatuslineStatus> {
+interface StatuslineFileProbe {
+  found: boolean
+  indeterminate: boolean
+  error?: string
+}
+
+async function readStatuslineFromSettings(settingsPath: string): Promise<StatuslineFileProbe> {
+  let content: string
+  try {
+    content = await fs.readFile(settingsPath, 'utf-8')
+  } catch (err) {
+    // ENOENT is real evidence: no settings file means no statusline here.
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return { found: false, indeterminate: false }
+    }
+    // EACCES, EISDIR, EIO... we genuinely do not know.
+    return { found: false, indeterminate: true, error: toErrorMessage(err) }
+  }
+
+  try {
+    const settings = JSON.parse(content) as Record<string, unknown>
+    const statusLine = settings.statusLine as { command?: string } | undefined
+    return { found: isSidekickStatuslineCommand(statusLine?.command), indeterminate: false }
+  } catch (err) {
+    // Malformed JSON could be hiding a configured statusline.
+    return { found: false, indeterminate: true, error: toErrorMessage(err) }
+  }
+}
+
+/**
+ * Detection result that preserves whether the answer is trustworthy.
+ */
+export interface StatuslineDetection {
+  /** Where a sidekick statusline was found. */
+  status: StatuslineStatus
+  /**
+   * True when at least one settings file existed but could not be read or
+   * parsed, so `status: 'none'` may be a false negative.
+   */
+  indeterminate: boolean
+  /** Per-file diagnostics for the indeterminate case. */
+  errors: Array<{ path: string; error: string }>
+}
+
+/**
+ * Detect statusline configuration, reporting whether the answer is definitive.
+ *
+ * Prefer this over {@link detectActualStatusline} anywhere a 'none' result
+ * would suppress work — see `statusline-availability.ts`.
+ */
+export async function detectStatuslineConfiguration(
+  projectDir: string,
+  homeDir: string
+): Promise<StatuslineDetection> {
   const userSettingsPath = path.join(claudeConfigDir(homeDir), 'settings.json')
   const projectSettingsPath = path.join(projectDir, '.claude', 'settings.local.json')
 
-  let inUser = false
-  let inProject = false
+  const [user, project] = await Promise.all([
+    readStatuslineFromSettings(userSettingsPath),
+    readStatuslineFromSettings(projectSettingsPath),
+  ])
 
-  // Check user-level settings
-  try {
-    const content = await fs.readFile(userSettingsPath, 'utf-8')
-    const settings = JSON.parse(content) as Record<string, unknown>
-    const statusLine = settings.statusLine as { command?: string } | undefined
-    if (isSidekickStatuslineCommand(statusLine?.command)) {
-      inUser = true
-    }
-  } catch {
-    // File doesn't exist or is invalid
+  const errors: StatuslineDetection['errors'] = []
+  if (user.error) errors.push({ path: userSettingsPath, error: user.error })
+  if (project.error) errors.push({ path: projectSettingsPath, error: project.error })
+
+  let status: StatuslineStatus = 'none'
+  if (user.found && project.found) status = 'both'
+  else if (project.found) status = 'project'
+  else if (user.found) status = 'user'
+
+  return {
+    status,
+    // A confirmed statusline is a definitive answer regardless of the other file.
+    indeterminate: status === 'none' && (user.indeterminate || project.indeterminate),
+    errors,
   }
+}
 
-  // Check project-level settings
-  try {
-    const content = await fs.readFile(projectSettingsPath, 'utf-8')
-    const settings = JSON.parse(content) as Record<string, unknown>
-    const statusLine = settings.statusLine as { command?: string } | undefined
-    if (isSidekickStatuslineCommand(statusLine?.command)) {
-      inProject = true
-    }
-  } catch {
-    // File doesn't exist or is invalid
-  }
-
-  if (inUser && inProject) return 'both'
-  if (inProject) return 'project'
-  if (inUser) return 'user'
-  return 'none'
+/**
+ * Detect actual statusline configuration by reading Claude settings files.
+ * Returns WHERE the statusline is configured, matching PluginInstallationStatus pattern.
+ *
+ * Collapses unreadable/malformed settings files into 'none'. Fine for doctor
+ * and setup reporting; use {@link detectStatuslineConfiguration} when a 'none'
+ * would gate real work.
+ */
+export async function detectActualStatusline(projectDir: string, homeDir: string): Promise<StatuslineStatus> {
+  const { status } = await detectStatuslineConfiguration(projectDir, homeDir)
+  return status
 }
 
 /**

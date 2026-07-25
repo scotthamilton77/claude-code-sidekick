@@ -1,0 +1,343 @@
+/**
+ * Tests for the statusline availability gate and the call sites that honour it.
+ *
+ * Two things are being protected here:
+ *
+ * 1. FAIL OPEN. Skipping when a statusline IS live leaves the user with an
+ *    empty statusline and no explanation, which is far worse than one wasted
+ *    LLM call. Only a definitive "no statusline configured" may skip.
+ * 2. The session SUMMARY is never gated. It titles sessions in the web UI
+ *    picker/SummaryStrip and the `sidekick sessions` table, none of which
+ *    involve a statusline.
+ *
+ * @see ../statusline-gate.ts
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest'
+import {
+  createMockDaemonContext,
+  MockLogger,
+  MockLLMService,
+  MockAssetResolver,
+  MockStateService,
+  MockTranscriptService,
+  MockConfigService,
+} from '@sidekick/testing-fixtures'
+import type { DaemonContext, SessionSummaryState, EventContext, StatuslineAvailabilityProbe } from '@sidekick/types'
+import { evaluateStatuslineGate } from '../statusline-gate.js'
+import { orchestrateSideEffects } from '../handlers/update-summary.js'
+import { createSessionSummaryState, type SessionSummaryStateAccessors } from '../state.js'
+import { DEFAULT_SESSION_SUMMARY_CONFIG } from '../types.js'
+
+const SESSION_ID = 'gate-session'
+const SNARKY_PROMPT_FILE = 'prompts/snarky-message.prompt.txt'
+const RESUME_PROMPT_FILE = 'prompts/resume-message.prompt.txt'
+
+// ============================================================================
+// Probe stubs
+// ============================================================================
+
+/** Definitively no statusline — the ONLY input allowed to suppress work. */
+const noStatuslineProbe: StatuslineAvailabilityProbe = {
+  check: () => Promise.resolve({ available: false, scope: 'none', reason: 'not-configured' }),
+  invalidate: () => {},
+}
+
+const configuredProbe = (scope: 'user' | 'project' | 'both'): StatuslineAvailabilityProbe => ({
+  check: () => Promise.resolve({ available: true, scope, reason: 'configured' }),
+  invalidate: () => {},
+})
+
+const throwingProbe: StatuslineAvailabilityProbe = {
+  check: () => Promise.reject(new Error('settings unreadable')),
+  invalidate: () => {},
+}
+
+const indeterminateProbe: StatuslineAvailabilityProbe = {
+  check: () =>
+    Promise.resolve({ available: true, scope: 'unknown', reason: 'detection-error', error: 'malformed JSON' }),
+  invalidate: () => {},
+}
+
+const malformedProbe = {
+  check: () => Promise.resolve({ garbage: true }),
+  invalidate: () => {},
+} as unknown as StatuslineAvailabilityProbe
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function createCtx(overrides?: {
+  statuslineAvailability?: StatuslineAvailabilityProbe
+  gateMessagesOnStatusline?: boolean
+  logger?: MockLogger
+  llm?: MockLLMService
+  assets?: MockAssetResolver
+  stateService?: MockStateService
+  transcript?: MockTranscriptService
+}): DaemonContext {
+  const config = new MockConfigService()
+  if (overrides?.gateMessagesOnStatusline !== undefined) {
+    config.setConfig({
+      features: {
+        'session-summary': {
+          enabled: true,
+          settings: { gateMessagesOnStatusline: overrides.gateMessagesOnStatusline },
+        },
+      },
+    })
+  }
+
+  return createMockDaemonContext({
+    config,
+    logger: overrides?.logger ?? new MockLogger(),
+    llm: overrides?.llm ?? new MockLLMService(),
+    assets: overrides?.assets ?? new MockAssetResolver(),
+    stateService: overrides?.stateService ?? new MockStateService(),
+    transcript: overrides?.transcript ?? new MockTranscriptService(),
+    ...(overrides?.statuslineAvailability ? { statuslineAvailability: overrides.statuslineAvailability } : {}),
+  })
+}
+
+function createSummary(overrides?: Partial<SessionSummaryState>): SessionSummaryState {
+  return {
+    session_id: SESSION_ID,
+    timestamp: new Date().toISOString(),
+    session_title: 'A Title',
+    session_title_confidence: 0.9,
+    latest_intent: 'An intent',
+    latest_intent_confidence: 0.9,
+    pivot_detected: false,
+    ...overrides,
+  }
+}
+
+function eventContext(): EventContext {
+  return { sessionId: SESSION_ID, timestamp: Date.now() }
+}
+
+// ============================================================================
+// evaluateStatuslineGate
+// ============================================================================
+
+describe('evaluateStatuslineGate', () => {
+  it('skips on a definitive "no statusline configured"', async () => {
+    const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: noStatuslineProbe }))
+
+    expect(decision.skip).toBe(true)
+    // The reason must reach the log payload — a silent skip is indistinguishable
+    // from a bug.
+    if (decision.skip) {
+      expect(decision.reason).toBe('no_statusline_configured')
+      expect(decision.detail).toMatchObject({ scope: 'none', availabilityReason: 'not-configured' })
+    }
+  })
+
+  it.each(['user', 'project', 'both'] as const)('generates when a statusline is configured (%s)', async (scope) => {
+    const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: configuredProbe(scope) }))
+
+    expect(decision.skip).toBe(false)
+  })
+
+  describe('fail-open', () => {
+    it('generates when the probe throws', async () => {
+      const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: throwingProbe }))
+
+      expect(decision.skip).toBe(false)
+    })
+
+    it('generates when detection was indeterminate (unreadable / malformed settings)', async () => {
+      const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: indeterminateProbe }))
+
+      expect(decision.skip).toBe(false)
+    })
+
+    it('generates when the probe returns a malformed verdict', async () => {
+      const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: malformedProbe }))
+
+      expect(decision.skip).toBe(false)
+    })
+
+    it('generates when no probe is wired into the context at all', async () => {
+      const decision = await evaluateStatuslineGate(createCtx())
+
+      expect(decision.skip).toBe(false)
+    })
+
+    it('generates when the config service throws while reading the override', async () => {
+      const ctx = createCtx({ statuslineAvailability: noStatuslineProbe })
+      const broken = {
+        ...ctx,
+        config: {
+          ...ctx.config,
+          getFeature: () => {
+            throw new Error('config exploded')
+          },
+        },
+      } as unknown as DaemonContext
+
+      // Config being unreadable is not evidence about the statusline, so the
+      // default (gate on) still applies — but it must not propagate the throw.
+      await expect(evaluateStatuslineGate(broken)).resolves.toBeDefined()
+    })
+  })
+
+  describe('config override', () => {
+    it('never skips when gateMessagesOnStatusline is false', async () => {
+      const decision = await evaluateStatuslineGate(
+        createCtx({ statuslineAvailability: noStatuslineProbe, gateMessagesOnStatusline: false })
+      )
+
+      expect(decision.skip).toBe(false)
+    })
+
+    it('skips when explicitly set to true', async () => {
+      const decision = await evaluateStatuslineGate(
+        createCtx({ statuslineAvailability: noStatuslineProbe, gateMessagesOnStatusline: true })
+      )
+
+      expect(decision.skip).toBe(true)
+    })
+
+    it('defaults to gating when the setting is absent', async () => {
+      expect(DEFAULT_SESSION_SUMMARY_CONFIG.gateMessagesOnStatusline).toBe(true)
+
+      const decision = await evaluateStatuslineGate(createCtx({ statuslineAvailability: noStatuslineProbe }))
+
+      expect(decision.skip).toBe(true)
+    })
+
+    it('ignores a non-boolean override and keeps the default', async () => {
+      const config = new MockConfigService()
+      config.setConfig({
+        features: {
+          'session-summary': { enabled: true, settings: { gateMessagesOnStatusline: 'nope' } },
+        },
+      })
+      const ctx = createMockDaemonContext({ config, statuslineAvailability: noStatuslineProbe })
+
+      expect((await evaluateStatuslineGate(ctx)).skip).toBe(true)
+    })
+  })
+})
+
+// ============================================================================
+// Call site: orchestrateSideEffects
+// ============================================================================
+
+describe('orchestrateSideEffects honours the gate', () => {
+  let llm: MockLLMService
+  let assets: MockAssetResolver
+  let stateService: MockStateService
+  let transcript: MockTranscriptService
+  let logger: MockLogger
+  let summaryState: SessionSummaryStateAccessors
+
+  const config = { ...DEFAULT_SESSION_SUMMARY_CONFIG, snarkyMessages: true, resumeMessages: true }
+
+  beforeEach(() => {
+    llm = new MockLLMService()
+    assets = new MockAssetResolver()
+    stateService = new MockStateService()
+    transcript = new MockTranscriptService()
+    logger = new MockLogger()
+    summaryState = createSessionSummaryState(stateService)
+
+    assets.register(SNARKY_PROMPT_FILE, 'Snark: {{session_title}}')
+    assets.register(RESUME_PROMPT_FILE, 'Resume: {{sessionTitle}}')
+    transcript.setMetrics({ turnCount: 5, toolCount: 10, lastProcessedLine: 100 })
+    transcript.setMockExcerptContent('excerpt')
+  })
+
+  const run = async (probe?: StatuslineAvailabilityProbe): Promise<void> => {
+    const ctx = createCtx({ statuslineAvailability: probe, llm, assets, stateService, transcript, logger })
+    llm.queueResponses(['Snarky comment', 'Resume message'])
+    await orchestrateSideEffects(ctx, eventContext(), SESSION_ID, summaryState, config, null, createSummary())
+  }
+
+  const loggedEventTypes = (): unknown[] => logger.recordedLogs.map((l) => l.meta?.type).filter(Boolean)
+
+  it('makes no LLM calls when no statusline is configured', async () => {
+    await run(noStatuslineProbe)
+
+    expect(llm.recordedRequests).toHaveLength(0)
+  })
+
+  it('emits snarky and resume skip events carrying the reason', async () => {
+    await run(noStatuslineProbe)
+
+    expect(loggedEventTypes()).toEqual(
+      expect.arrayContaining(['snarky-message:skipped', 'resume-message:skipped'])
+    )
+    const skipped = logger.recordedLogs.filter(
+      (l) => l.meta?.type === 'snarky-message:skipped' || l.meta?.type === 'resume-message:skipped'
+    )
+    expect(skipped).toHaveLength(2)
+    for (const entry of skipped) {
+      const payload = entry.meta?.payload as { reason?: string } | undefined
+      expect(payload?.reason).toBe('no_statusline_configured')
+    }
+  })
+
+  it('generates when a statusline is configured', async () => {
+    await run(configuredProbe('user'))
+
+    expect(llm.recordedRequests.length).toBeGreaterThan(0)
+    expect(loggedEventTypes()).not.toContain('snarky-message:skipped')
+  })
+
+  it.each([
+    ['probe throws', throwingProbe],
+    ['detection indeterminate', indeterminateProbe],
+    ['malformed probe verdict', malformedProbe],
+    ['no probe wired up', undefined],
+  ])('fails open and generates when %s', async (_label, probe) => {
+    await run(probe)
+
+    expect(llm.recordedRequests.length).toBeGreaterThan(0)
+  })
+
+  it('does not emit a skip event for an artifact that was disabled anyway', async () => {
+    // snarkyMessages off: the only thing the gate suppresses here is resume, so
+    // reporting a snarky skip would be a phantom.
+    const ctx = createCtx({ statuslineAvailability: noStatuslineProbe, llm, assets, stateService, transcript, logger })
+    await orchestrateSideEffects(
+      ctx,
+      eventContext(),
+      SESSION_ID,
+      summaryState,
+      { ...config, snarkyMessages: false },
+      null,
+      createSummary()
+    )
+
+    expect(loggedEventTypes()).toContain('resume-message:skipped')
+    expect(loggedEventTypes()).not.toContain('snarky-message:skipped')
+  })
+
+  it('does not consult the gate when neither message would be generated', async () => {
+    let checked = false
+    const spyProbe: StatuslineAvailabilityProbe = {
+      check: () => {
+        checked = true
+        return Promise.resolve({ available: false, scope: 'none', reason: 'not-configured' })
+      },
+      invalidate: () => {},
+    }
+    const ctx = createCtx({ statuslineAvailability: spyProbe, llm, assets, stateService, transcript, logger })
+
+    await orchestrateSideEffects(
+      ctx,
+      eventContext(),
+      SESSION_ID,
+      summaryState,
+      { ...config, snarkyMessages: false, resumeMessages: false },
+      null,
+      createSummary()
+    )
+
+    expect(checked).toBe(false)
+    expect(loggedEventTypes()).not.toContain('resume-message:skipped')
+  })
+})
