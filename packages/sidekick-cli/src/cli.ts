@@ -381,6 +381,7 @@ Commands:
   hook <hook-name>         Execute Claude Code hook (session-start, user-prompt-submit, etc.)
   persona <subcommand>     Manage session personas (list, set, clear, pin, unpin, test)
   config <subcommand>      Manage configuration (get, set, unset, list)
+  project <subcommand>     Hide/unhide projects (hide, unhide, list, status)
   sessions                 List all daemon-tracked sessions
   daemon <subcommand>      Manage the background daemon (start, stop, status, kill)
   statusline               Render the status line (used by hooks)
@@ -579,6 +580,26 @@ Examples:
         testType: parsed.messageType,
         width: parsed.width,
         scope: parsed.scope === 'user' || parsed.scope === 'project' ? parsed.scope : undefined,
+        assets: runtime.assets,
+        homeDir: runtime.homeDir,
+      }
+    )
+    return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
+  }
+
+  if (parsed.command === 'project') {
+    const { handleProjectCommand } = await import('./commands/project.js')
+    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const args = parsed._?.slice(2) ?? []
+
+    const result = handleProjectCommand(
+      subcommand,
+      args,
+      runtime.projectRoot || process.cwd(),
+      runtime.logger,
+      stdout,
+      {
+        format: parsed.format === 'json' ? 'json' : undefined,
         assets: runtime.assets,
         homeDir: runtime.homeDir,
       }

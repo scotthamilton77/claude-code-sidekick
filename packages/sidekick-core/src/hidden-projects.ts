@@ -50,7 +50,8 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Logger } from '@sidekick/types'
-import { configGet } from './config-writer.js'
+import type { AssetResolver } from './assets'
+import { configGet, configSet } from './config-writer.js'
 import { toErrorMessage } from './error-utils.js'
 
 /** Dot-path of the hidden-projects list within the `core` config domain. */
@@ -231,6 +232,87 @@ export function readHiddenProjectPaths(options: HiddenProjectOptions = {}): { pa
   }
 
   return { paths }
+}
+
+export interface HideProjectOptions extends HiddenProjectOptions {
+  /** Asset resolver, so a newly-created core.yaml is seeded with its comments. */
+  assets?: AssetResolver
+}
+
+/** Outcome of a hide/unhide mutation. */
+export interface HiddenProjectMutationResult {
+  /** False when the list already had (or lacked) the entry — a no-op. */
+  changed: boolean
+  /** The hidden list after the operation, as stored. */
+  paths: string[]
+  /** The file that was written, when `changed`. */
+  filePath?: string
+}
+
+/**
+ * Add a project to the user-scope hidden list.
+ *
+ * The path is stored resolved-but-not-realpath'd (`path.resolve`), i.e. exactly
+ * the absolute path the user meant, so the YAML stays readable and portable.
+ * Canonicalisation happens at *match* time, not at write time — baking a
+ * realpath into config would silently rewrite the user's intent and break if
+ * the symlink is ever repointed.
+ *
+ * Idempotent: hiding an already-hidden path reports `changed: false` rather
+ * than duplicating the entry.
+ */
+export function hideProject(projectRoot: string, options: HideProjectOptions = {}): HiddenProjectMutationResult {
+  const home = options.homeDir ?? homedir()
+  const { paths } = readHiddenProjectPaths(options)
+  const target = path.resolve(projectRoot)
+
+  // Compare canonically so `~/x`, `/x/`, and `/x` are recognised as duplicates.
+  const canonicalTarget = canonicalizePath(target, home)
+  if (paths.some((p) => canonicalizePath(p, home) === canonicalTarget)) {
+    return { changed: false, paths }
+  }
+
+  const next = [...paths, target]
+  const result = writeHiddenProjectPaths(next, options)
+  return { changed: true, paths: next, filePath: result.filePath }
+}
+
+/**
+ * Remove a project from the user-scope hidden list.
+ *
+ * Removes every entry that canonically matches, so an unhide always fully
+ * un-hides even if the list accumulated `/x` and `/x/` separately. Only exact
+ * (canonical) entries are removed — unhiding `/a/b/c` does NOT punch a hole in
+ * a hidden `/a/b`, because the config is a list of roots, not a rule set.
+ */
+export function unhideProject(projectRoot: string, options: HideProjectOptions = {}): HiddenProjectMutationResult {
+  const home = options.homeDir ?? homedir()
+  const { paths } = readHiddenProjectPaths(options)
+  const canonicalTarget = canonicalizePath(projectRoot, home)
+
+  const next = paths.filter((p) => canonicalizePath(p, home) !== canonicalTarget)
+  if (next.length === paths.length) {
+    return { changed: false, paths }
+  }
+
+  const result = writeHiddenProjectPaths(next, options)
+  return { changed: true, paths: next, filePath: result.filePath }
+}
+
+/**
+ * Write the hidden list back to `~/.sidekick/core.yaml`, preserving comments.
+ *
+ * Always user scope — writing this key anywhere else would produce a list that
+ * `isProjectHidden` deliberately never reads.
+ */
+function writeHiddenProjectPaths(paths: string[], options: HideProjectOptions): { filePath: string } {
+  const result = configSet(HIDDEN_PROJECTS_CONFIG_PATH, JSON.stringify(paths), {
+    scope: 'user',
+    homeDir: options.homeDir,
+    assets: options.assets,
+    logger: options.logger,
+  })
+  return { filePath: result.filePath }
 }
 
 /**
