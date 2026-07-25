@@ -197,10 +197,7 @@ export interface StatuslineDetection {
  * Prefer this over {@link detectActualStatusline} anywhere a 'none' result
  * would suppress work — see `statusline-availability.ts`.
  */
-export async function detectStatuslineConfiguration(
-  projectDir: string,
-  homeDir: string
-): Promise<StatuslineDetection> {
+export async function detectStatuslineConfiguration(projectDir: string, homeDir: string): Promise<StatuslineDetection> {
   const userSettingsPath = path.join(claudeConfigDir(homeDir), 'settings.json')
   const projectSettingsPath = path.join(projectDir, '.claude', 'settings.local.json')
 

@@ -271,9 +271,7 @@ describe('orchestrateSideEffects honours the gate', () => {
   it('emits snarky and resume skip events carrying the reason', async () => {
     await run(noStatuslineProbe)
 
-    expect(loggedEventTypes()).toEqual(
-      expect.arrayContaining(['snarky-message:skipped', 'resume-message:skipped'])
-    )
+    expect(loggedEventTypes()).toEqual(expect.arrayContaining(['snarky-message:skipped', 'resume-message:skipped']))
     const skipped = logger.recordedLogs.filter(
       (l) => l.meta?.type === 'snarky-message:skipped' || l.meta?.type === 'resume-message:skipped'
     )

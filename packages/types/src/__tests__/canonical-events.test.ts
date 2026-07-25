@@ -68,6 +68,7 @@ const EXPECTED_EVENT_TYPES = [
   'config:watcher-started',
   'session:eviction-started',
   'session-summary:skipped',
+  'snarky-message:skipped',
   'resume-message:skipped',
   'statusline:error',
   'transcript:emitted',
@@ -78,8 +79,8 @@ const EXPECTED_EVENT_TYPES = [
 ] as const
 
 describe('UIEventType', () => {
-  it('contains exactly 34 event types', () => {
-    expect(UI_EVENT_TYPES).toHaveLength(34)
+  it('contains exactly 35 event types', () => {
+    expect(UI_EVENT_TYPES).toHaveLength(35)
   })
 
   it('contains all expected event type names', () => {
@@ -156,6 +157,7 @@ describe('UI_EVENT_VISIBILITY', () => {
     expect(UI_EVENT_VISIBILITY['config:watcher-started']).toBe('log')
     expect(UI_EVENT_VISIBILITY['session:eviction-started']).toBe('log')
     expect(UI_EVENT_VISIBILITY['session-summary:skipped']).toBe('log')
+    expect(UI_EVENT_VISIBILITY['snarky-message:skipped']).toBe('log')
     expect(UI_EVENT_VISIBILITY['resume-message:skipped']).toBe('log')
     expect(UI_EVENT_VISIBILITY['transcript:emitted']).toBe('log')
     expect(UI_EVENT_VISIBILITY['transcript:pre-compact']).toBe('log')
