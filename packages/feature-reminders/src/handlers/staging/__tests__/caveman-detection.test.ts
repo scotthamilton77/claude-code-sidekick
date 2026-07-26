@@ -184,8 +184,10 @@ describe('caveman detection side effects', () => {
       await applyDetectedCaveman(ctx, sessionId, { level: 'full', source: 'detected-tooluse' })
 
       expect(await readCaveman(stateService)).toMatchObject({ level: 'full', source: 'detected-tooluse' })
+      // Mid-session detection: UserPromptSubmit is the only delivery channel —
+      // SessionStart has already fired and will not fire again for this turn.
       expect(cavemanStaged(staging, 'UserPromptSubmit')).toBe(true)
-      expect(cavemanStaged(staging, 'SessionStart')).toBe(true)
+      expect(cavemanStaged(staging, 'SessionStart')).toBe(false)
     })
 
     it('no-ops when the per-session level already matches (no re-write, no churn)', async () => {

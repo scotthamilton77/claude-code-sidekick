@@ -462,6 +462,38 @@ CLI consumption.
 Config (under `session-summary.settings.personas`, both default `false`):
 `injectPersonaIntoNonInteractiveSessions`, `injectCavemanIntoNonInteractiveSessions`.
 
+### 6.4 Delivery vs. Reinforcement (persona, caveman, user profile)
+
+`SessionStart` and `UserPromptSubmit` are two independent carriers into Claude's
+context. Staging the same reminder on both means Claude reads it twice before the
+first turn is over: once from the SessionStart hook response, once from the
+first UserPromptSubmit response. Each staging call therefore picks **one**
+delivery hook, and recurring reinforcement is a separate mechanism.
+
+| Reminder | Initial delivery | Reinforcement |
+|---|---|---|
+| `remember-your-persona` | SessionStart (session-start path) or UserPromptSubmit (mid-session re-stage) | UserPromptSubmit throttle, every `reminder_thresholds['remember-your-persona']` messages |
+| `caveman-mode` | same as above | same as above (`reminder_thresholds['caveman-mode']`) |
+| `user-profile` | SessionStart only | none — name/role/interests are static facts and do not drift |
+
+- **Persona voice does drift over a long session**, so its recurring
+  UserPromptSubmit injection is load-bearing and must not be removed. It is
+  driven by the throttle registered in `registerThrottledReminder`, not by the
+  initial staging — the two are deliberately decoupled
+  (`StagePersonaOptions.deliveryHook`).
+- **Mid-session re-stages** (persona change, caveman toggle,
+  `injectPersonaIntoClaude` toggle) have no SessionStart hook to ride on, so they
+  default to `UserPromptSubmit`.
+- **`user-profile` is `persistent: true`** — it is never consumed away. A
+  UserPromptSubmit copy therefore fires on *every* turn, re-injecting the whole
+  interest list and working against the line in `remember-your-persona.yaml` that
+  tells Claude those interests are audience information, not voice material.
+  SessionStart also re-fires with `startType: 'compact'`, which is how session
+  context is re-established after compaction, so one delivery per session start
+  survives long sessions.
+- The staging handlers still *clear* their reminder on **both** hooks; the
+  cleanup domain is wider than the delivery hook so no stale copy can linger.
+
 ## 7. Logging Events
 
 Aligned with `docs/design/flow.md` event taxonomy:

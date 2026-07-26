@@ -1,9 +1,14 @@
 /**
  * Stage persona reminders on SessionStart
  *
- * Stages the throttle-managed "remember-your-persona" reminder for both
- * UserPromptSubmit and SessionStart hooks when the active persona
- * is not "disabled" and the injectPersonaIntoClaude config is true.
+ * Stages the throttle-managed "remember-your-persona" reminder when the active
+ * persona is not "disabled" and the injectPersonaIntoClaude config is true.
+ *
+ * Delivery vs. reinforcement: each call stages ONE initial copy, on the hook
+ * that will actually carry it to Claude (SessionStart for the session-start
+ * path, UserPromptSubmit for mid-session re-stages). Recurring anti-drift
+ * reinforcement is a separate mechanism — the UserPromptSubmit throttle
+ * registered by `registerThrottledReminder`.
  *
  * Also exports a re-staging function for use when persona changes mid-session.
  *
@@ -76,8 +81,35 @@ interface PersonaInjectionConfig {
   }
 }
 
-/** Target hooks for persona reminders */
+/**
+ * Hooks whose staged persona/caveman copies these handlers own (cleanup domain).
+ * Wider than the delivery hook of any single staging call — see `deliveryHook`
+ * on StagePersonaOptions — so a copy left on either hook can always be cleared.
+ */
 const PERSONA_REMINDER_HOOKS: HookName[] = ['UserPromptSubmit', 'SessionStart']
+
+/** Options for {@link stagePersonaRemindersForSession} */
+export interface StagePersonaOptions {
+  /** Whether to stage the one-shot "persona-changed" reminder */
+  includeChangedReminder?: boolean
+  /**
+   * Hook that carries the *initial* copy of the persona/caveman block to Claude.
+   *
+   * Defaults to `UserPromptSubmit`: mid-session re-stages (persona change,
+   * caveman toggle, `injectPersonaIntoClaude` toggle) have no SessionStart hook
+   * to ride on, so UserPromptSubmit is their only delivery channel.
+   *
+   * The SessionStart handler passes `'SessionStart'`. That hook's own response
+   * already delivers the block, so also staging a UserPromptSubmit copy would
+   * repeat the same text on the user's very first prompt.
+   *
+   * This does NOT weaken long-session persona reinforcement: reinforcement runs
+   * off the UserPromptSubmit throttle registered below (re-staged every
+   * `reminder_thresholds['remember-your-persona']` conversation messages), which
+   * is independent of the initial delivery hook.
+   */
+  deliveryHook?: HookName
+}
 
 /**
  * Remove all persona-related reminders from staging.
@@ -299,13 +331,14 @@ async function stagePersonaChangedIfNeeded(
  *
  * @param ctx - Daemon context
  * @param sessionId - Session to stage reminders for
- * @param options.includeChangedReminder - Whether to stage the one-shot "persona-changed" reminder
+ * @param options - See {@link StagePersonaOptions}
  */
 export async function stagePersonaRemindersForSession(
   ctx: DaemonContext,
   sessionId: string,
-  options?: { includeChangedReminder?: boolean }
+  options?: StagePersonaOptions
 ): Promise<void> {
+  const deliveryHook: HookName = options?.deliveryHook ?? 'UserPromptSubmit'
   // Caveman mode: when active, replace the persona-voice reminder with a compact
   // caveman directive — regardless of the injection toggle or persona presence.
   const cavemanState = await readCavemanState(ctx, sessionId)
@@ -321,12 +354,9 @@ export async function stagePersonaRemindersForSession(
       logger: ctx.logger,
     })
     if (reminder) {
-      for (const targetHook of PERSONA_REMINDER_HOOKS) {
-        await stageReminder(ctx, targetHook, reminder)
-        if (targetHook === 'UserPromptSubmit') {
-          await registerThrottledReminder(ctx, sessionId, ReminderIds.CAVEMAN_MODE, 'UserPromptSubmit', reminder)
-        }
-      }
+      await stageReminder(ctx, deliveryHook, reminder)
+      // Reinforcement always rides UserPromptSubmit, whichever hook delivered first.
+      await registerThrottledReminder(ctx, sessionId, ReminderIds.CAVEMAN_MODE, 'UserPromptSubmit', reminder)
     } else {
       ctx.logger.warn('Failed to resolve caveman reminder', { sessionId, level: cavemanLevel })
     }
@@ -374,20 +404,16 @@ export async function stagePersonaRemindersForSession(
   // Build template context from persona definition
   const templateContext = buildPersonaTemplateContext(persona)
 
-  // Stage persistent "remember-your-persona" for both hooks
+  // Stage "remember-your-persona" on the delivery hook for this call
   const reminder = resolveReminder(ReminderIds.REMEMBER_YOUR_PERSONA, {
     context: templateContext,
     assets: ctx.assets,
     logger: ctx.logger,
   })
   if (reminder) {
-    for (const targetHook of PERSONA_REMINDER_HOOKS) {
-      await stageReminder(ctx, targetHook, reminder)
-      // Register for throttle re-staging (UserPromptSubmit only)
-      if (targetHook === 'UserPromptSubmit') {
-        await registerThrottledReminder(ctx, sessionId, ReminderIds.REMEMBER_YOUR_PERSONA, 'UserPromptSubmit', reminder)
-      }
-    }
+    await stageReminder(ctx, deliveryHook, reminder)
+    // Reinforcement always rides UserPromptSubmit, whichever hook delivered first.
+    await registerThrottledReminder(ctx, sessionId, ReminderIds.REMEMBER_YOUR_PERSONA, 'UserPromptSubmit', reminder)
   } else {
     ctx.logger.warn('Failed to resolve persona reminder', {
       reminderId: ReminderIds.REMEMBER_YOUR_PERSONA,
@@ -429,7 +455,9 @@ export function registerStagePersonaReminders(context: RuntimeContext): void {
       const daemonCtx = ctx as unknown as DaemonContext
       const sessionId = event.context.sessionId
 
-      await stagePersonaRemindersForSession(daemonCtx, sessionId)
+      // The SessionStart hook response delivers this block itself; a
+      // UserPromptSubmit copy would repeat it on the user's first prompt.
+      await stagePersonaRemindersForSession(daemonCtx, sessionId, { deliveryHook: 'SessionStart' })
     },
   })
 }

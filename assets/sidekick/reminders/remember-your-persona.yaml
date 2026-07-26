@@ -1,6 +1,7 @@
 # remember-your-persona.yaml
-# Persistent reminder injected on SessionStart and UserPromptSubmit
-# to keep Claude in character with the active persona.
+# Injected once on SessionStart, then re-injected on UserPromptSubmit every
+# `reminder_thresholds['remember-your-persona']` conversation messages to keep
+# Claude in character with the active persona (voice drifts over a long session).
 id: remember-your-persona
 blocking: false
 priority: 5

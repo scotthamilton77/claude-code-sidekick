@@ -1,9 +1,9 @@
 /**
  * Stage user profile reminders on SessionStart
  *
- * Stages a persistent "user-profile" reminder for both
- * UserPromptSubmit and SessionStart hooks when a user profile
- * exists at ~/.sidekick/user.yaml.
+ * Stages the persistent "user-profile" reminder when a user profile exists at
+ * ~/.sidekick/user.yaml. Delivered on SessionStart only — see
+ * USER_PROFILE_DELIVERY_HOOK.
  */
 import type { RuntimeContext } from '@sidekick/core'
 import { loadUserProfile, logEvent } from '@sidekick/core'
@@ -13,8 +13,27 @@ import { isDaemonContext, isHookEvent, isSessionStartEvent } from '@sidekick/typ
 import { resolveReminder, stageReminder } from '../../reminder-utils.js'
 import { ReminderIds } from '../../types.js'
 
-/** Target hooks for user profile reminders */
+/**
+ * Hooks whose staged `user-profile` copies this handler owns.
+ * Wider than the delivery hook: the reminder is `persistent: true`, so a copy on
+ * any other hook is never consumed away and must be cleared here or it lives
+ * forever.
+ */
 const USER_PROFILE_REMINDER_HOOKS: HookName[] = ['UserPromptSubmit', 'SessionStart']
+
+/**
+ * The hook that delivers the profile to Claude — SessionStart, once per session.
+ *
+ * Name, role and interests are static facts; unlike persona voice they do not
+ * drift, so repeat injection buys nothing. It costs, though: a UserPromptSubmit
+ * copy of a `persistent: true` reminder re-injects the whole interest list on
+ * every single turn, and works against the line in `remember-your-persona.yaml`
+ * that tells Claude the interests are audience information, not voice material.
+ *
+ * SessionStart is also the channel that re-establishes session context after
+ * compaction (`startType: 'compact'`), so nothing is lost on long sessions.
+ */
+const USER_PROFILE_DELIVERY_HOOK: HookName = 'SessionStart'
 
 /**
  * Stage user profile reminders for a session.
@@ -52,7 +71,11 @@ export async function stageUserProfileRemindersForSession(ctx: DaemonContext, se
 
   if (reminder) {
     for (const targetHook of USER_PROFILE_REMINDER_HOOKS) {
-      await stageReminder(ctx, targetHook, reminder)
+      if (targetHook === USER_PROFILE_DELIVERY_HOOK) {
+        await stageReminder(ctx, targetHook, reminder)
+      } else {
+        await ctx.staging.deleteReminder(targetHook, ReminderIds.USER_PROFILE)
+      }
     }
     ctx.logger.debug('Staged user profile reminders', { sessionId, userName: profile.name })
   } else {

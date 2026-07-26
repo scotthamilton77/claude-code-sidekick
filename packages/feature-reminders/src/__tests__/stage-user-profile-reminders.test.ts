@@ -86,7 +86,7 @@ describe('stageUserProfileRemindersForSession', () => {
     expect(staging.getRemindersForHook('SessionStart').some((r) => r.name === 'user-profile')).toBe(false)
   })
 
-  it('stages reminders when profile exists', async () => {
+  it('stages the reminder on SessionStart only, not UserPromptSubmit', async () => {
     mockLoadUserProfile.mockReturnValue({
       name: 'Scott',
       role: 'Software Architect',
@@ -95,12 +95,31 @@ describe('stageUserProfileRemindersForSession', () => {
 
     await stageUserProfileRemindersForSession(ctx, 'test-session')
 
-    // Should have staged for both hooks
-    const upsReminders = staging.getRemindersForHook('UserPromptSubmit')
-    const ssReminders = staging.getRemindersForHook('SessionStart')
+    // SessionStart carries the profile; a UserPromptSubmit copy of a persistent
+    // reminder would re-inject it on every single turn.
+    expect(staging.getRemindersForHook('SessionStart').some((r) => r.name === 'user-profile')).toBe(true)
+    expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'user-profile')).toBe(false)
+  })
 
-    expect(upsReminders.some((r) => r.name === 'user-profile')).toBe(true)
-    expect(ssReminders.some((r) => r.name === 'user-profile')).toBe(true)
+  it('clears a UserPromptSubmit copy left over from an earlier session', async () => {
+    mockLoadUserProfile.mockReturnValue({
+      name: 'Scott',
+      role: 'Software Architect',
+      interests: ['Sci-Fi'],
+    })
+
+    // user-profile is persistent: true, so nothing else ever removes this copy.
+    await staging.stageReminder('UserPromptSubmit', 'user-profile', {
+      name: 'user-profile',
+      blocking: false,
+      priority: 4,
+      persistent: true,
+      additionalContext: 'stale content',
+    })
+
+    await stageUserProfileRemindersForSession(ctx, 'test-session')
+
+    expect(staging.getRemindersForHook('UserPromptSubmit').some((r) => r.name === 'user-profile')).toBe(false)
   })
 
   it('stages reminder with interpolated user name', async () => {
@@ -112,7 +131,7 @@ describe('stageUserProfileRemindersForSession', () => {
 
     await stageUserProfileRemindersForSession(ctx, 'test-session')
 
-    const reminders = staging.getRemindersForHook('UserPromptSubmit')
+    const reminders = staging.getRemindersForHook('SessionStart')
     const profileReminder = reminders.find((r) => r.name === 'user-profile')
     expect(profileReminder).toBeDefined()
     expect(profileReminder!.additionalContext).toContain('Scott')
@@ -231,7 +250,7 @@ describe('registerStageUserProfileReminders', () => {
 
     await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
 
-    const reminders = staging.getRemindersForHook('UserPromptSubmit')
+    const reminders = staging.getRemindersForHook('SessionStart')
     expect(reminders.some((r) => r.name === 'user-profile')).toBe(true)
   })
 })
