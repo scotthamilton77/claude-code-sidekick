@@ -300,17 +300,23 @@ export class StateService {
   // Path Accessors
   // ==========================================================================
 
-  /** Root state directory (.sidekick or user config root) */
+  /**
+   * Root state directory (`<stateRoot>`). In project scope this is
+   * `~/.sidekick/projects/<encoded-project-path>/`, **not** `<projectRoot>/.sidekick/`
+   * — the in-repo dir holds committable config only. In user scope (`stateDir: ''`) it is
+   * the absolute root passed in as `projectRoot`, which is the one case where the base
+   * genuinely is the caller-supplied path.
+   */
   rootDir(): string {
     return this.paths.rootDir()
   }
 
-  /** Sessions directory (.sidekick/sessions) */
+  /** Sessions directory (`<stateRoot>/sessions`) */
   sessionsDir(): string {
     return this.paths.sessionsDir()
   }
 
-  /** Session root directory (.sidekick/sessions/{sessionId}) */
+  /** Session root directory (`<stateRoot>/sessions/{sessionId}`) */
   sessionRootDir(sessionId: string): string {
     return this.paths.sessionRootDir(sessionId)
   }

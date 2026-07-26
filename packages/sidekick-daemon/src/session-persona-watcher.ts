@@ -1,8 +1,10 @@
 /**
  * SessionPersonaWatcher - Watches for session-persona.json changes.
  *
- * Watches `.sidekick/sessions/` directory and filters for
- * `session-persona.json` file events. Used to trigger snarky/resume
+ * Watches the `<stateRoot>/sessions/` directory and filters for
+ * `session-persona.json` file events, where `<stateRoot>` is the per-project
+ * runtime-state root `~/.sidekick/projects/<encoded-project-path>/` — NOT the
+ * project's in-repo `.sidekick/` config dir. Used to trigger snarky/resume
  * message regeneration when CLI writes persona changes directly
  * (bypassing IPC for sandbox compatibility).
  *
@@ -47,7 +49,7 @@ export interface SessionPersonaWatcherOptions {
 /**
  * Extract session ID from a session-persona.json file path.
  *
- * Parses paths like `.sidekick/sessions/abc123/state/session-persona.json`
+ * Parses paths like `<stateRoot>/sessions/abc123/state/session-persona.json`
  * and extracts `abc123`.
  *
  * @param filePath - Full path to the session-persona.json file

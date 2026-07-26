@@ -11,7 +11,13 @@ import { projectStateDir } from '../sidekick-paths.js'
 
 /**
  * Internal path resolver for state file locations.
- * Single source of truth for all .sidekick/ path patterns.
+ * Single source of truth for all runtime-state path patterns.
+ *
+ * Every accessor below returns a path under `<stateRoot>`, the base computed in the
+ * constructor. In project scope (the default) that base is
+ * `~/.sidekick/projects/<encoded-project-path>/` — **not** `<projectRoot>/.sidekick/`,
+ * which holds committable config only and never receives runtime state. In user scope
+ * (`stateDir: ''`) the base is the absolute root passed in as `projectRoot`.
  */
 export class PathResolver {
   private readonly stateBase: string
@@ -35,12 +41,17 @@ export class PathResolver {
 
   // === Directories ===
 
-  /** Root state directory (.sidekick or user equivalent) */
+  /**
+   * Root state directory (`<stateRoot>`). In project scope this is
+   * `~/.sidekick/projects/<encoded-project-path>/`; in user scope (`stateDir: ''`) it is
+   * the absolute root passed in as `projectRoot`, which is the one case where the base
+   * genuinely is the caller-supplied path.
+   */
   rootDir(): string {
     return this.stateBase
   }
 
-  /** Sessions directory (.sidekick/sessions) */
+  /** Sessions directory (`<stateRoot>/sessions`) */
   sessionsDir(): string {
     return join(this.stateBase, 'sessions')
   }

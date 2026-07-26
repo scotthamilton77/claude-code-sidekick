@@ -86,23 +86,25 @@ export interface MinimalStateService {
   globalStatePath(filename: string): string
 
   /**
-   * Get root state directory (.sidekick or user config root).
+   * Get the runtime-state root (`<stateRoot>`): the per-project state dir
+   * `~/.sidekick/projects/<encoded-project-path>/`, or `~/.sidekick/` in user scope.
+   * NOT the project's in-repo `.sidekick/` config dir — no runtime state is written there.
    */
   rootDir(): string
 
   /**
-   * Get sessions directory (.sidekick/sessions).
+   * Get sessions directory (`<stateRoot>/sessions`).
    */
   sessionsDir(): string
 
   /**
-   * Get session root directory (.sidekick/sessions/{sessionId}).
+   * Get session root directory (`<stateRoot>/sessions/{sessionId}`).
    * @param sessionId - Session identifier
    */
   sessionRootDir(sessionId: string): string
 
   /**
-   * Get logs directory (.sidekick/logs).
+   * Get logs directory (`<stateRoot>/logs`).
    */
   logsDir(): string
 }

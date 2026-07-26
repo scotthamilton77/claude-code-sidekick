@@ -9,12 +9,18 @@
  * Metrics are persisted to `llm-metrics.json` in the session state directory
  * with debounced writes to avoid excessive I/O.
  *
+ * `sessionDir` must be an ABSOLUTE path outside the repository — always obtain it from
+ * `stateService.sessionRootDir(sessionId)`, which resolves under
+ * `~/.sidekick/projects/<encoded-project-path>/`. Debug dumps are written to
+ * `<sessionDir>/llm-debug`, so passing a repo-relative path would write prompt and
+ * response content into the working tree, where it can be committed.
+ *
  * @example
  * ```typescript
  * const instrumented = new InstrumentedLLMProvider(baseProvider, {
  *   sessionId: 'abc-123',
  *   stateService,
- *   sessionDir: '.sidekick/sessions/abc-123',
+ *   sessionDir: stateService.sessionRootDir('abc-123'),
  *   logger,
  * })
  * await instrumented.initialize()
@@ -76,7 +82,10 @@ export interface InstrumentedLLMProviderConfig {
   sessionId: string
   /** StateService for atomic state file operations */
   stateService: MinimalStateService
-  /** Path to session directory (for debug dumps, sibling to state dir) */
+  /**
+   * Absolute path to the session directory (for debug dumps, sibling to state dir).
+   * Must come from `stateService.sessionRootDir(sessionId)` — never a repo-relative path.
+   */
   sessionDir: string
   /** Logger instance */
   logger: Logger
