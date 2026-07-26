@@ -348,15 +348,22 @@ export async function stagePersonaRemindersForSession(
   )
   if (cavemanLevel !== 'off') {
     await suppressPersonaRemindersForCaveman(ctx, sessionId)
+    const cavemanTemplateContext = { caveman_directive: buildCavemanDirective(cavemanLevel) }
     const reminder = resolveReminder(ReminderIds.CAVEMAN_MODE, {
-      context: { caveman_directive: buildCavemanDirective(cavemanLevel) },
+      context: cavemanTemplateContext,
       assets: ctx.assets,
       logger: ctx.logger,
     })
     if (reminder) {
       await stageReminder(ctx, deliveryHook, reminder)
       // Reinforcement always rides UserPromptSubmit, whichever hook delivered first.
-      await registerThrottledReminder(ctx, sessionId, ReminderIds.CAVEMAN_MODE, 'UserPromptSubmit', reminder)
+      await registerThrottledReminder(
+        ctx,
+        sessionId,
+        ReminderIds.CAVEMAN_MODE,
+        'UserPromptSubmit',
+        cavemanTemplateContext
+      )
     } else {
       ctx.logger.warn('Failed to resolve caveman reminder', { sessionId, level: cavemanLevel })
     }
@@ -413,7 +420,13 @@ export async function stagePersonaRemindersForSession(
   if (reminder) {
     await stageReminder(ctx, deliveryHook, reminder)
     // Reinforcement always rides UserPromptSubmit, whichever hook delivered first.
-    await registerThrottledReminder(ctx, sessionId, ReminderIds.REMEMBER_YOUR_PERSONA, 'UserPromptSubmit', reminder)
+    await registerThrottledReminder(
+      ctx,
+      sessionId,
+      ReminderIds.REMEMBER_YOUR_PERSONA,
+      'UserPromptSubmit',
+      templateContext
+    )
   } else {
     ctx.logger.warn('Failed to resolve persona reminder', {
       reminderId: ReminderIds.REMEMBER_YOUR_PERSONA,

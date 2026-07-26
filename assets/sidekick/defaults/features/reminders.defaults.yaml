@@ -12,8 +12,10 @@ settings:
   pause_and_reflect_threshold: 60
 
   # Per-reminder throttle thresholds.
-  # Maps reminder ID to minimum conversation messages (user + assistant turns)
-  # between injections.
+  # Maps reminder ID to the minimum number of CONVERSATION TURNS between
+  # injections. A turn is one user prompt (the turnCount metric) — NOT a
+  # transcript message. One agentic turn emits 20-30 transcript messages, so
+  # these numbers are roughly 1/25th of the message counts they replaced.
   #
   # This map sets the interval only — it does not decide which reminders are
   # throttled. Participation is registered in code, by the handler that owns
@@ -23,9 +25,9 @@ settings:
   # here for a reminder that never registers is silently ignored.
   # The three reminders below are the ones currently registered.
   reminder_thresholds:
-    user-prompt-submit: 10
-    remember-your-persona: 20
-    caveman-mode: 20
+    user-prompt-submit: 5
+    remember-your-persona: 8
+    caveman-mode: 8
 
   # Command runner prefixes that trigger unanchored pattern matching.
   # When a bash command starts with one of these prefixes, the tool pattern

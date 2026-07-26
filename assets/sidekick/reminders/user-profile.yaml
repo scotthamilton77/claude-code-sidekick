@@ -2,10 +2,15 @@
 # Injected once per session, on SessionStart (which also re-fires after
 # compaction), when a user profile exists at ~/.sidekick/user.yaml.
 # Name/role/interests are static facts and do not need per-turn repetition.
+#
+# persistent: false — the SessionStart staging handler re-stages this on every
+# SessionStart, so the delivered copy is consumed (renamed) rather than left on
+# disk. A surviving copy would be re-read forever, serving text baked at the
+# first SessionStart of the session even after this file changes.
 id: user-profile
 blocking: false
 priority: 4
-persistent: true
+persistent: false
 
 additionalContext: |
   <user-profile>

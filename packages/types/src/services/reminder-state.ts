@@ -12,7 +12,6 @@
 import { z } from 'zod'
 import { HOOK_NAMES } from '../hook-events.js'
 import type { CompactionEntry } from './transcript.js'
-import { StagedReminderSchema } from './staging.js'
 
 // ============================================================================
 // PR Baseline State Schema
@@ -111,29 +110,37 @@ export type VerificationToolsState = z.infer<typeof VerificationToolsStateSchema
 // ============================================================================
 
 /**
- * Per-reminder throttle entry.
- * Stores counter, target hook, and cached resolved reminder for re-staging.
+ * Template variables kept for re-resolving a throttled reminder's text.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/reminder-throttle.json`
+ * Only the interpolation inputs are stored, never the resolved text — the
+ * reminder body is re-read from its YAML asset on every re-stage so that
+ * mid-session asset edits take effect. Values are restricted to JSON scalars
+ * because that is all `interpolateTemplate` substitutes.
+ */
+export const ThrottleTemplateContextSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+
+export type ThrottleTemplateContext = z.infer<typeof ThrottleTemplateContextSchema>
+
+/**
+ * Per-reminder throttle entry.
+ * Stores the turn anchor, target hook, and template variables for re-staging.
+ *
+ * Location: `~/.sidekick/projects/{encoded-project-path}/sessions/{sessionId}/state/reminder-throttle.json`
  *
  * @see docs/plans/2026-03-08-generic-reminder-throttle-design.md
  */
-/**
- * Cached reminder shape — StagedReminder minus stagedAt.
- * Single source of truth for both throttle state and runtime construction.
- * Derived type: `CachedReminder = z.infer<typeof CachedReminderSchema>`
- */
-export const CachedReminderSchema = StagedReminderSchema.omit({ stagedAt: true })
-
-export type CachedReminder = z.infer<typeof CachedReminderSchema>
-
 export const ReminderThrottleEntrySchema = z.object({
-  /** Number of conversation messages since the reminder was last staged */
-  messagesSinceLastStaging: z.number().int().nonnegative(),
+  /**
+   * `metrics.turnCount` at the last staging of this reminder — the anchor the
+   * throttle interval is measured from. `null` until the first user prompt is
+   * observed after registration or a counter reset, at which point it is set to
+   * the current turn without staging.
+   */
+  lastStagedTurnCount: z.number().int().nonnegative().nullable().default(null),
   /** Hook to re-stage the reminder for */
   targetHook: z.enum(HOOK_NAMES),
-  /** Cached resolved reminder content for re-staging */
-  cachedReminder: CachedReminderSchema,
+  /** Template variables used to re-resolve the reminder at re-stage time */
+  templateContext: ThrottleTemplateContextSchema.default({}),
 })
 
 export type ReminderThrottleEntry = z.infer<typeof ReminderThrottleEntrySchema>
