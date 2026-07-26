@@ -107,13 +107,15 @@ export const ReminderUtils = {
 
 **Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
 
-(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`. Staged reminders are runtime state, so they live outside the repo; committable reminder *definitions* stay under `<project-root>/.sidekick/assets/reminders/` — see §8.1.)
-
-> **Paths in this document are logical.** `.sidekick/` under a project root holds
-> *config only*. Runtime state — staging, session state, logs — lives at
-> `~/.sidekick/projects/{encoded-project-path}/sessions/{session_id}/...`
-> (see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`).
-> Searching `<projectRoot>/.sidekick` for a staged or state file will never find it.
+> **`<stateRoot>` is the per-project state dir**: `~/.sidekick/projects/{encoded-project-path}/`
+> — see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`. Every state
+> path in this document is written relative to it.
+>
+> `.sidekick/` under a project root holds **config only**. Runtime state — staging, session
+> state, logs — lives under `<stateRoot>`, never in the repo, so searching
+> `<projectRoot>/.sidekick` for a staged or state file will never find it. Committable
+> reminder *definitions* are the deliberate exception and do live in the repo, at
+> `<project-root>/.sidekick/assets/reminders/` — see §8.1.
 
 ```typescript
 interface StagedReminder {
