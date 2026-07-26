@@ -54,7 +54,8 @@ Options:
   --fix                         Auto-fix detected issues (use with --check or doctor)
   --only=<checks>               Run only specific doctor checks (comma-separated)
                                 Valid checks: api-keys, statusline, gitignore, plugin, liveness, zombies,
-                                             auto-config, shell-alias, build-identity, llm-config, legacy-state
+                                             auto-config, shell-alias, build-identity, llm-config,
+                                             legacy-config, legacy-state, session-summary
   --force                       Apply all defaults non-interactively
   --help                        Show this help message
 

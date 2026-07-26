@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { createConfigService, loadConfig } from '../config'
+import { createConfigService, detectLegacyConfigFiles, legacyConfigFileWarning, loadConfig } from '../config'
 import type { AssetResolver } from '../assets'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 
@@ -1315,10 +1315,10 @@ session-summary:
 })
 
 // =============================================================================
-// Legacy sidekick.config Warning Tests
+// Legacy Config Filename Warning Tests
 // =============================================================================
 
-describe('loadConfig - legacy sidekick.config warning', () => {
+describe('loadConfig - legacy config filename warnings', () => {
   const tempRoot = join(tmpdir(), 'sidekick-legacy-config-tests')
 
   beforeEach(() => {
@@ -1347,8 +1347,10 @@ describe('loadConfig - legacy sidekick.config warning', () => {
       logger,
     })
 
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Legacy sidekick.config found'))
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(join(userSidekick, 'sidekick.config')))
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(`Legacy config file "${join(userSidekick, 'sidekick.config')}" is IGNORED`),
+      expect.objectContaining({ legacyName: 'sidekick.config', scope: 'user' })
+    )
   })
 
   test('warns when project-scope sidekick.config exists', () => {
@@ -1368,8 +1370,10 @@ describe('loadConfig - legacy sidekick.config warning', () => {
       logger,
     })
 
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Legacy sidekick.config found'))
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(join(projectSidekick, 'sidekick.config')))
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(`Legacy config file "${join(projectSidekick, 'sidekick.config')}" is IGNORED`),
+      expect.objectContaining({ legacyName: 'sidekick.config', scope: 'project' })
+    )
   })
 
   test('warns for both user and project sidekick.config files', () => {
@@ -1393,8 +1397,14 @@ describe('loadConfig - legacy sidekick.config warning', () => {
     })
 
     expect(logger.warn).toHaveBeenCalledTimes(2)
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(join(userSidekick, 'sidekick.config')))
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(join(projectSidekick, 'sidekick.config')))
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(join(userSidekick, 'sidekick.config')),
+      expect.objectContaining({ scope: 'user' })
+    )
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(join(projectSidekick, 'sidekick.config')),
+      expect.objectContaining({ scope: 'project' })
+    )
   })
 
   test('does not warn when no sidekick.config files exist', () => {
@@ -1408,5 +1418,114 @@ describe('loadConfig - legacy sidekick.config warning', () => {
     })
 
     expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['config.yaml', 'core.yaml'],
+    ['config.local.yaml', 'core.local.yaml'],
+  ])('warns that renamed %s is ignored and names %s', (legacyName, replacement) => {
+    const homeDir = join(tempRoot, 'home')
+    const projectDir = join(tempRoot, 'project')
+    const projectSidekick = join(projectDir, '.sidekick')
+    mkdirSync(projectSidekick, { recursive: true })
+
+    writeFileSync(join(projectSidekick, legacyName), 'development:\n  enabled: true\n')
+
+    const logger = createFakeLogger()
+
+    loadConfig({ projectRoot: projectDir, homeDir, assets: createMockAssets(), logger })
+
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    const [message, meta] = vi.mocked(logger.warn).mock.calls[0]
+    expect(message).toContain(join(projectSidekick, legacyName))
+    expect(message).toContain('IGNORED')
+    expect(message).toContain('no effect')
+    expect(message).toContain(replacement)
+    expect(meta).toMatchObject({ legacyName, scope: 'project' })
+  })
+
+  test('renamed config file is genuinely not loaded (warning is not cosmetic)', () => {
+    const homeDir = join(tempRoot, 'home')
+    const projectDir = join(tempRoot, 'project')
+    const projectSidekick = join(projectDir, '.sidekick')
+    mkdirSync(projectSidekick, { recursive: true })
+
+    // The exact orphaning that hid dev asset watching for five months.
+    writeFileSync(join(projectSidekick, 'config.local.yaml'), 'development:\n  enabled: true\n')
+
+    const config = loadConfig({ projectRoot: projectDir, homeDir, assets: createMockAssets() })
+
+    expect(config.core.development.enabled).toBe(false)
+  })
+})
+
+// =============================================================================
+// detectLegacyConfigFiles
+// =============================================================================
+
+describe('detectLegacyConfigFiles', () => {
+  const tempRoot = join(tmpdir(), 'sidekick-detect-legacy-config-tests')
+  const homeDir = join(tempRoot, 'home')
+  const projectDir = join(tempRoot, 'project')
+
+  beforeEach(() => {
+    mkdirSync(join(homeDir, '.sidekick'), { recursive: true })
+    mkdirSync(join(projectDir, '.sidekick'), { recursive: true })
+  })
+
+  afterEach(() => {
+    if (existsSync(tempRoot)) {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  test('returns empty when only current filenames are present', () => {
+    writeFileSync(join(projectDir, '.sidekick', 'core.yaml'), 'development:\n  enabled: true\n')
+    writeFileSync(join(homeDir, '.sidekick', 'core.local.yaml'), 'development:\n  enabled: true\n')
+
+    expect(detectLegacyConfigFiles({ projectRoot: projectDir, homeDir })).toEqual([])
+  })
+
+  test('detects legacy filenames in both user and project scope', () => {
+    writeFileSync(join(homeDir, '.sidekick', 'config.yaml'), '')
+    writeFileSync(join(projectDir, '.sidekick', 'config.local.yaml'), '')
+
+    const found = detectLegacyConfigFiles({ projectRoot: projectDir, homeDir })
+
+    expect(found).toEqual([
+      expect.objectContaining({
+        path: join(homeDir, '.sidekick', 'config.yaml'),
+        legacyName: 'config.yaml',
+        scope: 'user',
+      }),
+      expect.objectContaining({
+        path: join(projectDir, '.sidekick', 'config.local.yaml'),
+        legacyName: 'config.local.yaml',
+        scope: 'project',
+      }),
+    ])
+    expect(found[0].remedy).toContain('core.yaml')
+    expect(found[1].remedy).toContain('core.local.yaml')
+  })
+
+  test('does not double-report when the project root is the home directory', () => {
+    writeFileSync(join(homeDir, '.sidekick', 'config.yaml'), '')
+
+    const found = detectLegacyConfigFiles({ projectRoot: homeDir, homeDir })
+
+    expect(found).toHaveLength(1)
+    expect(found[0].scope).toBe('user')
+  })
+
+  test('legacyConfigFileWarning names the file, its inertness, and the remedy', () => {
+    writeFileSync(join(projectDir, '.sidekick', 'config.local.yaml'), '')
+
+    const [file] = detectLegacyConfigFiles({ projectRoot: projectDir, homeDir })
+    const message = legacyConfigFileWarning(file)
+
+    expect(message).toContain(file.path)
+    expect(message).toContain('IGNORED')
+    expect(message).toContain('nothing in it is applied')
+    expect(message).toContain('core.local.yaml')
   })
 })
