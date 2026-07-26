@@ -627,6 +627,61 @@ interface BufferedLog {
   timestamp: number
 }
 
+// =============================================================================
+// Deferred Logger
+// =============================================================================
+
+export interface DeferredLogger extends Logger {
+  /**
+   * Replay everything recorded so far into `target`, then forward all further
+   * calls straight to it. Idempotent: a second call replays nothing.
+   */
+  drainTo(target: Logger): void
+}
+
+/**
+ * A Logger that records calls until a real logger exists, then replays them.
+ *
+ * Bootstrap sequences that must load configuration before they can build a
+ * config-driven logger (the daemon: log level and rotation come from the config
+ * it is loading) would otherwise have to pass no logger at all and silently drop
+ * every diagnostic the loader emits. Pass this instead, then `drainTo` the real
+ * logger once it exists. Replayed records keep their original level, so the real
+ * logger's level filtering still applies.
+ */
+export function createDeferredLogger(): DeferredLogger {
+  const buffer: BufferedLog[] = []
+  let target: Logger | null = null
+
+  const record = (level: LogLevel, msg: string, meta?: Record<string, unknown>): void => {
+    if (target) {
+      target[level](msg, meta)
+      return
+    }
+    buffer.push({ level, msg, meta, timestamp: Date.now() })
+  }
+
+  const self: DeferredLogger = {
+    trace: (msg, meta) => record('trace', msg, meta),
+    debug: (msg, meta) => record('debug', msg, meta),
+    info: (msg, meta) => record('info', msg, meta),
+    warn: (msg, meta) => record('warn', msg, meta),
+    error: (msg, meta) => record('error', msg, meta),
+    fatal: (msg, meta) => record('fatal', msg, meta),
+    child: (bindings) => (target ? target.child(bindings) : self),
+    flush: () => (target ? target.flush() : Promise.resolve()),
+    drainTo(next) {
+      target = next
+      for (const entry of buffer) {
+        next[entry.level](entry.msg, entry.meta)
+      }
+      buffer.length = 0
+    },
+  }
+
+  return self
+}
+
 export interface LoggerFacadeOptions {
   bootstrapSink?: Writable
   bufferPreUpgrade?: boolean

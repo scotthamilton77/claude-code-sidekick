@@ -567,6 +567,65 @@ describe('Structured Logging', () => {
   })
 
   // ===========================================================================
+  // Tests - Deferred Logger
+  // ===========================================================================
+
+  describe('Deferred Logger', () => {
+    it('should replay records made before a target existed, preserving level and meta', async () => {
+      const { createDeferredLogger, createLogManager } = await import('../structured-logging')
+      const { stream, lines } = createTestStream()
+
+      const deferred = createDeferredLogger()
+      deferred.warn('Legacy config file ignored', { path: '/tmp/config.local.yaml' })
+      deferred.debug('Config override applied')
+
+      expect(lines.length).toBe(0)
+
+      const logger = createLogManager({ name: 'sidekick:test', level: 'debug', testStream: stream }).getLogger()
+      deferred.drainTo(logger)
+      await logger.flush()
+
+      expect(lines.length).toBe(2)
+      const warnLog = parseLogLine(lines[0])
+      expect(warnLog.msg).toBe('Legacy config file ignored')
+      expect(warnLog.level).toBe(40)
+      expect(warnLog.path).toBe('/tmp/config.local.yaml')
+      expect(parseLogLine(lines[1]).msg).toBe('Config override applied')
+    })
+
+    it('should forward directly once drained, and never replay twice', async () => {
+      const { createDeferredLogger, createLogManager } = await import('../structured-logging')
+      const { stream, lines } = createTestStream()
+
+      const deferred = createDeferredLogger()
+      deferred.info('Buffered')
+
+      const logger = createLogManager({ name: 'sidekick:test', level: 'info', testStream: stream }).getLogger()
+      deferred.drainTo(logger)
+      deferred.info('Live')
+      deferred.drainTo(logger)
+      await logger.flush()
+
+      expect(lines.map((l) => parseLogLine(l).msg)).toEqual(['Buffered', 'Live'])
+    })
+
+    it('should let the real logger apply level filtering to replayed records', async () => {
+      const { createDeferredLogger, createLogManager } = await import('../structured-logging')
+      const { stream, lines } = createTestStream()
+
+      const deferred = createDeferredLogger()
+      deferred.debug('Chatty detail')
+      deferred.warn('Actually important')
+
+      const logger = createLogManager({ name: 'sidekick:test', level: 'warn', testStream: stream }).getLogger()
+      deferred.drainTo(logger)
+      await logger.flush()
+
+      expect(lines.map((l) => parseLogLine(l).msg)).toEqual(['Actually important'])
+    })
+  })
+
+  // ===========================================================================
   // Tests - Child Logger and Upgrade State
   // ===========================================================================
 

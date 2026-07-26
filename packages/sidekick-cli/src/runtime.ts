@@ -29,6 +29,7 @@ import {
   createConfigService,
   createHookableLogger,
   createLoggerFacade,
+  createDeferredLogger,
   createLogManager,
   getDefaultAssetsDir,
   projectStateDir,
@@ -134,13 +135,22 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
     homeDir: options.homeDir,
   })
 
-  // Load configuration with cascade
+  // Load configuration with cascade.
+  // The real logger cannot exist yet — its level and rotation settings come from
+  // the very config being loaded here. Record the loader's diagnostics (legacy
+  // config-filename warnings, override traces) and replay them once the real
+  // logger is up. Deliberately NOT loggerFacade: its pre-upgrade buffer is only
+  // drained by flush(), and nothing in the CLI calls loggerFacade.flush() — the
+  // shutdown flush in cli.ts targets runtime.logger, a different logger over a
+  // different LogManager. Diagnostics handed to the facade here would be dropped.
+  const configBootLogger = createDeferredLogger()
   let config: ConfigService
   try {
     config = createConfigService({
       projectRoot,
       homeDir: options.homeDir,
       assets,
+      logger: configBootLogger,
     })
   } catch (err) {
     loggerFacade.error('Failed to load configuration', {
@@ -219,6 +229,12 @@ export function bootstrapRuntime(options: BootstrapOptions): RuntimeShell {
     },
   })
   const telemetry = logManager.getTelemetry()
+
+  // Replay config-load diagnostics recorded before the logger existed. Draining
+  // into the hookable logger (not logManager's raw logger) means config warnings
+  // also count toward the statusline {logs} indicator, and the existing shutdown
+  // flush in cli.ts covers them.
+  configBootLogger.drainTo(logger)
 
   // Initialize per-session log writer (activated when sessionId is bound)
   const sessionsDir = projectRoot
