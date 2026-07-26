@@ -1,6 +1,7 @@
 import {
   createAssetResolver,
   createConfigService,
+  createDeferredLogger,
   createLogManager,
   getDefaultAssetsDir,
   getSocketPath,
@@ -172,10 +173,16 @@ export class Daemon {
       projectRoot: projectDir,
     })
 
-    // Create ConfigService with assets to enable YAML feature defaults
+    // Create ConfigService with assets to enable YAML feature defaults.
+    // The real logger cannot exist yet — its level and rotation settings come
+    // from the very config being loaded here. Record the loader's diagnostics
+    // (legacy-filename warnings, override traces) in a deferred logger and
+    // replay them the moment the real logger is up, so they are never dropped.
+    const bootLogger = createDeferredLogger()
     this.configService = createConfigService({
       projectRoot: projectDir,
       assets: this.assetResolver,
+      logger: bootLogger,
     })
 
     // Initialize Logger with counting wrapper for statusline {logs} indicator
@@ -201,6 +208,9 @@ export class Daemon {
       getStartTime: () => this.timerManager.startTime,
     })
     this.logger = this.logMetrics.createCountingLogger()
+
+    // Flush config-load diagnostics recorded before the logger existed.
+    bootLogger.drainTo(this.logger)
 
     // Initialize per-session log writer for session-scoped log files
     const sessionsDir = path.join(projectStateDir(projectDir), 'sessions')
@@ -491,6 +501,7 @@ export class Daemon {
       const newConfigService = createConfigService({
         projectRoot: this.projectDir,
         assets: this.assetResolver,
+        logger: this.logger,
       })
       const newConfig = newConfigService.getAll()
 

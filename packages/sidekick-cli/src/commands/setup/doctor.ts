@@ -26,6 +26,9 @@ import {
   toErrorMessage,
   type PluginLivenessStatus,
   configGet,
+  detectLegacyConfigFiles,
+  legacyConfigFileWarning,
+  type LegacyConfigFile,
 } from '@sidekick/core'
 import { ensurePluginInstalled } from './plugin-installer.js'
 import { detectShell, installAlias, isAliasInRcFile } from './shell-alias.js'
@@ -58,6 +61,7 @@ const DOCTOR_CHECK_NAMES = [
   'auto-config',
   'shell-alias',
   'llm-config',
+  'legacy-config',
   'legacy-state',
   'build-identity',
   'session-summary',
@@ -156,6 +160,54 @@ function runLlmConfigCheck(projectDir: string, homeDir: string, stdout: NodeJS.W
   }
 }
 
+// ============================================================================
+// Legacy Config Filename Check
+// ============================================================================
+
+/**
+ * Report config files sitting under a name the cascade no longer reads
+ * (`sidekick.config`, `config.yaml`, `config.local.yaml`) in either scope.
+ *
+ * These files are skipped outright — not merged, not partially applied — so a
+ * user can carry settings that have silently had zero effect since the rename.
+ * That is invisible without this check, so it counts against overall health.
+ *
+ * Severity: WARN, and requires manual action — auto-renaming would activate
+ * settings the user has not looked at in however long the file has been inert.
+ */
+function runLegacyConfigCheck(
+  projectDir: string,
+  homeDir: string,
+  stdout: NodeJS.WritableStream,
+  logger: Logger
+): LegacyConfigFile[] {
+  let found: LegacyConfigFile[]
+  try {
+    found = detectLegacyConfigFiles({ projectRoot: projectDir, homeDir })
+  } catch (err) {
+    stdout.write(`⚠ Legacy Config Files: could not be checked — ${toErrorMessage(err)}\n`)
+    return []
+  }
+
+  if (found.length === 0) {
+    stdout.write('✓ Legacy Config Files: none — no ignored config files\n')
+    return []
+  }
+
+  stdout.write(
+    `⚠ Legacy Config Files: ${found.length} file${found.length === 1 ? '' : 's'} present but NOT read — settings inside ${found.length === 1 ? 'it has' : 'them have'} no effect\n`
+  )
+  for (const file of found) {
+    logger.warn('Legacy config filename detected', {
+      path: file.path,
+      legacyName: file.legacyName,
+      scope: file.scope,
+    })
+    stdout.write(`  → ${file.scope} scope: ${legacyConfigFileWarning(file)}\n`)
+  }
+  return found
+}
+
 function parseDoctorOnly(only: string | undefined): Set<DoctorCheckName> | null {
   if (!only) return null
   const requested = only.split(',').map((s) => s.trim())
@@ -202,9 +254,10 @@ async function runDoctorFixes(
     pluginStatus: PluginInstallationStatus | null
     liveness: PluginLivenessStatus | null
     legacyState: string[]
+    legacyConfig: LegacyConfigFile[]
   }
 ): Promise<SetupCommandResult> {
-  const { homeDir, filter, doctorResult, gitignore, pluginStatus, liveness, legacyState } = context
+  const { homeDir, filter, doctorResult, gitignore, pluginStatus, liveness, legacyState, legacyConfig } = context
   const isFullMode = filter === null
   const shouldFix = (check: DoctorCheckName): boolean => isFullMode || filter.has(check)
 
@@ -372,6 +425,14 @@ async function runDoctorFixes(
     await setupService.setDevMode(true)
     stdout.write('  ✓ devMode flag re-asserted to true\n')
     fixedCount++
+  }
+
+  // Legacy config filenames: reported, never auto-renamed. Renaming would
+  // activate settings the user has not reviewed since the file went inert.
+  if (shouldFix('legacy-config')) {
+    for (const file of legacyConfig) {
+      unfixable.push(`Legacy config file: ${file.path} is ignored (${file.scope} scope). ${file.remedy}.`)
+    }
   }
 
   // Unfixable items (only tracked in full mode)
@@ -583,6 +644,12 @@ export async function runDoctor(
     runLlmConfigCheck(projectDir, homeDir, stdout, logger)
   }
 
+  // --- Legacy config filename check ---
+  let legacyConfig: LegacyConfigFile[] = []
+  if (shouldRun('legacy-config')) {
+    legacyConfig = runLegacyConfigCheck(projectDir, homeDir, stdout, logger)
+  }
+
   // --- Session-summary / session insights check ---
   if (shouldRun('session-summary')) {
     let ss: { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } } = {}
@@ -653,7 +720,8 @@ export async function runDoctor(
       isPluginOk &&
       isPluginLive &&
       zombieCount === 0 &&
-      legacyState.length === 0
+      legacyState.length === 0 &&
+      legacyConfig.length === 0
     const overallIcon = isHealthy ? '✓' : '⚠'
     stdout.write(`${overallIcon} Overall: ${isHealthy ? 'healthy' : 'needs attention'}\n`)
 
@@ -666,6 +734,7 @@ export async function runDoctor(
         pluginStatus: pluginStatus!,
         liveness,
         legacyState,
+        legacyConfig,
       })
     }
 
@@ -686,6 +755,7 @@ export async function runDoctor(
       pluginStatus,
       liveness,
       legacyState,
+      legacyConfig,
     })
   }
 

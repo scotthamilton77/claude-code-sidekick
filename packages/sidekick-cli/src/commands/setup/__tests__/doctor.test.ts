@@ -993,4 +993,93 @@ describe('runDoctor', () => {
       expect(left).toContain('state')
     })
   })
+
+  describe('legacy-config check', () => {
+    let tmpProject: string
+    let tmpHome: string
+
+    beforeEach(async () => {
+      tmpProject = await mkdtemp(join(tmpdir(), 'sk-doctor-legacy-config-'))
+      tmpHome = await mkdtemp(join(tmpdir(), 'sk-doctor-legacy-home-'))
+      await mkdir(join(tmpProject, '.sidekick'), { recursive: true })
+      await mkdir(join(tmpHome, '.sidekick'), { recursive: true })
+      mockKillZombieDaemons.mockResolvedValue([])
+    })
+    afterEach(async () => {
+      await rm(tmpProject, { recursive: true, force: true })
+      await rm(tmpHome, { recursive: true, force: true })
+    })
+
+    it('reports clean when only current filenames are present', async () => {
+      await writeFile(join(tmpProject, '.sidekick', 'core.yaml'), 'development:\n  enabled: true\n')
+      await writeFile(join(tmpProject, '.sidekick', 'core.local.yaml'), 'development:\n  enabled: true\n')
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'legacy-config' })
+
+      expect(getOutput()).toContain('✓ Legacy Config Files: none')
+    })
+
+    it('names the replacement file and says the legacy file is ignored entirely', async () => {
+      await writeFile(join(tmpProject, '.sidekick', 'config.local.yaml'), 'development:\n  enabled: true\n')
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'legacy-config' })
+
+      const output = getOutput()
+      expect(output).toContain('⚠ Legacy Config Files:')
+      expect(output).toContain(join(tmpProject, '.sidekick', 'config.local.yaml'))
+      expect(output).toContain('IGNORED')
+      expect(output).toContain('no effect')
+      expect(output).toContain('core.local.yaml')
+      expect(output).toContain('project scope')
+    })
+
+    it('detects legacy filenames in user scope as well as project scope', async () => {
+      await writeFile(join(tmpHome, '.sidekick', 'config.yaml'), 'development:\n  enabled: true\n')
+      await writeFile(join(tmpProject, '.sidekick', 'config.local.yaml'), 'development:\n  enabled: true\n')
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'legacy-config' })
+
+      const output = getOutput()
+      expect(output).toContain('2 files present but NOT read')
+      expect(output).toContain(`user scope: Legacy config file "${join(tmpHome, '.sidekick', 'config.yaml')}"`)
+      expect(output).toContain(
+        `project scope: Legacy config file "${join(tmpProject, '.sidekick', 'config.local.yaml')}"`
+      )
+      expect(output).toContain('core.yaml')
+    })
+
+    it('counts against overall health and exits non-zero', async () => {
+      await writeFile(join(tmpProject, '.sidekick', 'config.local.yaml'), 'development:\n  enabled: true\n')
+
+      const { stdout, getOutput } = createStdout()
+      const result = await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome })
+
+      expect(getOutput()).toContain('⚠ Overall: needs attention')
+      expect(result.exitCode).toBe(1)
+    })
+
+    it('reports as manual action under --fix and never renames the file', async () => {
+      const legacyPath = join(tmpProject, '.sidekick', 'config.local.yaml')
+      await writeFile(legacyPath, 'development:\n  enabled: true\n')
+
+      const { stdout, getOutput } = createStdout()
+      const result = await runDoctor(tmpProject, logger, stdout, {
+        homeDir: tmpHome,
+        only: 'legacy-config',
+        fix: true,
+      })
+
+      const output = getOutput()
+      expect(output).toContain('Requires manual action')
+      expect(output).toContain(legacyPath)
+      expect(output).toContain('Rename it to "core.local.yaml"')
+      expect(result.exitCode).toBe(1)
+
+      // The file must still be there under its old name — doctor reports, never renames.
+      expect(await readdir(join(tmpProject, '.sidekick'))).toEqual(['config.local.yaml'])
+    })
+  })
 })

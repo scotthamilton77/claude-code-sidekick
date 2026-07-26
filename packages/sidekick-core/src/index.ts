@@ -112,6 +112,7 @@ export * from './project-root'
 export {
   createLogManager,
   createLoggerFacade,
+  createDeferredLogger,
   setupGlobalErrorHandlers,
   getComponentLogLevel,
   DEFAULT_ROTATE_SIZE_BYTES,
@@ -126,6 +127,7 @@ export {
   type LogManagerOptions,
   type LoggerFacade,
   type LoggerFacadeOptions,
+  type DeferredLogger,
   type UpgradeOptions,
   type SessionLogWriterOptions,
 } from './structured-logging'

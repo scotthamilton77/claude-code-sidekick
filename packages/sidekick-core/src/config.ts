@@ -80,6 +80,74 @@ export const DOMAIN_FILES: Record<ConfigDomain, string> = {
 }
 
 // =============================================================================
+// Legacy Config Filenames
+// =============================================================================
+
+/**
+ * Config filenames the cascade no longer reads, mapped to the remedy.
+ *
+ * `sidekick.config` predates the domain split; `config.yaml` / `config.local.yaml`
+ * were renamed when the core domain got its own file. A file left under an old
+ * name is not merged and not partially applied — it is skipped entirely, so every
+ * setting inside it silently has no effect.
+ */
+export const LEGACY_CONFIG_FILES: Record<string, string> = {
+  'sidekick.config': 'Migrate its settings into the domain files (core.yaml, llm.yaml, transcript.yaml, features.yaml)',
+  'config.yaml': 'Rename it to "core.yaml"',
+  'config.local.yaml': 'Rename it to "core.local.yaml"',
+}
+
+/** A legacy-named config file found on disk. */
+export interface LegacyConfigFile {
+  /** Absolute path to the ignored file. */
+  path: string
+  /** The legacy filename, e.g. `config.local.yaml`. */
+  legacyName: string
+  /** What to do about it, naming the file(s) the cascade actually reads. */
+  remedy: string
+  /** Which `.sidekick` directory it was found in. */
+  scope: 'user' | 'project'
+}
+
+/**
+ * Find legacy-named config files under the user and project `.sidekick` directories.
+ *
+ * Pure filesystem probe — used both by config loading (to warn) and by
+ * `sidekick doctor` (to report). Keep the two surfaces on this one source of truth.
+ */
+export function detectLegacyConfigFiles(options: { projectRoot?: string; homeDir?: string } = {}): LegacyConfigFile[] {
+  const homeDir = options.homeDir ?? homedir()
+  const dirs: { dir: string; scope: 'user' | 'project' }[] = [{ dir: join(homeDir, '.sidekick'), scope: 'user' }]
+  if (options.projectRoot) {
+    const projectSidekick = join(options.projectRoot, '.sidekick')
+    // A project rooted at the home directory would otherwise be reported twice.
+    if (projectSidekick !== dirs[0].dir) {
+      dirs.push({ dir: projectSidekick, scope: 'project' })
+    }
+  }
+
+  const found: LegacyConfigFile[] = []
+  for (const { dir, scope } of dirs) {
+    for (const [legacyName, remedy] of Object.entries(LEGACY_CONFIG_FILES)) {
+      const candidate = join(dir, legacyName)
+      if (existsSync(candidate)) {
+        found.push({ path: candidate, legacyName, remedy, scope })
+      }
+    }
+  }
+  return found
+}
+
+/**
+ * Human-readable warning for a legacy config file. Shared by the config-load log
+ * warning and `sidekick doctor` so both state the same consequence: the file is
+ * ignored outright, not merged and not partially applied.
+ */
+export function legacyConfigFileWarning(file: LegacyConfigFile): string {
+  return `Legacy config file "${file.path}" is IGNORED — nothing in it is applied, so every setting it contains has had no effect. ${file.remedy}.`
+}
+
+// =============================================================================
 // Zod Schemas - Per docs/design/CONFIG-SYSTEM.md §5
 // =============================================================================
 
@@ -680,29 +748,13 @@ export function loadConfig(options: ConfigServiceOptions): SidekickConfig {
     domainConfigs[domain] = config
   }
 
-  // Step 4b: Warn about legacy sidekick.config files (no longer read)
-  const legacyDirs = [userSidekick, projectSidekick].filter(Boolean) as string[]
-  for (const dir of legacyDirs) {
-    const legacyPath = join(dir, 'sidekick.config')
-    if (existsSync(legacyPath)) {
-      options.logger?.warn(
-        `Legacy sidekick.config found at "${legacyPath}" — this file is no longer read. Migrate settings to .sidekick/{domain}.yaml files (core.yaml, llm.yaml, transcript.yaml, features.yaml).`
-      )
-    }
-
-    // Warn about renamed config.yaml -> core.yaml
-    const oldConfigPath = join(dir, 'config.yaml')
-    if (existsSync(oldConfigPath)) {
-      options.logger?.warn(
-        `Renamed config file found at "${oldConfigPath}" — "config.yaml" has been renamed to "core.yaml". Please rename your file.`
-      )
-    }
-    const oldConfigLocalPath = join(dir, 'config.local.yaml')
-    if (existsSync(oldConfigLocalPath)) {
-      options.logger?.warn(
-        `Renamed config file found at "${oldConfigLocalPath}" — "config.local.yaml" has been renamed to "core.local.yaml". Please rename your file.`
-      )
-    }
+  // Step 4b: Warn about legacy-named config files (present on disk, never read)
+  for (const legacy of detectLegacyConfigFiles({ projectRoot, homeDir })) {
+    options.logger?.warn(legacyConfigFileWarning(legacy), {
+      path: legacy.path,
+      legacyName: legacy.legacyName,
+      scope: legacy.scope,
+    })
   }
 
   // Step 5: Validate with Zod (applies defaults)
