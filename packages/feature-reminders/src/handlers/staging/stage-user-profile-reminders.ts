@@ -1,7 +1,7 @@
 /**
  * Stage user profile reminders on SessionStart
  *
- * Stages the persistent "user-profile" reminder when a user profile exists at
+ * Stages the "user-profile" reminder when a user profile exists at
  * ~/.sidekick/user.yaml. Delivered on SessionStart only — see
  * USER_PROFILE_DELIVERY_HOOK.
  */
@@ -15,9 +15,10 @@ import { ReminderIds } from '../../types.js'
 
 /**
  * Hooks whose staged `user-profile` copies this handler owns.
- * Wider than the delivery hook: the reminder is `persistent: true`, so a copy on
- * any other hook is never consumed away and must be cleared here or it lives
- * forever.
+ * Wider than the delivery hook: sessions staged by an older build left a
+ * `persistent: true` copy on UserPromptSubmit, and `persistent` is baked into
+ * the staged JSON — such a copy is never consumed away, so it must be cleared
+ * here or it lives forever.
  */
 const USER_PROFILE_REMINDER_HOOKS: HookName[] = ['UserPromptSubmit', 'SessionStart']
 
@@ -26,9 +27,9 @@ const USER_PROFILE_REMINDER_HOOKS: HookName[] = ['UserPromptSubmit', 'SessionSta
  *
  * Name, role and interests are static facts; unlike persona voice they do not
  * drift, so repeat injection buys nothing. It costs, though: a UserPromptSubmit
- * copy of a `persistent: true` reminder re-injects the whole interest list on
- * every single turn, and works against the line in `remember-your-persona.yaml`
- * that tells Claude the interests are audience information, not voice material.
+ * copy re-injects the whole interest list on every single turn, and works
+ * against the line in `remember-your-persona.yaml` that tells Claude the
+ * interests are audience information, not voice material.
  *
  * SessionStart is also the channel that re-establishes session context after
  * compaction (`startType: 'compact'`), so nothing is lost on long sessions.

@@ -194,7 +194,7 @@ export interface RemindersSettings {
   max_verification_cycles?: number
   /** Per-tool verification configuration */
   verification_tools?: VerificationToolsMap
-  /** Per-reminder throttle thresholds: reminder ID → message count between injections */
+  /** Per-reminder throttle thresholds: reminder ID → conversation turns between injections */
   reminder_thresholds?: Record<string, number>
   /** Command runner prefixes that trigger unanchored pattern matching */
   command_runners?: CommandRunner[]
@@ -333,9 +333,9 @@ export const DEFAULT_REMINDERS_SETTINGS: RemindersSettings = {
   max_verification_cycles: -1, // -1 = unlimited, 0 = disabled
   verification_tools: DEFAULT_VERIFICATION_TOOLS,
   reminder_thresholds: {
-    'user-prompt-submit': 10,
-    'remember-your-persona': 20,
-    'caveman-mode': 20,
+    'user-prompt-submit': 5,
+    'remember-your-persona': 8,
+    'caveman-mode': 8,
   },
   command_runners: [
     // Python

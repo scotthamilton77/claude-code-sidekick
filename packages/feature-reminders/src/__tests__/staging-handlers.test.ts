@@ -848,6 +848,21 @@ additionalContext: "Lint needed"
     describe('throttle re-staging', () => {
       let stateService: MockStateService
 
+      /** Fire N whole turns at the handler, advancing turnCount like the metrics engine. */
+      async function playTurns(
+        handler: { handler: (e: TranscriptEvent, c: import('@sidekick/types').HandlerContext) => Promise<unknown> },
+        context: unknown,
+        count: number,
+        startTurn = 1
+      ): Promise<void> {
+        for (let i = 0; i < count; i++) {
+          const event = createConversationTranscriptEvent('UserPrompt', 'test-session', {
+            turnCount: startTurn + i,
+          })
+          await handler.handler(event, context as import('@sidekick/types').HandlerContext)
+        }
+      }
+
       beforeEach(async () => {
         stateService = new MockStateService()
         staging = new MockStagingService()
@@ -870,51 +885,45 @@ additionalContext: "Standard user prompt reminder"
         const seedState = createRemindersState(stateService)
         await seedState.reminderThrottle.write('test-session', {
           'user-prompt-submit': {
-            messagesSinceLastStaging: 0,
+            lastStagedTurnCount: null,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: {
-              name: 'user-prompt-submit',
-              blocking: false,
-              priority: 10,
-              persistent: false,
-              additionalContext: 'Standard user prompt reminder',
-            },
+            templateContext: {},
           },
         })
       })
 
-      it('registers a transcript handler for UserPrompt and AssistantMessage', () => {
+      it('registers a transcript handler for UserPrompt only', () => {
         registerStageDefaultUserPrompt(ctx)
 
         const transcriptHandlers = handlers.getHandlersByKind('transcript')
         const throttleHandler = transcriptHandlers.find((h) => h.id === 'reminders:throttle-restage')
         expect(throttleHandler).toBeDefined()
+        expect(throttleHandler!.filter).toEqual({ kind: 'transcript', eventTypes: ['UserPrompt'] })
       })
 
-      it('increments message counter on UserPrompt event', async () => {
+      it('anchors the interval on the first observed turn without staging', async () => {
         registerStageDefaultUserPrompt(ctx)
 
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
-        const event = createConversationTranscriptEvent('UserPrompt')
-        await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
+        await playTurns(handler!, ctx, 1, 7)
 
         const remindersState = createRemindersState(stateService)
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(1)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBe(7)
+        expect(staging.getRemindersForHook('UserPromptSubmit')).toHaveLength(0)
       })
 
-      it('increments message counter on AssistantMessage event', async () => {
+      it('re-anchors when the transcript turn count moves backwards', async () => {
         registerStageDefaultUserPrompt(ctx)
 
         const handler = handlers.getHandler('reminders:throttle-restage')
-        expect(handler).toBeDefined()
-        const event = createConversationTranscriptEvent('AssistantMessage')
-        await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
+        await playTurns(handler!, ctx, 1, 40)
+        await playTurns(handler!, ctx, 1, 2)
 
         const remindersState = createRemindersState(stateService)
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(1)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBe(2)
       })
 
       it('does not re-stage when below threshold', async () => {
@@ -923,14 +932,10 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 9 events (below default threshold of 10)
-        for (let i = 0; i < 9; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Turn 1 anchors, turns 2-5 are within the default threshold of 5
+        await playTurns(handler!, ctx, 5)
 
         // No SessionStart was fired, so only throttle could have staged.
-        // 9 events is below threshold (10), so nothing should be staged.
         const reminders = staging.getRemindersForHook('UserPromptSubmit')
         expect(reminders.filter((r) => r.name === 'user-prompt-submit')).toHaveLength(0)
       })
@@ -941,11 +946,8 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 10 events (meets default threshold of 10)
-        for (let i = 0; i < 10; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Turn 1 anchors; turn 6 is 5 turns later (default threshold of 5)
+        await playTurns(handler!, ctx, 6)
 
         const reminders = staging.getRemindersForHook('UserPromptSubmit')
         expect(reminders.some((r) => r.name === 'user-prompt-submit')).toBe(true)
@@ -957,11 +959,7 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 10 events (meets default threshold of 10)
-        for (let i = 0; i < 10; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        await playTurns(handler!, ctx, 6)
 
         const decisionEvents = getDecisionRecordedEvents()
         expect(decisionEvents).toHaveLength(1)
@@ -976,15 +974,12 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 9 events to get just below threshold
-        for (let i = 0; i < 9; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Turns 1-5: anchor plus four below-threshold turns
+        await playTurns(handler!, ctx, 5)
 
-        // Fire the 10th event with specific metrics — this triggers re-staging
+        // Turn 6 crosses the threshold - its metrics become stagedAt
         const triggeringEvent = createConversationTranscriptEvent('UserPrompt', 'test-session', {
-          turnCount: 5,
+          turnCount: 6,
           toolsThisTurn: 3,
           toolCount: 42,
         })
@@ -994,27 +989,50 @@ additionalContext: "Standard user prompt reminder"
         const restaged = reminders.find((r) => r.name === 'user-prompt-submit')
         expect(restaged).toBeDefined()
         expect(restaged!.stagedAt).toBeDefined()
-        expect(restaged!.stagedAt!.turnCount).toBe(5)
+        expect(restaged!.stagedAt!.turnCount).toBe(6)
         expect(restaged!.stagedAt!.toolsThisTurn).toBe(3)
         expect(restaged!.stagedAt!.toolCount).toBe(42)
         expect(restaged!.stagedAt!.timestamp).toBeGreaterThan(0)
       })
 
-      it('resets counter after re-staging', async () => {
+      it('moves the anchor forward after re-staging', async () => {
         registerStageDefaultUserPrompt(ctx)
 
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 10 events to trigger re-staging
-        for (let i = 0; i < 10; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        await playTurns(handler!, ctx, 6)
 
         const remindersState = createRemindersState(stateService)
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(0)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBe(6)
+      })
+
+      it('re-resolves the reminder body instead of replaying a cached copy', async () => {
+        registerStageDefaultUserPrompt(ctx)
+
+        const handler = handlers.getHandler('reminders:throttle-restage')
+        await playTurns(handler!, ctx, 6)
+        expect(staging.getRemindersForHook('UserPromptSubmit')[0].additionalContext).toBe(
+          'Standard user prompt reminder'
+        )
+
+        // Asset edited mid-session
+        assets.register(
+          'reminders/user-prompt-submit.yaml',
+          `id: user-prompt-submit
+blocking: false
+priority: 10
+persistent: false
+additionalContext: "Revised user prompt reminder"
+`
+        )
+
+        await playTurns(handler!, ctx, 5, 7)
+
+        expect(staging.getRemindersForHook('UserPromptSubmit')[0].additionalContext).toBe(
+          'Revised user prompt reminder'
+        )
       })
 
       it('skips bulk replay events', async () => {
@@ -1032,7 +1050,7 @@ additionalContext: "Standard user prompt reminder"
 
         const remindersState = createRemindersState(stateService)
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(0)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBeNull()
       })
 
       it('skips when no sessionId in event', async () => {
@@ -1050,8 +1068,8 @@ additionalContext: "Standard user prompt reminder"
 
         const remindersState = createRemindersState(stateService)
         const result = await remindersState.reminderThrottle.read('test-session')
-        // Counter should remain unchanged
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(0)
+        // Anchor should remain unset
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBeNull()
       })
 
       it('skips when no throttle entries registered', async () => {
@@ -1069,8 +1087,7 @@ additionalContext: "Standard user prompt reminder"
 
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
-        const event = createConversationTranscriptEvent('UserPrompt')
-        await handler!.handler(event, emptyCtx as unknown as import('@sidekick/types').HandlerContext)
+        await playTurns(handler!, emptyCtx, 30)
 
         // Should not stage anything (no entries to process)
         expect(staging.getRemindersForHook('UserPromptSubmit')).toHaveLength(0)
@@ -1081,14 +1098,9 @@ additionalContext: "Standard user prompt reminder"
         const remindersState = createRemindersState(stateService)
         await remindersState.reminderThrottle.write('test-session', {
           'unknown-reminder': {
-            messagesSinceLastStaging: 0,
+            lastStagedTurnCount: null,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: {
-              name: 'unknown-reminder',
-              blocking: false,
-              priority: 10,
-              persistent: false,
-            },
+            templateContext: {},
           },
         })
 
@@ -1096,11 +1108,8 @@ additionalContext: "Standard user prompt reminder"
 
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
-        // Fire enough events that would exceed any threshold
-        for (let i = 0; i < 15; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Play enough turns to exceed any threshold
+        await playTurns(handler!, ctx, 30)
 
         // Should not have staged (threshold is undefined for this reminder)
         expect(staging.getRemindersForHook('UserPromptSubmit')).toHaveLength(0)
@@ -1128,26 +1137,23 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 3 events (meets custom threshold of 3)
-        for (let i = 0; i < 3; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, customCtx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Turn 1 anchors, turn 4 is 3 turns later (custom threshold of 3)
+        await playTurns(handler!, customCtx, 4)
 
         const reminders = staging.getRemindersForHook('UserPromptSubmit')
         expect(reminders.some((r) => r.name === 'user-prompt-submit')).toBe(true)
       })
 
-      it('resets counter on SessionStart', async () => {
+      it('clears the anchor on SessionStart', async () => {
         registerStageDefaultUserPrompt(ctx)
 
-        // Write state with existing counter
+        // Write state with an existing anchor
         const remindersState = createRemindersState(stateService)
         await remindersState.reminderThrottle.write('test-session', {
           'user-prompt-submit': {
-            messagesSinceLastStaging: 5,
+            lastStagedTurnCount: 5,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: { name: 'user-prompt-submit', blocking: false, priority: 10, persistent: false },
+            templateContext: {},
           },
         })
 
@@ -1162,19 +1168,19 @@ additionalContext: "Standard user prompt reminder"
         await resetHandler?.handler(sessionEvent, ctx as unknown as import('@sidekick/types').HandlerContext)
 
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(0)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBeNull()
       })
 
-      it('resets counter on BulkProcessingComplete', async () => {
+      it('clears the anchor on BulkProcessingComplete', async () => {
         registerStageDefaultUserPrompt(ctx)
 
-        // Write state with existing counter
+        // Write state with an existing anchor
         const remindersState = createRemindersState(stateService)
         await remindersState.reminderThrottle.write('test-session', {
           'user-prompt-submit': {
-            messagesSinceLastStaging: 5,
+            lastStagedTurnCount: 5,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: { name: 'user-prompt-submit', blocking: false, priority: 10, persistent: false },
+            templateContext: {},
           },
         })
 
@@ -1194,7 +1200,7 @@ additionalContext: "Standard user prompt reminder"
         await resetHandler?.handler(bulkCompleteEvent, ctx as unknown as import('@sidekick/types').HandlerContext)
 
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(0)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBeNull()
       })
 
       it('throttles multiple reminders independently', async () => {
@@ -1202,28 +1208,26 @@ additionalContext: "Standard user prompt reminder"
         const remindersState = createRemindersState(stateService)
         await remindersState.reminderThrottle.write('test-session', {
           'user-prompt-submit': {
-            messagesSinceLastStaging: 0,
+            lastStagedTurnCount: null,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: {
-              name: 'user-prompt-submit',
-              blocking: false,
-              priority: 10,
-              persistent: false,
-              additionalContext: 'UPS content',
-            },
+            templateContext: {},
           },
           'remember-your-persona': {
-            messagesSinceLastStaging: 0,
+            lastStagedTurnCount: null,
             targetHook: 'UserPromptSubmit',
-            cachedReminder: {
-              name: 'remember-your-persona',
-              blocking: false,
-              priority: 5,
-              persistent: false,
-              additionalContext: 'Persona content',
-            },
+            templateContext: { persona_name: 'Skippy' },
           },
         })
+
+        assets.register(
+          'reminders/remember-your-persona.yaml',
+          `id: remember-your-persona
+blocking: false
+priority: 5
+persistent: false
+additionalContext: "Persona content for {{persona_name}}"
+`
+        )
 
         const configWithThresholds = new MockConfigService()
         configWithThresholds.set({
@@ -1253,39 +1257,32 @@ additionalContext: "Standard user prompt reminder"
         const handler = handlers.getHandler('reminders:throttle-restage')
         expect(handler).toBeDefined()
 
-        // Fire 3 events — persona should fire, UPS should not
-        for (let i = 0; i < 3; i++) {
-          const event = createConversationTranscriptEvent('UserPrompt')
-          await handler!.handler(event, customCtx as unknown as import('@sidekick/types').HandlerContext)
-        }
+        // Turn 1 anchors both; turn 4 fires persona (threshold 3) but not UPS (10)
+        await playTurns(handler!, customCtx, 4)
 
         const reminders = staging.getRemindersForHook('UserPromptSubmit')
         expect(reminders.some((r) => r.name === 'remember-your-persona')).toBe(true)
         expect(reminders.some((r) => r.name === 'user-prompt-submit')).toBe(false)
 
-        // Verify persona counter reset, UPS counter at 3
+        // Persona re-anchored at turn 4; UPS still anchored at turn 1
         const result = await remindersState.reminderThrottle.read('test-session')
-        expect(result.data['remember-your-persona'].messagesSinceLastStaging).toBe(0)
-        expect(result.data['user-prompt-submit'].messagesSinceLastStaging).toBe(3)
+        expect(result.data['remember-your-persona'].lastStagedTurnCount).toBe(4)
+        expect(result.data['user-prompt-submit'].lastStagedTurnCount).toBe(1)
       })
 
-      it('registerThrottledReminder caches reminder for re-staging', async () => {
+      it('registerThrottledReminder stores template variables, not resolved text', async () => {
         const stateService2 = new MockStateService()
         const testCtx = createMockDaemonContext({ staging, logger, handlers, assets, stateService: stateService2 })
 
         await registerThrottledReminder(testCtx, 'test-session', 'test-reminder', 'UserPromptSubmit', {
-          name: 'test-reminder',
-          blocking: false,
-          priority: 10,
-          persistent: false,
-          additionalContext: 'Test content',
+          persona_name: 'Skippy',
         })
 
         const remindersState = createRemindersState(stateService2)
         const result = await remindersState.reminderThrottle.read('test-session')
         expect(result.data['test-reminder']).toBeDefined()
-        expect(result.data['test-reminder'].messagesSinceLastStaging).toBe(0)
-        expect(result.data['test-reminder'].cachedReminder.additionalContext).toBe('Test content')
+        expect(result.data['test-reminder'].lastStagedTurnCount).toBeNull()
+        expect(result.data['test-reminder'].templateContext).toEqual({ persona_name: 'Skippy' })
       })
     })
   })
@@ -2328,10 +2325,13 @@ additionalContext: "Persona: {{persona_name}} - {{persona_tone}}"
       expect(ssReminder?.additionalContext).toContain('snarky, playful')
 
       // Long-session reinforcement is preserved: the throttle re-stages the same
-      // reminder onto UserPromptSubmit every `reminder_thresholds` messages.
+      // reminder onto UserPromptSubmit every `reminder_thresholds` turns. The
+      // entry carries the template variables, not a snapshot of the rendered
+      // text — the body is re-read from the asset on every re-stage.
       const throttle = await createRemindersState(stateService).reminderThrottle.read(sessionId)
       expect(throttle.data['remember-your-persona']?.targetHook).toBe('UserPromptSubmit')
-      expect(throttle.data['remember-your-persona']?.cachedReminder.additionalContext).toContain('Skippy')
+      expect(throttle.data['remember-your-persona']?.templateContext.persona_name).toBe('Skippy')
+      expect(JSON.stringify(throttle.data['remember-your-persona'])).not.toContain('Persona:')
     })
 
     it('stages remember-your-persona on UserPromptSubmit for mid-session re-stages', async () => {

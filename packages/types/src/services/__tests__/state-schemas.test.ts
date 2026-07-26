@@ -23,7 +23,6 @@ import {
   VerificationToolsStateSchema,
   ReminderThrottleEntrySchema,
   ReminderThrottleStateSchema,
-  CachedReminderSchema,
   BaseTokenMetricsStateSchema,
   ProjectContextMetricsSchema,
   SessionContextMetricsSchema,
@@ -512,61 +511,83 @@ describe('VerificationToolsStateSchema', () => {
 describe('ReminderThrottleEntrySchema', () => {
   it('accepts valid throttle entry', () => {
     const result = ReminderThrottleEntrySchema.safeParse({
-      messagesSinceLastStaging: 3,
+      lastStagedTurnCount: 3,
+      targetHook: 'UserPromptSubmit',
+      templateContext: { sessionId: 'abc', persona_name: 'Skippy' },
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.targetHook).toBe('UserPromptSubmit')
+      expect(result.data.lastStagedTurnCount).toBe(3)
+      expect(result.data.templateContext.persona_name).toBe('Skippy')
+    }
+  })
+
+  it('defaults the turn anchor to null', () => {
+    const result = ReminderThrottleEntrySchema.safeParse({
+      targetHook: 'UserPromptSubmit',
+      templateContext: {},
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.lastStagedTurnCount).toBeNull()
+    }
+  })
+
+  it('rejects on-disk state written before the turn-based rewrite', () => {
+    // Sessions mid-upgrade still have `messagesSinceLastStaging` / `cachedReminder`
+    // on disk and no `templateContext`. Rejection is the REQUIRED outcome: if the
+    // entry validated with an empty context, the re-stage handler would re-resolve
+    // the asset with no variables and `interpolateTemplate` would leave a literal
+    // `{{sessionId}}` in the user's prompt. Failing the parse drops the whole
+    // throttle record to its `{}` default instead, which the re-stage handler
+    // early-returns on and SessionStart re-registers.
+    const result = ReminderThrottleEntrySchema.safeParse({
+      messagesSinceLastStaging: 7,
       targetHook: 'UserPromptSubmit',
       cachedReminder: {
         name: 'user-prompt-submit',
         blocking: false,
         priority: 10,
-        persistent: true,
-        userMessage: 'Remember to be nice',
-      },
-    })
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect(result.data.targetHook).toBe('UserPromptSubmit')
-      expect(result.data.cachedReminder.name).toBe('user-prompt-submit')
-    }
-  })
-
-  it('rejects negative messagesSinceLastStaging', () => {
-    const result = ReminderThrottleEntrySchema.safeParse({
-      messagesSinceLastStaging: -1,
-      targetHook: 'UserPromptSubmit',
-      cachedReminder: {
-        name: 'test',
-        blocking: false,
-        priority: 1,
         persistent: false,
+        additionalContext: 'stale baked text',
       },
     })
     expect(result.success).toBe(false)
   })
 
-  it('rejects non-integer messagesSinceLastStaging', () => {
+  it('rejects negative lastStagedTurnCount', () => {
     const result = ReminderThrottleEntrySchema.safeParse({
-      messagesSinceLastStaging: 3.5,
+      lastStagedTurnCount: -1,
       targetHook: 'UserPromptSubmit',
-      cachedReminder: {
-        name: 'test',
-        blocking: false,
-        priority: 1,
-        persistent: false,
-      },
+      templateContext: {},
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects non-integer lastStagedTurnCount', () => {
+    const result = ReminderThrottleEntrySchema.safeParse({
+      lastStagedTurnCount: 3.5,
+      targetHook: 'UserPromptSubmit',
+      templateContext: {},
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects non-scalar template context values', () => {
+    const result = ReminderThrottleEntrySchema.safeParse({
+      lastStagedTurnCount: 0,
+      targetHook: 'UserPromptSubmit',
+      templateContext: { nested: { not: 'interpolatable' } },
     })
     expect(result.success).toBe(false)
   })
 
   it('rejects invalid targetHook', () => {
     const result = ReminderThrottleEntrySchema.safeParse({
-      messagesSinceLastStaging: 3,
+      lastStagedTurnCount: 3,
       targetHook: 'InvalidHook',
-      cachedReminder: {
-        name: 'test',
-        blocking: false,
-        priority: 1,
-        persistent: false,
-      },
+      templateContext: {},
     })
     expect(result.success).toBe(false)
   })
@@ -576,14 +597,9 @@ describe('ReminderThrottleStateSchema', () => {
   it('accepts record of ID to throttle entry', () => {
     const result = ReminderThrottleStateSchema.safeParse({
       'user-prompt-submit': {
-        messagesSinceLastStaging: 5,
+        lastStagedTurnCount: 5,
         targetHook: 'UserPromptSubmit',
-        cachedReminder: {
-          name: 'user-prompt-submit',
-          blocking: false,
-          priority: 10,
-          persistent: true,
-        },
+        templateContext: { sessionId: 'abc' },
       },
     })
     expect(result.success).toBe(true)
@@ -593,44 +609,24 @@ describe('ReminderThrottleStateSchema', () => {
     const result = ReminderThrottleStateSchema.safeParse({})
     expect(result.success).toBe(true)
   })
-})
 
-// ============================================================================
-// CachedReminderSchema
-// ============================================================================
-
-describe('CachedReminderSchema', () => {
-  it('accepts reminder without stagedAt (omitted by design)', () => {
-    const result = CachedReminderSchema.safeParse({
-      name: 'test-reminder',
-      blocking: true,
-      priority: 5,
-      persistent: false,
-      reason: 'You need to verify',
+  it('fails the whole record when any entry is pre-migration shape', () => {
+    // z.record has no per-key recovery, so one legacy entry invalidates the file
+    // and StateService falls back to the `{}` default for the entire map. That
+    // all-or-nothing behaviour is what makes the migration safe — see the
+    // read-path test in packages/feature-reminders.
+    const result = ReminderThrottleStateSchema.safeParse({
+      'user-prompt-submit': {
+        lastStagedTurnCount: 5,
+        targetHook: 'UserPromptSubmit',
+        templateContext: { sessionId: 'abc' },
+      },
+      'remember-your-persona': {
+        messagesSinceLastStaging: 7,
+        targetHook: 'UserPromptSubmit',
+      },
     })
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect(result.data.name).toBe('test-reminder')
-      // stagedAt should not be present (omit from StagedReminderSchema)
-      expect('stagedAt' in result.data).toBe(false)
-    }
-  })
-
-  it('strips stagedAt from input', () => {
-    // CachedReminderSchema is StagedReminderSchema.omit({ stagedAt: true })
-    // Zod strips unknown keys by default, so parsing succeeds but stagedAt
-    // is not present in the output
-    const result = CachedReminderSchema.safeParse({
-      name: 'test',
-      blocking: false,
-      priority: 1,
-      persistent: false,
-      stagedAt: { timestamp: 123, turnCount: 1, toolsThisTurn: 0, toolCount: 0 },
-    })
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect('stagedAt' in result.data).toBe(false)
-    }
+    expect(result.success).toBe(false)
   })
 })
 

@@ -107,6 +107,12 @@ export const ReminderUtils = {
 
 **Location**: `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
 
+> **Paths in this document are logical.** `.sidekick/` under a project root holds
+> *config only*. Runtime state — staging, session state, logs — lives at
+> `~/.sidekick/projects/{encoded-project-path}/sessions/{session_id}/...`
+> (see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`).
+> Searching `<projectRoot>/.sidekick` for a staged or state file will never find it.
+
 ```typescript
 interface StagedReminder {
   name: string // Unique identifier (e.g., "UserPromptSubmitReminder")
@@ -184,20 +190,32 @@ This is more efficient than checking thresholds on every ToolCall event.
 
 **Staging** (Daemon, SessionStart):
 
-1. `StageDefaultUserPromptReminder` resolves `user-prompt-submit` template
-2. Creates `.sidekick/sessions/{id}/stage/UserPromptSubmit/UserPromptSubmitReminder.json`
-3. Sets `persistent: true`, `priority: 10`
+1. `reminders:stage-default-user-prompt` resolves the `user-prompt-submit` template
+2. Creates `.sidekick/sessions/{id}/stage/UserPromptSubmit/user-prompt-submit.json`
+3. Sets `persistent: false`, `priority: 10`
+4. `reminders:throttle-register-ups-session-start` records a throttle entry
+   holding the target hook and the template variables — **not** the resolved text
 
 **Consumption** (CLI, UserPromptSubmit):
 
-1. `InjectUserPromptSubmitReminders` scans stage directory
+1. `reminders:inject-user-prompt-submit` scans the stage directory
 2. Finds highest-priority pending reminder
 3. Returns content in `hookSpecificOutput.additionalContext`
-4. Does NOT delete (persistent reminder)
+4. Renames the file to `{name}.{timestamp}.json` (non-persistent), so the same
+   copy is never served twice
 
-**Re-staging** (Daemon, PostToolUse):
+**Re-staging** (Daemon, transcript `UserPrompt` event):
 
-1. If turn cadence met, re-stage with fresh content (summary update, etc.)
+1. `reminders:throttle-restage` compares `metrics.turnCount` against the entry's
+   `lastStagedTurnCount` anchor. The unit is **conversation turns**, not
+   transcript messages — one agentic turn emits 20-30 messages, so a
+   message-based interval elapses several times inside a single turn and can
+   never suppress anything.
+2. When `turnCount - anchor >= reminder_thresholds[id]`, the reminder is
+   **re-resolved from its YAML asset** using the stored template variables and
+   staged again; the anchor moves to the current turn.
+3. Re-resolving (rather than replaying a cached blob) is what makes a
+   mid-session edit to a reminder asset take effect in a running session.
 
 ### 5.2 Tool-Based "Pause and Reflect" (Transcript → PreToolUse)
 
@@ -472,7 +490,7 @@ delivery hook, and recurring reinforcement is a separate mechanism.
 
 | Reminder | Initial delivery | Reinforcement |
 |---|---|---|
-| `remember-your-persona` | SessionStart (session-start path) or UserPromptSubmit (mid-session re-stage) | UserPromptSubmit throttle, every `reminder_thresholds['remember-your-persona']` messages |
+| `remember-your-persona` | SessionStart (session-start path) or UserPromptSubmit (mid-session re-stage) | UserPromptSubmit throttle, every `reminder_thresholds['remember-your-persona']` conversation turns |
 | `caveman-mode` | same as above | same as above (`reminder_thresholds['caveman-mode']`) |
 | `user-profile` | SessionStart only | none — name/role/interests are static facts and do not drift |
 
@@ -484,13 +502,16 @@ delivery hook, and recurring reinforcement is a separate mechanism.
 - **Mid-session re-stages** (persona change, caveman toggle,
   `injectPersonaIntoClaude` toggle) have no SessionStart hook to ride on, so they
   default to `UserPromptSubmit`.
-- **`user-profile` is `persistent: true`** — it is never consumed away. A
-  UserPromptSubmit copy therefore fires on *every* turn, re-injecting the whole
-  interest list and working against the line in `remember-your-persona.yaml` that
-  tells Claude those interests are audience information, not voice material.
-  SessionStart also re-fires with `startType: 'compact'`, which is how session
-  context is re-established after compaction, so one delivery per session start
-  survives long sessions.
+- **`user-profile` is `persistent: false`.** It used to be `persistent: true`,
+  which is what made a UserPromptSubmit copy fire on *every* turn — re-injecting
+  the whole interest list and working against the line in
+  `remember-your-persona.yaml` that tells Claude those interests are audience
+  information, not voice material. Once delivery moved to SessionStart-only, the
+  surviving copy bought nothing and cost freshness: a persistent staged file is
+  never renamed at consumption, so it is re-read forever and keeps serving text
+  baked when it was first staged. SessionStart re-fires with
+  `startType: 'compact'`, which is how session context is re-established after
+  compaction, so consuming the copy loses nothing on long sessions.
 - The staging handlers still *clear* their reminder on **both** hooks; the
   cleanup domain is wider than the delivery hook so no stale copy can linger.
 

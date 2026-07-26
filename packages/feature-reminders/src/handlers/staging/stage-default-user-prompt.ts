@@ -9,14 +9,14 @@
  *
  * Throttle opt-in: Reminders are throttled by explicit `registerThrottledReminder`
  * calls in their originating handlers (not by YAML config). The YAML
- * `reminder_thresholds` map controls the re-staging interval (message count)
- * but does not control which reminders are throttled.
+ * `reminder_thresholds` map controls the re-staging interval (conversation
+ * turns) but does not control which reminders are throttled.
  *
  * @see docs/design/FEATURE-REMINDERS.md §5.1
  */
 import type { RuntimeContext } from '@sidekick/core'
 import { logEvent } from '@sidekick/core'
-import type { DaemonContext, StagedReminder, StagingMetrics } from '@sidekick/types'
+import type { DaemonContext, StagingMetrics } from '@sidekick/types'
 import { DecisionEvents, isDaemonContext, isHookEvent, isSessionStartEvent, isTranscriptEvent } from '@sidekick/types'
 import { createStagingHandler } from './staging-handler-utils.js'
 import { ReminderIds, getRemindersConfig } from '../../types.js'
@@ -77,19 +77,9 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
       const handlerCtx = ctx as unknown as DaemonContext
       const sessionId = event.context.sessionId
       if (!sessionId) return
-      const reminder = resolveReminder(ReminderIds.USER_PROMPT_SUBMIT, {
-        context: { sessionId },
-        assets: handlerCtx.assets,
+      await registerThrottledReminder(handlerCtx, sessionId, ReminderIds.USER_PROMPT_SUBMIT, 'UserPromptSubmit', {
+        sessionId,
       })
-      if (reminder) {
-        await registerThrottledReminder(
-          handlerCtx,
-          sessionId,
-          ReminderIds.USER_PROMPT_SUBMIT,
-          'UserPromptSubmit',
-          reminder
-        )
-      }
     },
   })
 
@@ -124,11 +114,23 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
     },
   })
 
-  // Handler 6: Generic throttle re-staging based on conversation message count
+  // Handler 6: Generic throttle re-staging based on conversation turn count
+  //
+  // Unit: TURNS, not transcript messages. `metrics.turnCount` advances once per
+  // real user prompt; a single agentic turn emits ~20-30 AssistantMessage events,
+  // so counting messages made the interval roll over several times inside one
+  // turn and the throttle could never suppress anything (sidekick-vctm).
+  // `UserPrompt` events are also emitted for local-command stdout (e.g. /context)
+  // which does NOT advance turnCount, so the anchor is compared against
+  // `metrics.turnCount` rather than counting event arrivals.
+  //
+  // Content: the reminder is re-resolved from its YAML asset on every re-stage
+  // using the template variables recorded at registration, so mid-session asset
+  // edits take effect instead of replaying a SessionStart snapshot (sidekick-ua8r).
   context.handlers.register({
     id: 'reminders:throttle-restage',
     priority: 50,
-    filter: { kind: 'transcript', eventTypes: ['UserPrompt', 'AssistantMessage'] },
+    filter: { kind: 'transcript', eventTypes: ['UserPrompt'] },
     handler: async (event, ctx) => {
       if (!isTranscriptEvent(event)) return
 
@@ -152,6 +154,9 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
       const config = getRemindersConfig(handlerCtx.config)
       const thresholds = config.reminder_thresholds ?? {}
 
+      const metrics = event.metadata.metrics
+      const turnCount = metrics.turnCount
+
       let changed = false
 
       for (const [reminderId, entry] of Object.entries(state)) {
@@ -159,50 +164,79 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
         const threshold = thresholds[reminderId]
         if (threshold === undefined) continue
 
-        const newCount = typedEntry.messagesSinceLastStaging + 1
+        // Anchor the interval on the first turn seen after registration/reset.
+        // Also re-anchor if the transcript's turn count moved backwards (fresh
+        // transcript after a reconstruct) so the interval can never stall.
+        // By design this makes the FIRST interval one turn longer than
+        // `threshold`: the reminder is already staged at SessionStart, and this
+        // anchoring pass consumes the first prompt without staging, so the
+        // first re-stage lands `threshold` turns after that.
+        const anchor = typedEntry.lastStagedTurnCount
+        if (anchor === null || turnCount < anchor) {
+          state[reminderId] = { ...typedEntry, lastStagedTurnCount: turnCount }
+          changed = true
+          continue
+        }
 
-        if (newCount >= threshold) {
-          // Log decision BEFORE staging (correct ordering: decide, then act)
-          logEvent(
-            handlerCtx.logger,
-            DecisionEvents.decisionRecorded(
-              { sessionId },
-              {
-                decision: 'staged',
-                reason: [
-                  `message count reached threshold (${newCount}/${threshold})`,
-                  `target hook: ${typedEntry.targetHook}`,
-                  `messages since last staging: ${typedEntry.messagesSinceLastStaging}`,
-                ].join('; '),
-                subsystem: 'reminder-throttle',
-                title: `Re-stage ${reminderId} reminder`,
-              }
-            )
-          )
+        const turnsSince = turnCount - anchor
+        if (turnsSince < threshold) continue
 
-          // Build stagedAt metrics from the triggering transcript event (consistent with createStagingHandler)
-          const metrics = event.metadata.metrics
-          const stagedAt: StagingMetrics = {
-            timestamp: Date.now(),
-            turnCount: metrics.turnCount,
-            toolsThisTurn: metrics.toolsThisTurn,
-            toolCount: metrics.toolCount,
-          }
-          await stageReminder(handlerCtx, typedEntry.targetHook, {
-            ...(typedEntry.cachedReminder as StagedReminder),
-            stagedAt,
-          })
-          state[reminderId] = { ...typedEntry, messagesSinceLastStaging: 0 }
-          handlerCtx.logger.debug('Throttle: re-staged reminder', {
+        // Re-resolve from the asset so the staged copy carries current text
+        const reminder = resolveReminder(reminderId, {
+          context: typedEntry.templateContext,
+          assets: handlerCtx.assets,
+          logger: handlerCtx.logger,
+        })
+        if (!reminder) {
+          handlerCtx.logger.warn('Throttle: failed to resolve reminder for re-staging', {
             sessionId,
             reminderId,
-            messageCount: newCount,
-            threshold,
           })
-        } else {
-          state[reminderId] = { ...typedEntry, messagesSinceLastStaging: newCount }
+          // Advance the anchor anyway so a broken or missing asset is retried at
+          // most once per interval. Holding the anchor put would re-enter this
+          // branch on every subsequent UserPrompt event — and local-command
+          // output (e.g. /context) emits UserPrompt WITHOUT advancing turnCount,
+          // so the retry would be unbounded rather than once per turn. Once the
+          // asset is repaired the next interval re-stages normally.
+          state[reminderId] = { ...typedEntry, lastStagedTurnCount: turnCount }
+          changed = true
+          continue
         }
+
+        // Log decision BEFORE staging (correct ordering: decide, then act)
+        logEvent(
+          handlerCtx.logger,
+          DecisionEvents.decisionRecorded(
+            { sessionId },
+            {
+              decision: 'staged',
+              reason: [
+                `turn count reached threshold (${turnsSince}/${threshold})`,
+                `target hook: ${typedEntry.targetHook}`,
+                `last staged at turn: ${anchor}`,
+              ].join('; '),
+              subsystem: 'reminder-throttle',
+              title: `Re-stage ${reminderId} reminder`,
+            }
+          )
+        )
+
+        // Build stagedAt metrics from the triggering transcript event (consistent with createStagingHandler)
+        const stagedAt: StagingMetrics = {
+          timestamp: Date.now(),
+          turnCount: metrics.turnCount,
+          toolsThisTurn: metrics.toolsThisTurn,
+          toolCount: metrics.toolCount,
+        }
+        await stageReminder(handlerCtx, typedEntry.targetHook, { ...reminder, stagedAt })
+        state[reminderId] = { ...typedEntry, lastStagedTurnCount: turnCount }
         changed = true
+        handlerCtx.logger.debug('Throttle: re-staged reminder', {
+          sessionId,
+          reminderId,
+          turnsSince,
+          threshold,
+        })
       }
 
       if (changed) {
