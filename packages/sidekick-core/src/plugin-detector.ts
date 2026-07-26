@@ -199,26 +199,38 @@ export interface StatuslineDetection {
  */
 export async function detectStatuslineConfiguration(projectDir: string, homeDir: string): Promise<StatuslineDetection> {
   const userSettingsPath = path.join(claudeConfigDir(homeDir), 'settings.json')
-  const projectSettingsPath = path.join(projectDir, '.claude', 'settings.local.json')
+  // BOTH project-scope files. `settings.json` is the shared, checked-in one and was
+  // previously not read at all, so a team that commits its statusline configuration
+  // registered as 'none' — a definitive answer, derived from a file nobody looked at.
+  const projectSharedSettingsPath = path.join(projectDir, '.claude', 'settings.json')
+  const projectLocalSettingsPath = path.join(projectDir, '.claude', 'settings.local.json')
 
-  const [user, project] = await Promise.all([
+  const [user, projectShared, projectLocal] = await Promise.all([
     readStatuslineFromSettings(userSettingsPath),
-    readStatuslineFromSettings(projectSettingsPath),
+    readStatuslineFromSettings(projectSharedSettingsPath),
+    readStatuslineFromSettings(projectLocalSettingsPath),
   ])
 
   const errors: StatuslineDetection['errors'] = []
   if (user.error) errors.push({ path: userSettingsPath, error: user.error })
-  if (project.error) errors.push({ path: projectSettingsPath, error: project.error })
+  if (projectShared.error) errors.push({ path: projectSharedSettingsPath, error: projectShared.error })
+  if (projectLocal.error) errors.push({ path: projectLocalSettingsPath, error: projectLocal.error })
+
+  // Either project-scope file counts as project scope; `local` overrides `shared` for
+  // Claude Code's own resolution, but for "does a statusline exist at all" the two are
+  // interchangeable and finding it in either is equally definitive.
+  const projectFound = projectShared.found || projectLocal.found
+  const projectIndeterminate = projectShared.indeterminate || projectLocal.indeterminate
 
   let status: StatuslineStatus = 'none'
-  if (user.found && project.found) status = 'both'
-  else if (project.found) status = 'project'
+  if (user.found && projectFound) status = 'both'
+  else if (projectFound) status = 'project'
   else if (user.found) status = 'user'
 
   return {
     status,
-    // A confirmed statusline is a definitive answer regardless of the other file.
-    indeterminate: status === 'none' && (user.indeterminate || project.indeterminate),
+    // A confirmed statusline is a definitive answer regardless of the other files.
+    indeterminate: status === 'none' && (user.indeterminate || projectIndeterminate),
     errors,
   }
 }

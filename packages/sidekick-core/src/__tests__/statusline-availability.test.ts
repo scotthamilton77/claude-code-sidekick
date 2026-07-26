@@ -250,6 +250,111 @@ describe('ClaudeCodeStatuslineProbe', () => {
   })
 })
 
+describe('ClaudeCodeStatuslineProbe — default detector wiring (no injected detect)', () => {
+  // Every test above injects a fake `detect`, so none of them ever exercises
+  // `this.detect = options.detect ?? detectStatuslineConfiguration` (the ONLY
+  // path any real user takes) or the order in which the probe forwards its own
+  // `projectDir`/`homeDir` to that detector. `detectStatuslineConfiguration`
+  // reads `<homeDir>/.claude/settings.json` for the user scope and
+  // `<projectDir>/.claude/settings.local.json` for the project scope — two
+  // adjacent same-typed string parameters, so a transposition of the call at
+  // `this.detect(this.projectDir, this.homeDir)` would silently swap which
+  // directory is searched for which file, and nothing in the type system would
+  // catch it. These tests construct the probe with NO `detect` override and
+  // use deliberately distinct, asymmetrically-populated temp directories, so a
+  // transposition produces a different (wrong) answer rather than coincidentally
+  // matching.
+  let tmpDir: string
+  let projectDir: string
+  let homeDir: string
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-statusline-default-wiring-'))
+    // Deliberately dissimilar names/structure - not "dir-a"/"dir-b" - so a
+    // reader (or a diff) can immediately tell which is which, and so a swap
+    // cannot coincidentally read the right file from the wrong variable.
+    homeDir = path.join(tmpDir, 'the-users-home-directory')
+    projectDir = path.join(tmpDir, 'a-totally-different-project-checkout')
+    await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true })
+    await fs.mkdir(path.join(projectDir, '.claude'), { recursive: true })
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  const userSettingsPath = (): string => path.join(homeDir, '.claude', 'settings.json')
+  const projectSettingsPath = (): string => path.join(projectDir, '.claude', 'settings.local.json')
+  const sidekickStatusLine = (): string =>
+    JSON.stringify({ statusLine: { command: 'npx @scotthamilton77/sidekick statusline' } })
+
+  it('reports available/scope "user" for a real statusline at <homeDir>/.claude/settings.json', async () => {
+    await fs.writeFile(userSettingsPath(), sidekickStatusLine())
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result).toEqual({ available: true, scope: 'user', reason: 'configured' })
+  })
+
+  it('reports available/scope "project" for a real statusline at <projectDir>/.claude/settings.local.json', async () => {
+    await fs.writeFile(projectSettingsPath(), sidekickStatusLine())
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result).toEqual({ available: true, scope: 'project', reason: 'configured' })
+  })
+
+  it('reports scope "both" when both real settings files configure a statusline', async () => {
+    await fs.writeFile(userSettingsPath(), sidekickStatusLine())
+    await fs.writeFile(projectSettingsPath(), sidekickStatusLine())
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result).toEqual({ available: true, scope: 'both', reason: 'configured' })
+  })
+
+  it('reports unavailable/not-configured when neither real settings file exists', async () => {
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result).toEqual({ available: false, scope: 'none', reason: 'not-configured' })
+  })
+
+  it('TRANSPOSITION GUARD: a statusline in the project file only must resolve scope "project", not "none" — a projectDir/homeDir swap at the call site would search <homeDir>/.claude/settings.local.json (which does not exist) instead and flip this to "none"', async () => {
+    // Deliberately the complement of the "user" case above: together the two
+    // single-location tests mean neither a projectDir<->homeDir swap NOR a
+    // user<->project mix-up in the detector's own path construction can pass
+    // both without at least one of them going from a defined scope to 'none'.
+    await fs.writeFile(projectSettingsPath(), sidekickStatusLine())
+    // Home dir intentionally has NO settings.json - if the swap occurred, the
+    // (wrongly relocated) "user" search would land in projectDir/.claude/settings.json,
+    // which also does not exist, so the swapped result would be 'none' either way.
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result.scope).toBe('project')
+    expect(result.available).toBe(true)
+  })
+
+  it('fails open (available: true, reason: detection-error) when a real settings file has malformed JSON', async () => {
+    // Exercises the FULL default chain: probe -> detectStatuslineConfiguration
+    // -> readStatuslineFromSettings -> JSON.parse throws -> indeterminate: true
+    // -> probe.probe() fails open. A stray comma must never suppress generation.
+    await fs.writeFile(userSettingsPath(), '{ "statusLine": { "command": "sidekick statusline" },,, }')
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result.available).toBe(true)
+    expect(result.reason).toBe('detection-error')
+    expect(result.error).toBeDefined()
+  })
+})
+
 describe('checkStatuslineAvailability (the shared gate entry point)', () => {
   it('generates when no probe is wired up', async () => {
     const result = await checkStatuslineAvailability(undefined)

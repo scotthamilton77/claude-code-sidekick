@@ -35,6 +35,7 @@
 
 import type { Logger, StatuslineAvailability, StatuslineAvailabilityProbe, StatuslineStatus } from '@sidekick/types'
 import { detectStatuslineConfiguration, type StatuslineDetection } from './plugin-detector.js'
+import { hasRecentStatuslineRender } from './statusline-heartbeat.js'
 import { toErrorMessage } from './error-utils.js'
 
 /**
@@ -64,6 +65,14 @@ export interface ClaudeCodeStatuslineProbeOptions {
   ttlMs?: number
   /** Override the detector (harness seam / test injection). */
   detect?: StatuslineDetector
+  /**
+   * Override the render-heartbeat probe (test injection).
+   *
+   * Defaults to {@link hasRecentStatuslineRender}. This is the SECOND signal: a
+   * definitive-YES that config inspection cannot provide, because a
+   * plugin-installed statusline leaves no settings-file footprint.
+   */
+  hasRecentRender?: (projectDir: string, homeDir: string) => Promise<boolean>
 }
 
 /**
@@ -75,6 +84,7 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
   private readonly logger?: Logger
   private readonly ttlMs: number
   private readonly detect: StatuslineDetector
+  private readonly hasRecentRender: (projectDir: string, homeDir: string) => Promise<boolean>
 
   private cached: { value: StatuslineAvailability; expiresAt: number } | null = null
   /** In-flight probe, so concurrent callers share one pair of file reads. */
@@ -86,6 +96,8 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
     this.logger = options.logger
     this.ttlMs = options.ttlMs ?? DEFAULT_STATUSLINE_TTL_MS
     this.detect = options.detect ?? detectStatuslineConfiguration
+    this.hasRecentRender =
+      options.hasRecentRender ?? ((projectDir, homeDir) => hasRecentStatuslineRender(projectDir, homeDir))
   }
 
   async check(): Promise<StatuslineAvailability> {
@@ -106,6 +118,25 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
     this.cached = null
   }
 
+  /**
+   * Has a statusline rendered recently? Never throws.
+   *
+   * A heartbeat probe that fails tells us nothing about whether a statusline
+   * exists, and this signal exists only to PERMIT generation — so an error
+   * resolves to `false`, leaving the config verdict to stand rather than
+   * fabricating permission. The config path has its own fail-open handling.
+   */
+  private async checkRecentRender(): Promise<boolean> {
+    try {
+      return await this.hasRecentRender(this.projectDir, this.homeDir)
+    } catch (err) {
+      this.logger?.debug('Statusline heartbeat probe failed; relying on config verdict', {
+        error: toErrorMessage(err),
+      })
+      return false
+    }
+  }
+
   private async probe(): Promise<StatuslineAvailability> {
     let value: StatuslineAvailability
     try {
@@ -120,7 +151,15 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
         this.logger?.warn('Statusline settings unreadable; failing open (will generate)', { error })
         value = { available: true, scope: 'unknown', reason: 'detection-error', error }
       } else if (status === 'none') {
-        value = { available: false, scope: 'none', reason: 'not-configured' }
+        // Config says no. That is NOT sufficient to suppress: a plugin-installed
+        // user has a live statusline and no settings-file footprint for the
+        // detector to find, so this branch is reached for every one of them.
+        // Consult the second signal before taking work away.
+        if (await this.checkRecentRender()) {
+          value = { available: true, scope: 'unknown', reason: 'recent-render' }
+        } else {
+          value = { available: false, scope: 'none', reason: 'not-configured' }
+        }
       } else {
         // Unrecognised shape from a detector we do not control — fail open.
         this.logger?.warn('Unrecognised statusline detection result; failing open', { status })

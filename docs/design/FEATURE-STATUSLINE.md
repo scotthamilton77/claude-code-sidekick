@@ -500,23 +500,78 @@ The two failure modes are not symmetric:
 - **False negative** (statusline is live, we skip) — the statusline is silently
   empty and the user has no idea why. Trust-destroying.
 
-So the rule is: **generate unless confident there is no statusline.** A
-definitive "no statusline configured" is the only input permitted to suppress
-work. Every other outcome generates — detector exception, unreadable settings
-file, malformed JSON, unrecognised status value, no probe wired into the
-context, or a malformed verdict from a third-party probe.
+So the rule is: **generate unless confident there is no statusline.** Every
+ambiguous outcome generates — detector exception, unreadable settings file,
+malformed JSON, unrecognised status value, no probe wired into the context, or
+a malformed verdict from a third-party probe.
 
 Notably, an unreadable or malformed `settings.json` is reported as
 *indeterminate* rather than collapsed into "none", so a stray comma in a user's
 settings cannot silently switch their messages off.
+
+#### Why configuration alone cannot satisfy this contract
+
+Reading settings files is a **proxy** for "will a statusline render", and the
+proxy is false on the published distribution channel.
+`packages/sidekick-plugin/hooks/hooks.json` ships its own `statusLine` command:
+
+```json
+"statusLine": { "type": "command", "command": "npx --yes @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR" }
+```
+
+A plugin-installed user therefore has a live, rendering statusline and **zero
+settings-file footprint**. Config inspection returns a confident, definitive
+`none` for every one of them. `--plugin-dir` installs are invisible even to
+`claude plugin list`. Adding scopes does not help — no settings file mentions
+the plugin's statusline, because none exists.
+
+#### The two-signal gate
+
+Config detection is the **definitive-NO**. A render heartbeat is the
+**definitive-YES**. Suppression requires both: settings name no statusline
+**and** nothing has rendered recently.
+
+| Signal | Source | Role |
+|---|---|---|
+| Configuration | three settings files (§11.3) | Only input permitted to suppress |
+| Render heartbeat | `<stateRoot>/state/statusline-heartbeat.json` | Overrides a `none` verdict |
+
+`sidekick statusline` stamps the heartbeat on **invocation**, before any render
+logic and before the dev-mode bail — deliberately, because the command's error
+path returns `exitCode 0` and still renders, so completing successfully is not
+the fact worth recording. Every mechanism that can put a sidekick statusline on
+screen — settings, plugin `hooks.json`, `--plugin-dir`, dev-mode, a wrapper
+script — funnels through that one process, so a single signal covers all of
+them uniformly.
+
+The window is **7 days**, because the heartbeat answers a *capability* question
+("does this install have a rendering statusline"), not a liveness one. A
+liveness-length window would suppress the resume summary for plugin users after
+any absence longer than the window — and resume fires at session start,
+precisely when a returning user's heartbeat is stalest. The opposite error is
+bounded and self-correcting: someone who removes their statusline keeps
+generating for at most a week.
+
+The heartbeat probe fails toward `false`, not toward `true`. It can only ever
+*grant* permission, so a failed read leaves the config verdict standing rather
+than fabricating evidence.
+
+**A foreign statusline command** — a `statusLine.command` present but without
+the `sidekick` substring, e.g. `starship prompt` — is definitive evidence and
+suppresses. That is safe precisely because the heartbeat is the definitive-YES:
+the only false-negative class is a wrapper script whose command string omits
+"sidekick", and such a script still executes `sidekick statusline`, writing a
+heartbeat good for seven days. The error self-heals after one render.
 
 ### 11.3 Components
 
 | Component | Location | Role |
 |---|---|---|
 | `StatuslineAvailabilityProbe` | `@sidekick/types` | The seam. One method, `check()`, plus `invalidate()`. |
-| `ClaudeCodeStatuslineProbe` | `@sidekick/core` | Reads Claude Code settings, applies TTL cache, enforces fail-open. |
+| `ClaudeCodeStatuslineProbe` | `@sidekick/core` | Combines both signals, applies TTL cache, enforces fail-open. |
 | `checkStatuslineAvailability()` | `@sidekick/core` | Null-safe, never-throws wrapper around a probe. |
+| `touchStatuslineHeartbeat()` | `@sidekick/core` | Stamps the render heartbeat. Called by `sidekick statusline` on invocation. |
+| `hasRecentStatuslineRender()` | `@sidekick/core` | Reads the heartbeat against the 7-day window. |
 | `evaluateStatuslineGate()` | `@sidekick/feature-session-summary` | The single gate function. Owns the fail-open rule and the config override. |
 
 The probe is constructed by the daemon and published on
@@ -524,9 +579,25 @@ The probe is constructed by the daemon and published on
 on any detection function, so a future harness with a different notion of
 "statusline" supplies its own implementation without touching them.
 
-Detection itself reads `statusLine.command` from `~/.claude/settings.json` and
-`<project>/.claude/settings.local.json` and matches a sidekick command,
-yielding `both` / `project` / `user` / `none`.
+Detection reads `statusLine.command` from **three** settings files and matches a
+sidekick command, yielding `both` / `project` / `user` / `none`:
+
+| File | Scope |
+|---|---|
+| `<claudeConfigDir>/settings.json` (honours `CLAUDE_CONFIG_DIR`) | user |
+| `<project>/.claude/settings.json` — shared, checked-in | project |
+| `<project>/.claude/settings.local.json` — machine-local | project |
+
+Either project-scope file counts as project scope. `settings.json` was
+previously not read at all, so a team that commits its statusline configuration
+registered as `none` — a definitive verdict derived from a file nobody opened.
+
+The heartbeat deliberately duplicates a fact already recorded by the
+`statusline:rendered` log event. That is not redundancy to be cleaned up: the
+log is NDJSON in a rotating pino sink (2MB, 2 files kept), so answering "did a
+statusline render in the last seven days" would mean parsing rotated files on a
+hot path, against evidence that expires on a schedule unrelated to the question.
+A single small file with one timestamp is the right shape for a TTL probe.
 
 ### 11.4 Call sites
 

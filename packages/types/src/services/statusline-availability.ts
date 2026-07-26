@@ -37,6 +37,15 @@ export type StatuslineAvailabilityReason =
   | 'configured'
   /** Detection completed and definitively found no sidekick statusline. */
   | 'not-configured'
+  /**
+   * Settings name no statusline, but one has rendered recently — so one exists.
+   *
+   * This is the plugin channel: `sidekick-plugin/hooks/hooks.json` ships its own
+   * `statusLine` command, giving those users a live statusline with zero
+   * settings-file footprint. Config inspection returns a confident 'none' for
+   * them, so a render heartbeat is the only evidence that they have one.
+   */
+  | 'recent-render'
   /** Detection threw or returned an unrecognised value — failing open. */
   | 'detection-error'
   /** No probe was wired into the context at all — failing open. */
