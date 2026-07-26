@@ -167,6 +167,10 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
         // Anchor the interval on the first turn seen after registration/reset.
         // Also re-anchor if the transcript's turn count moved backwards (fresh
         // transcript after a reconstruct) so the interval can never stall.
+        // By design this makes the FIRST interval one turn longer than
+        // `threshold`: the reminder is already staged at SessionStart, and this
+        // anchoring pass consumes the first prompt without staging, so the
+        // first re-stage lands `threshold` turns after that.
         const anchor = typedEntry.lastStagedTurnCount
         if (anchor === null || turnCount < anchor) {
           state[reminderId] = { ...typedEntry, lastStagedTurnCount: turnCount }
@@ -188,6 +192,14 @@ export function registerStageDefaultUserPrompt(context: RuntimeContext): void {
             sessionId,
             reminderId,
           })
+          // Advance the anchor anyway so a broken or missing asset is retried at
+          // most once per interval. Holding the anchor put would re-enter this
+          // branch on every subsequent UserPrompt event — and local-command
+          // output (e.g. /context) emits UserPrompt WITHOUT advancing turnCount,
+          // so the retry would be unbounded rather than once per turn. Once the
+          // asset is repaired the next interval re-stages normally.
+          state[reminderId] = { ...typedEntry, lastStagedTurnCount: turnCount }
+          changed = true
           continue
         }
 

@@ -139,8 +139,20 @@ export const ReminderThrottleEntrySchema = z.object({
   lastStagedTurnCount: z.number().int().nonnegative().nullable().default(null),
   /** Hook to re-stage the reminder for */
   targetHook: z.enum(HOOK_NAMES),
-  /** Template variables used to re-resolve the reminder at re-stage time */
-  templateContext: ThrottleTemplateContextSchema.default({}),
+  /**
+   * Template variables used to re-resolve the reminder at re-stage time.
+   *
+   * Required with no default, deliberately. An entry written before this field
+   * existed would otherwise validate into an empty context, and
+   * `interpolateTemplate` leaves unmatched placeholders untouched — the
+   * re-staged reminder would carry a literal `{{sessionId}}` or
+   * `{{persona_name}}` into the user's prompt. Rejecting the entry instead
+   * fails the whole record, so `reminder-throttle.json` falls back to its `{}`
+   * default (and is moved aside as corrupt); the re-stage handler early-returns
+   * on the empty map and SessionStart re-registers every entry with a real
+   * context.
+   */
+  templateContext: ThrottleTemplateContextSchema,
 })
 
 export type ReminderThrottleEntry = z.infer<typeof ReminderThrottleEntrySchema>

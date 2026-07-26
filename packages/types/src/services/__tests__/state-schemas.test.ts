@@ -523,19 +523,25 @@ describe('ReminderThrottleEntrySchema', () => {
     }
   })
 
-  it('defaults the turn anchor to null and the template context to empty', () => {
-    const result = ReminderThrottleEntrySchema.safeParse({ targetHook: 'UserPromptSubmit' })
+  it('defaults the turn anchor to null', () => {
+    const result = ReminderThrottleEntrySchema.safeParse({
+      targetHook: 'UserPromptSubmit',
+      templateContext: {},
+    })
     expect(result.success).toBe(true)
     if (result.success) {
       expect(result.data.lastStagedTurnCount).toBeNull()
-      expect(result.data.templateContext).toEqual({})
     }
   })
 
-  it('accepts on-disk state written before the turn-based rewrite', () => {
+  it('rejects on-disk state written before the turn-based rewrite', () => {
     // Sessions mid-upgrade still have `messagesSinceLastStaging` / `cachedReminder`
-    // on disk. Zod strips unknown keys, so the entry must still validate — a
-    // failure here would reset every throttle counter on read.
+    // on disk and no `templateContext`. Rejection is the REQUIRED outcome: if the
+    // entry validated with an empty context, the re-stage handler would re-resolve
+    // the asset with no variables and `interpolateTemplate` would leave a literal
+    // `{{sessionId}}` in the user's prompt. Failing the parse drops the whole
+    // throttle record to its `{}` default instead, which the re-stage handler
+    // early-returns on and SessionStart re-registers.
     const result = ReminderThrottleEntrySchema.safeParse({
       messagesSinceLastStaging: 7,
       targetHook: 'UserPromptSubmit',
@@ -547,13 +553,7 @@ describe('ReminderThrottleEntrySchema', () => {
         additionalContext: 'stale baked text',
       },
     })
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect(result.data.lastStagedTurnCount).toBeNull()
-      expect(result.data.templateContext).toEqual({})
-      expect('cachedReminder' in result.data).toBe(false)
-      expect('messagesSinceLastStaging' in result.data).toBe(false)
-    }
+    expect(result.success).toBe(false)
   })
 
   it('rejects negative lastStagedTurnCount', () => {
@@ -608,6 +608,25 @@ describe('ReminderThrottleStateSchema', () => {
   it('accepts empty record', () => {
     const result = ReminderThrottleStateSchema.safeParse({})
     expect(result.success).toBe(true)
+  })
+
+  it('fails the whole record when any entry is pre-migration shape', () => {
+    // z.record has no per-key recovery, so one legacy entry invalidates the file
+    // and StateService falls back to the `{}` default for the entire map. That
+    // all-or-nothing behaviour is what makes the migration safe — see the
+    // read-path test in packages/feature-reminders.
+    const result = ReminderThrottleStateSchema.safeParse({
+      'user-prompt-submit': {
+        lastStagedTurnCount: 5,
+        targetHook: 'UserPromptSubmit',
+        templateContext: { sessionId: 'abc' },
+      },
+      'remember-your-persona': {
+        messagesSinceLastStaging: 7,
+        targetHook: 'UserPromptSubmit',
+      },
+    })
+    expect(result.success).toBe(false)
   })
 })
 

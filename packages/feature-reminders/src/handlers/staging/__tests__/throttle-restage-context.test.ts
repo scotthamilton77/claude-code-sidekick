@@ -20,7 +20,12 @@
  * @see packages/feature-reminders/src/handlers/staging/stage-default-user-prompt.ts
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { StateService } from '@sidekick/core'
 import type {
   DaemonContext,
   HandlerRegistration,
@@ -35,6 +40,7 @@ import {
   createDefaultMetrics,
   MockAssetResolver,
   MockHandlerRegistry,
+  MockLogger,
   MockStagingService,
   MockStateService,
   MockConfigService,
@@ -583,6 +589,7 @@ describe('throttle re-staging serves current asset text', () => {
 
   let handlers: MockHandlerRegistry
   let assets: MockAssetResolver
+  let logger: MockLogger
   let ctx: DaemonContext & { staging: MockStagingService; stateService: MockStateService }
   let handler: HandlerRegistration<HandlerContext>
   let metrics: TranscriptMetrics
@@ -591,6 +598,7 @@ describe('throttle re-staging serves current asset text', () => {
     vi.restoreAllMocks()
 
     handlers = new MockHandlerRegistry()
+    logger = new MockLogger()
     assets = new MockAssetResolver()
     assets.register(`reminders/${ReminderIds.USER_PROMPT_SUBMIT}.yaml`, upsYaml('ORIGINAL text for {{sessionId}}'))
 
@@ -607,6 +615,7 @@ describe('throttle re-staging serves current asset text', () => {
     ctx = createMockDaemonContext({
       handlers,
       assets,
+      logger,
       staging: new MockStagingService(),
       stateService: new MockStateService(),
       config,
@@ -652,8 +661,8 @@ describe('throttle re-staging serves current asset text', () => {
     expect(state.data[ReminderIds.USER_PROMPT_SUBMIT].templateContext).toEqual({ sessionId: SESSION_ID })
   })
 
-  it('skips re-staging (without losing the anchor) when the asset cannot be resolved', async () => {
-    await playTurn(handler, ctx, SESSION_ID, metrics, 5) // anchor
+  it('advances the anchor when the asset cannot be resolved, so retries are bounded to one per interval', async () => {
+    await playTurn(handler, ctx, SESSION_ID, metrics, 5) // anchor at turn 1
     assets.reset()
     // resolveReminder falls back to <cwd>/assets/sidekick — point it at nothing
     vi.spyOn(process, 'cwd').mockReturnValue('/nonexistent')
@@ -663,8 +672,174 @@ describe('throttle re-staging serves current asset text', () => {
       await playTurn(handler, ctx, SESSION_ID, metrics, 5)
     }
 
+    // Nothing is staged, but the anchor MOVES to the turn the failure was seen.
+    // Holding it put would re-enter the resolve branch on every subsequent
+    // UserPrompt — including local-command output, which emits UserPrompt without
+    // advancing turnCount — producing unbounded asset reads and warn logs.
     expect(stageSpy).not.toHaveBeenCalled()
     const state = await createRemindersState(ctx.stateService).reminderThrottle.read(SESSION_ID)
-    expect(state.data[ReminderIds.USER_PROMPT_SUBMIT].lastStagedTurnCount).toBe(1)
+    expect(state.data[ReminderIds.USER_PROMPT_SUBMIT].lastStagedTurnCount).toBe(1 + THRESHOLD)
+
+    // One retry per interval, not one per event: replaying the same turn count
+    // (what a local command does) must not trigger another resolve attempt.
+    const warnsAfterFirstFailure = logger.getLogsByLevel('warn').length
+    expect(warnsAfterFirstFailure).toBe(1)
+    await dispatchTranscriptEvent(handler, 'UserPrompt', ctx, SESSION_ID, metrics)
+    expect(logger.getLogsByLevel('warn')).toHaveLength(warnsAfterFirstFailure)
+
+    // Once the asset is repaired the next interval re-stages normally.
+    assets.register(`reminders/${ReminderIds.USER_PROMPT_SUBMIT}.yaml`, upsYaml('RESTORED text for {{sessionId}}'))
+    for (let turn = 0; turn < THRESHOLD; turn++) {
+      await playTurn(handler, ctx, SESSION_ID, metrics, 5)
+    }
+    expect(stageSpy).toHaveBeenCalledTimes(1)
+    expect(ctx.staging.getRemindersForHook('UserPromptSubmit')[0].additionalContext).toBe(
+      `RESTORED text for ${SESSION_ID}`
+    )
+  })
+})
+
+// ============================================================================
+// Mid-upgrade migration, driven through the production read path
+// ============================================================================
+
+/**
+ * A session already running when the turn-based throttle ships still has the
+ * pre-migration entry shape on disk (`messagesSinceLastStaging` + `cachedReminder`,
+ * no `templateContext`). Asserting the schema in isolation is not enough — what
+ * matters is what the real StateService hands the re-stage handler, because an
+ * entry that survived with an empty context would re-resolve the asset with no
+ * variables and inject a literal `{{sessionId}}` into the user's prompt.
+ *
+ * These tests use the real StateService against a temp directory so the whole
+ * chain runs: JSON on disk -> ReminderThrottleStateSchema.safeParse -> corrupt
+ * recovery -> default value -> handler 6.
+ */
+describe('pre-migration throttle state read through the real StateService', () => {
+  const SESSION_ID = 'migration-session'
+  const THRESHOLD = 2
+
+  /** Entry shape written by the build that shipped before the turn-based rewrite. */
+  const LEGACY_ENTRY = {
+    messagesSinceLastStaging: 7,
+    targetHook: 'UserPromptSubmit',
+    cachedReminder: {
+      name: ReminderIds.USER_PROMPT_SUBMIT,
+      blocking: false,
+      priority: 10,
+      persistent: false,
+      additionalContext: 'stale baked text',
+    },
+  }
+
+  let tmpRoot: string
+  let stateService: StateService
+
+  beforeEach(async () => {
+    vi.restoreAllMocks()
+    tmpRoot = await mkdtemp(join(tmpdir(), 'sidekick-throttle-migration-'))
+    // stateDir: '' selects user scope, where projectRoot is used as the state root as-is.
+    stateService = new StateService(tmpRoot, { stateDir: '' })
+  })
+
+  afterEach(async () => {
+    await rm(tmpRoot, { recursive: true, force: true })
+  })
+
+  /** Write raw JSON to the throttle state path, bypassing write-side validation. */
+  async function seedLegacyState(contents: Record<string, unknown>): Promise<string> {
+    const path = createRemindersState(stateService).reminderThrottle.getPath(SESSION_ID)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, JSON.stringify(contents, null, 2), 'utf-8')
+    return path
+  }
+
+  it('falls back to an empty map instead of surfacing an entry with no template context', async () => {
+    await seedLegacyState({ [ReminderIds.USER_PROMPT_SUBMIT]: LEGACY_ENTRY })
+
+    const result = await createRemindersState(stateService).reminderThrottle.read(SESSION_ID)
+
+    expect(result.source).toBe('recovered')
+    expect(result.data).toEqual({})
+  })
+
+  it('drops every entry when only one is pre-migration shape', async () => {
+    // z.record is all-or-nothing: there is no per-key recovery, so a single
+    // legacy entry invalidates the file and the whole map falls back to {}.
+    // That is safe — handler 6 early-returns on an empty map and SessionStart
+    // re-registers each reminder with a real template context.
+    await seedLegacyState({
+      [ReminderIds.USER_PROMPT_SUBMIT]: LEGACY_ENTRY,
+      'remember-your-persona': {
+        lastStagedTurnCount: 3,
+        targetHook: 'UserPromptSubmit',
+        templateContext: { persona_name: 'Skippy' },
+      },
+    })
+
+    const result = await createRemindersState(stateService).reminderThrottle.read(SESSION_ID)
+
+    expect(result.data).toEqual({})
+  })
+
+  it('moves the pre-migration file aside so the next read starts clean', async () => {
+    const path = await seedLegacyState({ [ReminderIds.USER_PROMPT_SUBMIT]: LEGACY_ENTRY })
+
+    await createRemindersState(stateService).reminderThrottle.read(SESSION_ID)
+
+    expect(existsSync(path)).toBe(false)
+    expect(existsSync(`${path}.bak`)).toBe(true)
+  })
+
+  it('never re-stages a reminder carrying an unresolved placeholder after upgrade', async () => {
+    await seedLegacyState({ [ReminderIds.USER_PROMPT_SUBMIT]: LEGACY_ENTRY })
+
+    const handlers = new MockHandlerRegistry()
+    const assets = new MockAssetResolver()
+    assets.register(`reminders/${ReminderIds.USER_PROMPT_SUBMIT}.yaml`, upsYaml('Reminder for {{sessionId}}'))
+
+    const config = new MockConfigService()
+    config.set({
+      features: {
+        reminders: {
+          enabled: true,
+          settings: { reminder_thresholds: { [ReminderIds.USER_PROMPT_SUBMIT]: THRESHOLD } },
+        },
+      },
+    })
+
+    const ctx = createMockDaemonContext({
+      handlers,
+      assets,
+      config,
+      staging: new MockStagingService(),
+      // The real StateService is the point of this suite; the fixture's param is
+      // typed to the mock, so cast at the boundary.
+      stateService: stateService as unknown as MockStateService,
+    }) as DaemonContext & { staging: MockStagingService }
+
+    registerStageDefaultUserPrompt(ctx)
+    const handler = handlers.getHandler('reminders:throttle-restage')!
+
+    const metrics = createDefaultMetrics()
+    for (let turn = 0; turn < THRESHOLD + 2; turn++) {
+      await playTurn(handler, ctx, SESSION_ID, metrics, 5)
+    }
+
+    // Nothing re-staged at all — and in particular nothing containing `{{sessionId}}`.
+    const staged = ctx.staging.getRemindersForHook('UserPromptSubmit')
+    expect(staged).toHaveLength(0)
+
+    // SessionStart re-registers with a real context, and the throttle resumes.
+    const sessionStart = handlers.getHandler('reminders:throttle-register-ups-session-start')!
+    await sessionStart.handler(createSessionStartEvent(SESSION_ID), ctx as unknown as HandlerContext)
+
+    for (let turn = 0; turn < THRESHOLD + 1; turn++) {
+      await playTurn(handler, ctx, SESSION_ID, metrics, 5)
+    }
+
+    const afterRegistration = ctx.staging.getRemindersForHook('UserPromptSubmit')
+    expect(afterRegistration).toHaveLength(1)
+    expect(afterRegistration[0].additionalContext).toBe(`Reminder for ${SESSION_ID}`)
   })
 })
