@@ -228,6 +228,10 @@ export interface TemplateContext {
 /**
  * Default source code file patterns for verify-completion triggering.
  * Uses glob patterns matched against file paths.
+ *
+ * Entries prefixed with `!` are exclusions and always win over the positive
+ * patterns, regardless of order — see `matchesFilePatterns`. Keep in sync with
+ * `assets/sidekick/defaults/features/reminders.defaults.yaml`.
  */
 export const DEFAULT_SOURCE_CODE_PATTERNS = [
   // TypeScript/JavaScript
@@ -269,6 +273,15 @@ export const DEFAULT_SOURCE_CODE_PATTERNS = [
   '**/tsconfig.json',
   '**/Dockerfile',
   '**/Makefile',
+  // Exclusions — content assets (prose, personas, prompt templates, fixtures)
+  // rather than build-affecting configuration. Non-YAML/TOML files under these
+  // directories are deliberately still treated as source.
+  '!**/assets/**/*.yaml',
+  '!**/assets/**/*.yml',
+  '!**/assets/**/*.toml',
+  '!**/content/**/*.yaml',
+  '!**/content/**/*.yml',
+  '!**/content/**/*.toml',
 ]
 
 /**

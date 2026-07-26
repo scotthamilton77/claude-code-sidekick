@@ -13,7 +13,15 @@ settings:
 
   # Per-reminder throttle thresholds.
   # Maps reminder ID to minimum conversation messages (user + assistant turns)
-  # between injections. Only applies to reminders with throttle: true in YAML.
+  # between injections.
+  #
+  # This map sets the interval only — it does not decide which reminders are
+  # throttled. Participation is registered in code, by the handler that owns
+  # the reminder, via registerThrottledReminder() (see
+  # packages/feature-reminders/src/handlers/staging/throttle-utils.ts).
+  # A `throttle:` field in a reminder's own YAML has no effect, and an entry
+  # here for a reminder that never registers is silently ignored.
+  # The three reminders below are the ones currently registered.
   reminder_thresholds:
     user-prompt-submit: 10
     remember-your-persona: 20
@@ -51,6 +59,13 @@ settings:
   # Uses picomatch syntax: https://github.com/micromatch/picomatch
   # Only edits to files matching these patterns will stage the reminder.
   # Documentation files (*.md) are excluded by default.
+  #
+  # Prefix an entry with "!" to exclude. Exclusions always win regardless of
+  # order, so a path matched by a "!" entry never stages the reminder even if
+  # an earlier entry matched it. Use this to carve out content directories
+  # whose YAML/TOML is data, not build-affecting configuration.
+  # Array merge strategy: replace (project/user config replaces defaults
+  # entirely) — a project override must restate the exclusions it wants.
   source_code_patterns:
     # TypeScript/JavaScript
     - "**/*.ts"
@@ -91,6 +106,18 @@ settings:
     - "**/tsconfig.json"
     - "**/Dockerfile"
     - "**/Makefile"
+    # Exclusions — content assets, not code.
+    # YAML/TOML living under an assets/ or content/ directory is prose or data
+    # (copy, personas, prompt templates, fixtures); editing it does not change
+    # what build/typecheck/test/lint would report. Non-YAML files under those
+    # directories are deliberately still treated as source.
+    # Add your own project's content directories here.
+    - "!**/assets/**/*.yaml"
+    - "!**/assets/**/*.yml"
+    - "!**/assets/**/*.toml"
+    - "!**/content/**/*.yaml"
+    - "!**/content/**/*.yml"
+    - "!**/content/**/*.toml"
 
   # Maximum re-evaluation cycles for non-blocking verification.
   # When verify-completion fires but doesn't block (e.g., ASKING_QUESTION),

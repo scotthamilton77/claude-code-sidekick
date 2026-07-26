@@ -49,9 +49,9 @@ Controls automated reminders during development. Includes a per-tool **verificat
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `pause_and_reflect_threshold` | number | 60 | Tool calls per turn before pause-and-reflect fires |
-| `reminder_thresholds.<id>` | number | varies | Per-reminder throttle in conversation messages (only applies to throttled reminders; see [VERIFICATION-TOOLS.md](VERIFICATION-TOOLS.md)) |
+| `reminder_thresholds.<id>` | number | varies | Per-reminder throttle in conversation messages (sets the interval only; throttle participation is registered in code, not in YAML — see [VERIFICATION-TOOLS.md](VERIFICATION-TOOLS.md)) |
 | `command_runners[].prefix` | array | [...] | Bash prefixes (`uv run`, `npx`, …) that trigger unanchored tool-pattern matching |
-| `source_code_patterns` | array | [...] | Glob patterns triggering verify-completion |
+| `source_code_patterns` | array | [...] | Glob patterns triggering verify-completion; `!`-prefixed entries exclude (defaults exclude YAML/TOML under `assets/` and `content/`) |
 | `max_verification_cycles` | number | -1 | Re-eval limit (`-1`=unlimited, `0`=disabled, positive=exact limit) |
 | `verification_tools.<cat>.*` | object | (see ref) | Per-category verification tracking — full reference in [VERIFICATION-TOOLS.md](VERIFICATION-TOOLS.md) |
 | `completion_detection.enabled` | boolean | true | Smart completion classification |

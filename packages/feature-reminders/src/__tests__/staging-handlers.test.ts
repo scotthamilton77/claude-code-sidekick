@@ -39,6 +39,7 @@ import {
 } from '../handlers/staging/stage-persona-reminders'
 import { getGitFileStatus } from '@sidekick/core'
 import { createRemindersState } from '../state'
+import { DEFAULT_SOURCE_CODE_PATTERNS } from '../types'
 
 // Mock @sidekick/core — preserves all other exports, mocks specific functions
 vi.mock('@sidekick/core', async (importOriginal) => {
@@ -1882,6 +1883,70 @@ additionalContext: "Standard user prompt reminder"
       await bashHandler?.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
 
       expect(staging.getRemindersForHook('Stop')).toHaveLength(0)
+    })
+
+    describe('source_code_patterns exclusions', () => {
+      /**
+       * Opt YAML into a tool's clearing_patterns so the only thing standing
+       * between a YAML change and a staged reminder is source_code_patterns.
+       */
+      function configureYamlAwareVerification(): void {
+        ;(ctx.config as MockConfigService).set({
+          features: {
+            reminders: {
+              enabled: true,
+              settings: {
+                source_code_patterns: DEFAULT_SOURCE_CODE_PATTERNS,
+                verification_tools: {
+                  build: {
+                    enabled: true,
+                    patterns: [{ tool_id: 'pnpm-build', tool: 'pnpm build', scope: 'project' }],
+                    clearing_threshold: 3,
+                    clearing_patterns: ['**/*.ts', '**/*.yaml'],
+                  },
+                },
+              },
+            },
+          },
+        })
+      }
+
+      async function runBashChange(changedFile: string): Promise<string[]> {
+        registerStageBashChanges(ctx)
+
+        mockGetGitFileStatus.mockResolvedValue([])
+        const baselineHandler = handlers.getHandler('reminders:git-baseline-capture')
+        await baselineHandler?.handler(
+          createUserPromptSubmitEvent(),
+          ctx as unknown as import('@sidekick/types').HandlerContext
+        )
+
+        mockGetGitFileStatus.mockResolvedValue([changedFile])
+        const bashHandler = handlers.getHandler('reminders:stage-stop-bash-changes')
+        const event = createToolResultEvent({ turnCount: 1, toolsThisTurn: 1, toolCount: 1 }, 'Bash')
+        await bashHandler?.handler(event, ctx as unknown as import('@sidekick/types').HandlerContext)
+
+        return staging.getRemindersForHook('Stop').map((r) => r.name)
+      }
+
+      it('does not stage for a content YAML asset', async () => {
+        configureYamlAwareVerification()
+        expect(await runBashChange('assets/sidekick/personas/marvin.yaml')).toHaveLength(0)
+      })
+
+      it('still stages for a config YAML outside the excluded directories', async () => {
+        configureYamlAwareVerification()
+        const names = await runBashChange('config/app.yaml')
+        expect(names).toContain('verify-completion')
+        expect(names).toContain('vc-build')
+      })
+
+      it('still stages for non-YAML files inside an excluded directory', async () => {
+        configureYamlAwareVerification()
+        const names = await runBashChange('assets/scripts/render.ts')
+        expect(names).toContain('verify-completion')
+        expect(names).toContain('vc-build')
+      })
     })
 
     it('skips when no baseline exists (daemon restart mid-turn)', async () => {

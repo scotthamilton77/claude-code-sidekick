@@ -12,7 +12,7 @@ import { getGitFileStatus, logEvent } from '@sidekick/core'
 import { ReminderEvents } from '../../events.js'
 import { isDaemonContext, isHookEvent, isTranscriptEvent } from '@sidekick/types'
 import type { DaemonContext, VerificationToolsState } from '@sidekick/types'
-import picomatch from 'picomatch'
+import { matchesFilePatterns } from '../../file-pattern-matcher.js'
 import { stageToolsForFiles } from './track-verification-tools.js'
 import { checkShouldReactivate } from './staging-handler-utils.js'
 import { ReminderIds, getRemindersConfig } from '../../types.js'
@@ -135,9 +135,9 @@ export function registerStageBashChanges(context: RuntimeContext): void {
         return
       }
 
-      // Filter through source code patterns
+      // Filter through source code patterns (honours `!` exclusions)
       const config = getRemindersConfig(context.config)
-      const sourceMatches = newFiles.filter((f) => picomatch.isMatch(f, config.source_code_patterns))
+      const sourceMatches = newFiles.filter((f) => matchesFilePatterns(f, config.source_code_patterns))
 
       if (sourceMatches.length === 0) {
         logEvent(
