@@ -9,4 +9,6 @@ priority: 5
 persistent: false
 
 additionalContext: |
-  {{caveman_directive}}
+  <agent-persona-change>
+    {{caveman_directive}}
+  </agent-persona-change>

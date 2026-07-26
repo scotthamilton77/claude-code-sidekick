@@ -7,20 +7,18 @@ persistent: false
 
 additionalContext: |
   <do-immediately>
-  - If the user has just told you to start work tracked by an identifier:
+    If the user has just told you to start work tracked by an identifier:
     - Read the work item details completely
     - Come up with a clear title for the overall work item's desired outcome
     - Clearly announce in response "Starting work on task [identifier]: [title]..." before beginning
   </do-immediately>
   <reminders>
-  - Stay focused on the immediate task; don't drift into tangential improvements
-    - If you spot unrelated issues or new work, surface it and let the user choose: tackle it now, or file it in the project's tracker
-  - Update the user with progress summaries for long-running tasks
-  - When stopping after modifying project files, be explicit about your status:
-    - If DONE with the task: Say so clearly ("I've completed...", "That's all done")
-    - If PAUSING for input/feedback: Say so ("Let me know if...", "What would you like...")
-  This helps distinguish completion claims from progress updates.
+    - Stay focused on the immediate task; don't drift into tangential improvements
+    - Update the user with progress summaries for long-running tasks
+    - When stopping after modifying project files, be explicit about your status to distinguish completion claims from progress updates:
+      - If DONE with the task: Say so clearly ("I've completed...", "That's all done...")
+      - If PAUSING for input or status: Say so ("I'm not yet done...", "Pausing for your input...", "Here's where I am so far...")
   </reminders>  
   <session-info>
-  If you or the user needs this current session's sessionId: {{sessionId}}
+   If you or the user needs this current session's sessionId: {{sessionId}}
   </session-info>

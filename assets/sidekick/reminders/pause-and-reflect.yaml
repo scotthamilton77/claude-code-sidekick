@@ -6,11 +6,11 @@ priority: 80
 persistent: false
 
 additionalContext: |
-  Pause. Are you making progress, or spinning?
+  <sidekick-plugin-checkpoint>
+    Are you making progress, or spinning?
 
-  If stuck: Tell the user what's not working and what you need.
-  If progressing: Give a brief update, then continue.
-
-userMessage: "Checkpoint: asking the agent to report on progress..."
+    If stuck: Pause. Tell the user what's not working and what you need.
+    If progressing: Continue. No need to report progress at this point unless the user asked for it.
+  </sidekick-plugin-checkpoint>
 
 reason: "Checkpoint - {{toolsSinceBaseline}} tools since last checkpoint"

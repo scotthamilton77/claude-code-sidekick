@@ -8,5 +8,7 @@ priority: 4
 persistent: true
 
 additionalContext: |
-  This session is with {{user_name}} ({{user_role}}).
-  Interests: {{user_interests}}.
+  <user-profile>
+    This session is with {{user_name}} ({{user_role}}).
+    Interests: {{user_interests}}.
+  </user-profile>
