@@ -356,12 +356,29 @@ pnpm sidekick ui
 ### Logs
 
 Sidekick writes structured logs (pino JSON) outside the repo, to
-`~/.sidekick/projects/<encoded-id>/logs/` — `sidekick.*.log` from the CLI, `sidekickd.*.log` from the
-daemon. `<encoded-id>` is the absolute project root with `/` replaced by `-`:
+`<stateRoot>/logs/` — `sidekick.<n>.log` from the CLI, `sidekickd.<n>.log` from the daemon. The `<n>`
+is a rotation counter written by pino-roll (`sidekick.1.log`, `sidekick.2.log`, …); this directory holds
+no file at the bare `sidekick.log`. (Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and *do* use bare filenames.)
+
+State is keyed per project path, so **a linked git worktree gets its own `<stateRoot>`** — and any hook
+or CLI call firing there creates it. Its existence therefore tells you nothing about whether the logs you
+want are inside it; in a worktree they are usually still under the main checkout's state root. Let the
+CLI resolve which directory actually holds them rather than composing the path yourself.
+
+Ask the CLI for the directory instead of deriving it. `--field=effectiveLogsDir` resolves straight to the
+logs directory that actually holds rotated logs, so you never append `/logs` to a root or decide which
+root is live. Two notes: `pnpm --silent` is required, because pnpm's banner goes to **stdout** and would
+corrupt the captured value; and to inspect a *different* project than the current one, add
+`--project-dir=/abs/path`. Run `pnpm --silent sidekick paths` bare to see every resolved path plus a
+guide to the keys.
 
 ```bash
-STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
-tail -f "$STATE_DIR"/logs/sidekick.*.log
+LOGS_DIR=$(pnpm --silent sidekick paths --field=effectiveLogsDir)
+
+# Tail the newest log file. Rotation (2MB, 2 files kept) renames the target, so a long-running
+# tail goes silent once the log rolls — re-run this command to follow the new file.
+tail -f "$(ls -t "$LOGS_DIR"/sidekick.*.log | head -1)"
 
 # Enable debug logging
 # Option 1: Environment variable

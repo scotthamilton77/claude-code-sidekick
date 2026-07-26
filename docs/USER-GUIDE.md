@@ -39,7 +39,7 @@ The wizard walks through seven steps:
 
 1. **Plugin installation** -- installs the marketplace and plugin (offers scope selection: user, project, or local).
 2. **Statusline** -- configures the Claude Code status bar (user or project scope).
-3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets and machine-local overrides (`.env`, `.env.local`, `*.local.yaml`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
+3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets and machine-local overrides (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
 4. **API key configuration** -- configures your OpenRouter API key for all LLM features.
 5. **Persona features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-configuration** -- whether Sidekick should auto-configure when you enter a new project.
@@ -79,7 +79,7 @@ The wizard walks through seven steps:
 
 1. **Plugin Installation** -- verifies the marketplace and plugin are installed; offers to install if missing.
 2. **Statusline Configuration** -- user-level (`~/.claude/settings.json`, works everywhere) or project-level (`.claude/settings.local.json`, this project only).
-3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, and `*.local.yaml`. Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
+3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, `*.local.yaml`, and `assets.local/`. Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
 4. **API Key Configuration** -- configures your OpenRouter API key for all LLM features (session titles, topic classification, completion detection, and persona messages).
 5. **Persona Features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-Configuration** -- whether Sidekick should auto-configure when you enter a new project. Only available when the plugin is installed at user scope, since auto-configure relies on hooks firing globally.
@@ -744,16 +744,24 @@ snarky_welcome_examples:
 
 ### Logs
 
-Logs are **not** written into your repo. Each project logs to `~/.sidekick/projects/<encoded-id>/logs/`,
-where `<encoded-id>` is the absolute project root with `/` replaced by `-`. CLI logs are `sidekick.*.log`
-and daemon logs are `sidekickd.*.log`.
+Logs are **not** written into your repo. Each project logs to `<stateRoot>/logs/`. CLI logs are
+`sidekick.<n>.log` and daemon logs are `sidekickd.<n>.log`, where `<n>` is a rotation counter — that
+directory holds no file at the bare `sidekick.log`. (Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and do use bare filenames.)
+
+State is keyed per project path, so **a linked git worktree gets its own `<stateRoot>`** — and any hook
+or CLI call firing there creates it. Its existence therefore tells you nothing about whether the logs you
+want are inside it; in a worktree they are usually still under the main checkout's state root. Let the
+CLI resolve which directory actually holds them rather than composing the path yourself.
 
 ```bash
-# Resolve this project's state directory
-STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
+# Resolve the directory that actually holds this project's logs, from any subdirectory.
+# Run `sidekick paths` on its own to see every resolved path plus a guide to the keys.
+LOGS_DIR=$(sidekick paths --field=effectiveLogsDir)
 
-# Tail logs in real time
-tail -f "$STATE_DIR"/logs/sidekick.*.log
+# Tail the newest log file in real time. Logs rotate (2MB, 2 files kept), and rotation renames
+# the target, so a long-running tail goes silent after a roll — re-run this to follow the new file.
+tail -f "$(ls -t "$LOGS_DIR"/sidekick.*.log | head -1)"
 
 # Enable debug logging via YAML config
 # Add to .sidekick/core.yaml or .sidekick/core.local.yaml:
@@ -849,7 +857,9 @@ sidekick daemon kill
 sidekick daemon start
 ```
 
-Check for stale socket files in `/tmp/` (named `sidekick-*.sock`). The `uninstall` command removes these.
+Check for stale socket files named `sidekick-*.sock`. They live in `$XDG_RUNTIME_DIR` on Linux and in
+the OS temp directory everywhere else — on macOS that is a per-user path under `/var/folders/.../T`, not
+`/tmp`. Run `echo $TMPDIR` to find it. The `uninstall` command removes these.
 
 ### Directory Layout
 
@@ -860,26 +870,28 @@ is per-machine and lives outside it.
 
 ```
 .sidekick/
-  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml
+  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml, assets.local/
   core.yaml                 # Config overrides (also llm/transcript/features.yaml)
   core.local.yaml           # Machine-local overrides (untracked)
   assets/                   # Project asset overrides: reminders/, prompts/, personas/
-  assets.local/             # Untracked asset overrides
+  assets.local/             # Machine-local asset overrides (untracked)
   .env                      # API keys, project-level (untracked)
 ```
 
 **Project runtime state** -- `~/.sidekick/projects/<encoded-id>/`, outside the repo. `<encoded-id>` is the
 absolute project root with `/` replaced by `-`, so `/Users/you/code/app` becomes
-`-Users-you-code-app` (the same encoding Claude Code uses for `~/.claude/projects/`):
+`-Users-you-code-app`. This resembles Claude Code's `~/.claude/projects/` encoding but is not identical:
+Claude Code also replaces `.`, Sidekick replaces only `/`. Run `sidekick paths` to see the resolved value
+rather than deriving it by hand:
 
 ```
 ~/.sidekick/projects/<encoded-id>/
   registry.json             # Project registration for UI discovery
   setup-status.json         # Setup wizard state
-  sidekickd.pid             # Daemon PID (also acts as a lock)
+  sidekickd.pid             # Daemon PID (plain file, not a lock)
   sidekickd.token           # IPC auth token (mode 0600)
-  sidekickd.lock            # Daemon startup serialization
-  logs/                     # sidekick.*.log (CLI), sidekickd.*.log (daemon)
+  sidekickd.lock            # Daemon startup serialization (the actual mutual-exclusion lock)
+  logs/                     # sidekick.<n>.log (CLI), sidekickd.<n>.log (daemon)
   state/                    # Project-global state: daemon-health.json, daemon-status.json, ...
   sessions/
     <session-id>/

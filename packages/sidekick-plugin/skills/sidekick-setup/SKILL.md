@@ -381,9 +381,14 @@ cat .sidekick/features.yaml
 #   global:
 #     debugDumpEnabled: true
 
-# Check daemon logs (runtime state lives outside the repo)
-STATE_DIR=~/.sidekick/projects/$(pwd | tr '/' '-')
-tail -f "$STATE_DIR"/logs/sidekickd.*.log
+# Check daemon logs (runtime state lives outside the repo).
+# Resolves the directory that actually holds the logs, from any subdirectory.
+# Run `sidekick paths` on its own to see every resolved path plus a guide to the keys.
+LOGS_DIR=$(sidekick paths --field=effectiveLogsDir)
+
+# Tail the newest log file. Logs rotate (2MB, 2 files kept) and rotation renames the
+# target, so a long-running tail goes silent after a roll — re-run it to follow the new file.
+tail -f "$(ls -t "$LOGS_DIR"/sidekickd.*.log | head -1)"
 ```
 
 ## Related skills

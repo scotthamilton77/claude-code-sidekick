@@ -18,12 +18,12 @@ Staged reminders, session state, and logs are **runtime state**: they do **not**
 per-project state directory `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the
 absolute project root path with every `/` replaced by `-`.
 
-Run this once, **from the project root**, in the shell you will use for the verification commands
-below:
+Run this once, in the shell you will use for the verification commands below. It works from any
+directory, including a linked worktree — ask the CLI rather than deriving the path by hand:
 
 ```bash
 # Per-project runtime state lives outside the repo:
-STATE_DIR=~/.sidekick/projects/$(pwd | sed 's|/|-|g')
+STATE_DIR=$(pnpm --silent sidekick paths --field=effectiveStateRoot)
 ls "$STATE_DIR"   # sanity check: expect sessions/ state/ logs/
 ```
 

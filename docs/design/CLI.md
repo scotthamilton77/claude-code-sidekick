@@ -270,7 +270,7 @@ When a daemon process ends, it should clean up its own PID files (project- and u
 
 **Phase 2: Post-Config (Full Pino Logger)**
 - Replace minimal logger with full `pino` instance configured from loaded config.
-- **Destination**: `<stateRoot>/logs/sidekick.log` (rotated; daemon-sourced events go to `sidekickd.log`). See `docs/design/STRUCTURED-LOGGING.md` for rotation policy.
+- **Destination**: `<stateRoot>/logs/sidekick.<n>.log`, where `<n>` is the rotation counter `pino-roll` always writes into the filename — that directory holds no file at the bare `sidekick.log`. Daemon-sourced events go to the `sidekickd.<n>.log` stream. (Per-session logs under `<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and do use bare filenames.) See `docs/design/STRUCTURED-LOGGING.md` for rotation policy.
 - **Session Correlation**: Each log record includes `context.session_id` for filtering/aggregation.
 - Respects user settings: log level, format, redaction rules.
 - Logger facade ensures transparent transition (code doesn't need to know which phase).

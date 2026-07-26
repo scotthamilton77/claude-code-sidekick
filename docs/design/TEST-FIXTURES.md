@@ -61,9 +61,16 @@ export function createMockContext(overrides: Partial<RuntimeContext> = {}): Runt
       projectDir: '/mock/project',
       userConfigDir: '/mock/home/.sidekick',
       projectConfigDir: '/mock/project/.sidekick',
-      // Runtime state is NOT under the project tree. Tests that exercise it
-      // supply projectStateDir explicitly, e.g. projectStateDir('/mock/project')
-      // => '/mock/home/.sidekick/projects/-mock-project'.
+      // Runtime state is NOT under the project tree. Tests that exercise it supply
+      // projectStateDir explicitly, and MUST pass the home as the second argument:
+      //   projectStateDir('/mock/project', '/mock/home')
+      //     => '/mock/home/.sidekick/projects/-mock-project'
+      //
+      // WARNING: never call the one-argument form in a test. `home` defaults to
+      // os.homedir() (see resolveHome in packages/sidekick-core/src/sidekick-paths.ts),
+      // so projectStateDir('/mock/project') resolves under the DEVELOPER'S REAL HOME
+      // — and any test that cleans up by removing its state root would delete real
+      // Sidekick state. The explicit home is what keeps the path inside the fixture.
     },
     ...overrides
   };

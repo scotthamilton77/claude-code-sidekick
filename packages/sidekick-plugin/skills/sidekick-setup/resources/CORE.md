@@ -76,7 +76,7 @@ Components inherit `logging.level` if not listed. Component names match the key 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `paths.state` | string | `.sidekick` | **Inert — do not use.** Accepted by the schema but read by nothing. The state location is derived, not configured: `~/.sidekick/projects/<encoded-id>/` (project scope) or `~/.sidekick/` (user scope). |
-| `paths.assets` | string | (auto) | Override bundled assets location |
+| `paths.assets` | string | (auto) | **Inert — do not use.** Accepted by the schema but read by nothing. The assets location is derived, not configured: `getDefaultAssetsDir()` locates the bundled defaults, and overrides come from the asset cascade layers (see `buildCascadeLayers` in `packages/sidekick-core/src/assets.ts`). |
 
 ### Daemon
 
@@ -136,7 +136,7 @@ development:
 | `SIDEKICK_LOG_LEVEL` | `core.logging.level` |
 | `SIDEKICK_LOG_FORMAT` | `core.logging.format` |
 | `SIDEKICK_STATE_PATH` | `core.paths.state` (inert — see Paths above; setting it has no effect) |
-| `SIDEKICK_ASSETS_PATH` | `core.paths.assets` |
+| `SIDEKICK_ASSETS_PATH` | `core.paths.assets` (inert — see Paths above; setting it has no effect) |
 | `SIDEKICK_DEVELOPMENT_ENABLED` | `core.development.enabled` |
 
 ## Notes

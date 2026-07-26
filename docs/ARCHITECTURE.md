@@ -69,13 +69,15 @@ The CLI and Daemon operate as **separate processes** with distinct responsibilit
 
 | Component      | Responsibilities                                                     | Log File                        |
 | -------------- | -------------------------------------------------------------------- | ------------------------------- |
-| **CLI**        | Synchronous hook responses, reads staged files, logs events          | `<stateRoot>/logs/sidekick.log`  |
-| **Daemon** | Async background work (LLM calls, transcript analysis), stages files | `<stateRoot>/logs/sidekickd.log` |
-| **Transcript** | Transcript-derived events (distinct event schema, same daemon sink)  | `<stateRoot>/logs/sidekickd.log` |
+| **CLI**        | Synchronous hook responses, reads staged files, logs events          | `<stateRoot>/logs/sidekick.<n>.log`  |
+| **Daemon** | Async background work (LLM calls, transcript analysis), stages files | `<stateRoot>/logs/sidekickd.<n>.log` |
+| **Transcript** | Transcript-derived events (distinct event schema, same daemon sink)  | `<stateRoot>/logs/sidekickd.<n>.log` |
 
 `<stateRoot>` is the per-project state dir `~/.sidekick/projects/<encoded-id>/` — outside the repo. Log
-routing is by event source: `cli` → `sidekick.log`, everything else → `sidekickd.log`
-(`log-events.ts`). Rotation adds a numeric infix on disk (`sidekick.3.log`).
+routing is by event source: `cli` → the `sidekick` stream, everything else → the `sidekickd` stream
+(`log-events.ts`). `<n>` is the rotation counter `pino-roll` always writes into the filename
+(`sidekick.3.log`); `<stateRoot>/logs/` holds no file at the bare `sidekick.log`. Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink that does use bare filenames.
 
 **Communication**: CLI sends events to Daemon via IPC (fire-and-forget). Daemon "responds" by staging files that CLI reads on subsequent hook invocations.
 
