@@ -489,8 +489,13 @@ describe('orchestrateSideEffects', () => {
     // fixture leaves the artifact absent, so `!hasResume` alone accounts for
     // the generation and `pivot_detected` can be deleted without a single
     // failure. Seeding the artifact makes the pivot the only live trigger.
+    // Schema-shaped, not just present: ResumeMessageStateSchema rejects a bare
+    // {message,timestamp} and the accessor then hands back its `null` default,
+    // which would leave `!hasResume` true and the pivot arm still uncovered.
     stateService.setStored(stateService.sessionStatePath(SESSION_ID, 'resume-message.json'), {
-      message: 'A resume from an earlier cycle',
+      last_task_id: null,
+      session_title: 'Old Title',
+      snarky_comment: 'A resume from an earlier cycle',
       timestamp: new Date().toISOString(),
     })
     const current = createMockSummary()
