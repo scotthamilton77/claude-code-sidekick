@@ -124,13 +124,20 @@ async function seedOutgoingPersonaArtifacts(sup: DaemonSup, sessionId: string): 
 }
 
 /** Read straight from disk, bypassing any StateService cache. */
-async function readSnarkyMessage(sup: DaemonSup, sessionId: string): Promise<string | null> {
+async function readSnarkyArtifact(
+  sup: DaemonSup,
+  sessionId: string
+): Promise<{ message?: string; staged?: boolean } | null> {
   try {
     const raw = await fs.readFile(snarkyPathFor(sup, sessionId), 'utf-8')
-    return (JSON.parse(raw) as { message?: string }).message ?? null
+    return JSON.parse(raw) as { message?: string; staged?: boolean }
   } catch {
     return null
   }
+}
+
+async function readSnarkyMessage(sup: DaemonSup, sessionId: string): Promise<string | null> {
+  return (await readSnarkyArtifact(sup, sessionId))?.message ?? null
 }
 
 describe('Daemon statusline-gate wiring', () => {
@@ -174,6 +181,33 @@ describe('Daemon statusline-gate wiring', () => {
 
     expect(generators.snarky).toHaveBeenCalledTimes(1)
     expect(generators.resume).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the placeholder to a NON-GATED user for the whole regeneration window', async () => {
+    // The placeholder is a bridge: it exists so the OUTGOING persona's snark is
+    // not still on screen while the incoming one is being generated. Marking it
+    // `staged` must not make it invisible, and retiring the artifact by deleting
+    // it — the way resume is retired — would blank the slot for this user.
+    const { sup } = await createTestDaemon(tmpDir, probeReturning(HAS_STATUSLINE))
+    const sessionId = 'sess-mid-transition'
+
+    await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
+    await seedOutgoingPersonaArtifacts(sup, sessionId)
+
+    // Sample from INSIDE the generator. That is precisely the window a
+    // statusline render lands in: staging has happened, generation has not
+    // finished. Sampling before or after the call would prove nothing about it.
+    let inFlight: { message?: string; staged?: boolean } | null = null
+    generators.snarky.mockImplementation(async () => {
+      inFlight = await readSnarkyArtifact(sup, sessionId)
+      return { success: true }
+    })
+
+    await sup.regenerateMessagesForSession(sessionId)
+
+    expect(generators.snarky).toHaveBeenCalledTimes(1)
+    // Not blank, and not the outgoing persona's message.
+    expect(inFlight).toEqual(expect.objectContaining({ message: STAGED_PLACEHOLDER, staged: true }))
   })
 
   describe('the gate suppresses LLM spend, not local cleanup', () => {

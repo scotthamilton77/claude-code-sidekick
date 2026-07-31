@@ -209,7 +209,7 @@ async function resumeMessageExists(summaryState: SessionSummaryStateAccessors, s
 }
 
 /**
- * Check whether a renderable snarky message already exists for this session.
+ * Check whether a GENERATED snarky message already exists for this session.
  *
  * Answers on CONTENT, not file presence. Unlike the resume descriptor (default
  * `null`), the snarky descriptor's default is the sentinel
@@ -219,12 +219,25 @@ async function resumeMessageExists(summaryState: SessionSummaryStateAccessors, s
  * to every consumer; `result.source` would call a corrupt file 'recovered' and
  * claim an artifact the user cannot see.
  *
+ * The `staged` flag covers the case content alone cannot. A persona change
+ * OVERWRITES `snarky-message.json` with a placeholder — it does not delete it
+ * the way it deletes `resume-message.json` — so the artifact is present and
+ * non-empty while no generated message exists. Reading that as an artifact
+ * strands a gated install on 'Persona changed.' forever: this function runs
+ * after the summary has already consumed the change, so no later cycle sets a
+ * change flag either. A staged placeholder is a bridge, not a message.
+ *
  * This is the recovery arm's only bound: a successful generation writes a
- * non-empty message, which flips this to `true` and stops the retry. It fires
- * at most once per genuinely missing artifact, not once per analysis cycle.
+ * non-empty, non-staged message, which flips this to `true` and stops the
+ * retry. It fires at most once per genuinely missing artifact, not once per
+ * analysis cycle.
  */
-async function snarkyMessageExists(summaryState: SessionSummaryStateAccessors, sessionId: string): Promise<boolean> {
+async function generatedSnarkyMessageExists(
+  summaryState: SessionSummaryStateAccessors,
+  sessionId: string
+): Promise<boolean> {
   const result = await summaryState.snarkyMessage.read(sessionId)
+  if (result.data.staged) return false
   return result.data.message.trim().length > 0
 }
 
@@ -519,8 +532,8 @@ export async function orchestrateSideEffects(
   updatedSummary: SessionSummaryState
 ): Promise<void> {
   // Snarky message: generate when title or intent changed significantly, when
-  // this is the first summary (no previous state exists), OR when no snarky
-  // artifact exists yet.
+  // this is the first summary (no previous state exists), OR when no generated
+  // snarky artifact exists yet.
   //
   // That last disjunct is the recovery arm, symmetric with resume's
   // `!hasResume`. Without it a suppressed cycle is unrecoverable: this function
@@ -530,9 +543,13 @@ export async function orchestrateSideEffects(
   // and the early return below fires before the gate is even consulted — a
   // statusline appearing later would never bring snark back. Resume self-heals
   // for exactly this reason; snarky now does too.
+  //
+  // "Generated" is load-bearing: a persona change stages a placeholder into the
+  // same file, and counting that as an artifact would close this arm on exactly
+  // the path that most needs it.
   const changes = hasSignificantChange(updatedSummary, currentSummary)
   const isInitialAnalysis = !currentSummary
-  const hasSnarky = await snarkyMessageExists(summaryState, sessionId)
+  const hasSnarky = await generatedSnarkyMessageExists(summaryState, sessionId)
   const wantSnarky =
     config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged || !hasSnarky)
 

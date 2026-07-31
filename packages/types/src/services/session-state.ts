@@ -153,6 +153,24 @@ export const SnarkyMessageStateSchema = z.object({
   message: z.string(),
   /** ISO8601 timestamp when generated */
   timestamp: z.string(),
+  /**
+   * True when `message` is the transient placeholder staged by a persona change
+   * rather than a generated message.
+   *
+   * The placeholder is a BRIDGE, not a terminal state: it exists only to stop
+   * the outgoing persona's snark from being displayed while regeneration is in
+   * flight. It is rendered like any other message, so it cannot be told apart
+   * by its content — and unlike `resume-message.json`, which staging deletes,
+   * `snarky-message.json` is overwritten, so absence cannot signal it either.
+   * Without this flag the session-summary recovery arm reads the placeholder as
+   * a real message and never regenerates.
+   *
+   * Defaults to `false`, so artifacts written before this field existed — and
+   * every generated message, which must set it explicitly — read back as real.
+   *
+   * @see packages/sidekick-daemon/src/persona-transition.ts
+   */
+  staged: z.boolean().default(false),
 })
 
 export type SnarkyMessageState = z.infer<typeof SnarkyMessageStateSchema>

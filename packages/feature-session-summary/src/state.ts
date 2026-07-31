@@ -42,6 +42,32 @@ const DEFAULT_COUNTDOWN: SummaryCountdownState = {
 const DEFAULT_SNARKY_MESSAGE: SnarkyMessageState = {
   message: '',
   timestamp: '',
+  staged: false,
+}
+
+// ============================================================================
+// Persona-Transition Placeholder
+// ============================================================================
+
+/**
+ * Text shown in the snarky slot between a persona change and the regenerated
+ * message landing. Rendered like any other snarky message.
+ */
+export const PERSONA_TRANSITION_PLACEHOLDER = 'Persona changed.'
+
+/**
+ * Build the transient snarky placeholder a persona change stages.
+ *
+ * Lives beside the descriptor, not in the daemon that writes it, because the
+ * recovery arm in `handlers/update-summary.ts` has to recognise it: a staged
+ * placeholder must count as "no snarky message yet" so generation is retried,
+ * exactly as the deleted `resume-message.json` does for resume. Both halves of
+ * that contract are therefore defined in one place.
+ *
+ * @see packages/sidekick-daemon/src/persona-transition.ts
+ */
+export function stagedSnarkyMessage(timestamp: string = new Date().toISOString()): SnarkyMessageState {
+  return { message: PERSONA_TRANSITION_PLACEHOLDER, timestamp, staged: true }
 }
 
 // ============================================================================
