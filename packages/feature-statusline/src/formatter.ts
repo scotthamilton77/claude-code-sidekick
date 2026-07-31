@@ -46,6 +46,21 @@ export function formatShowsHiddenAffordance(format: string): boolean {
   return /\{hidden(?:,[^}]*)?\}/.test(format)
 }
 
+/**
+ * The tokens hiding blanks.
+ *
+ * All four are daemon- or LLM-derived: `{personaName}` needs the session state
+ * `SessionStart` writes, `{title}` and `{summary}` need an LLM call, and
+ * `{logs}` counts lines only a running daemon produces. Hiding stops every one
+ * of those, so the tokens would otherwise render permanently stale values.
+ *
+ * Exported because three places have to name the same four and a
+ * hand-maintained copy in each will drift: the render blanks them
+ * (`statusline-service.ts`), the CLI records the fact in the log, and
+ * `sidekick doctor` is where a user with a custom `format:` is told about them.
+ */
+export const HIDDEN_SUPPRESSED_TOKENS = ['personaName', 'title', 'summary', 'logs'] as const
+
 // ============================================================================
 // ANSI Color Codes
 // ============================================================================

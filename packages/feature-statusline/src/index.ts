@@ -58,6 +58,7 @@ export {
   formatDuration,
   formatBranch,
   formatShowsHiddenAffordance,
+  HIDDEN_SUPPRESSED_TOKENS,
   getThresholdStatus,
   type FormatterConfig,
 } from './formatter.js'

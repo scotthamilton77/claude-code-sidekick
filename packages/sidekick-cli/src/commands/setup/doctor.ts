@@ -27,6 +27,8 @@ import {
   toErrorMessage,
   type PluginLivenessStatus,
   configGet,
+  createAssetResolver,
+  getDefaultAssetsDir,
   detectLegacyConfigFiles,
   legacyConfigFileWarning,
   type LegacyConfigFile,
@@ -538,6 +540,59 @@ async function runDoctorFixes(
  * Run the doctor/check mode.
  * Now checks actual config state against cache and updates cache if mismatched.
  */
+/**
+ * The lines telling a hidden project's user why four statusline tokens went
+ * blank, when their own `format:` cannot tell them.
+ *
+ * Hiding blanks `{personaName}`, `{title}`, `{summary}` and `{logs}`. The only
+ * thing on the rendered line that says so is the `{hidden}` token, and that
+ * token ships in the two BUNDLED default formats — so a user on the defaults is
+ * already covered, and a user who overrode `format:` (the feature's primary
+ * documented customisation) is not. They lose four tokens with nothing on
+ * screen to explain it.
+ *
+ * Sidekick does not fix that by editing the user's format string: overriding an
+ * explicit configuration in order to apologise for overriding an explicit
+ * configuration is the same surprise twice. Doctor is the channel instead —
+ * it survives any format string, and `statusline.defaults.yaml` already
+ * promises the user that `sidekick doctor` will say so.
+ *
+ * Returns no lines when the format carries the token, when nothing is hidden
+ * (the caller checks that), or when the config cannot be read — doctor must
+ * stay useful with a broken config, and every other check here does the same.
+ *
+ * @see formatShowsHiddenAffordance in packages/feature-statusline/src/formatter.ts
+ * @see packages/sidekick-cli/src/commands/statusline.ts — the log-side half
+ */
+async function hiddenStatuslineFormatAdvisory(projectDir: string, homeDir: string): Promise<string[]> {
+  try {
+    // An AssetResolver is not optional here: without it `loadConfig` cannot
+    // reach the bundled defaults and fails validation outright, so the read
+    // would silently return nothing for EVERY user — including the ones whose
+    // custom format is the whole reason this advisory exists.
+    const assets = createAssetResolver({
+      defaultAssetsDir: getDefaultAssetsDir(),
+      projectRoot: projectDir,
+      homeDir,
+    })
+    const resolved = configGet('features.statusline.settings.format', { projectRoot: projectDir, homeDir, assets })
+    if (typeof resolved?.value !== 'string') return []
+    const format = resolved.value
+    const { formatShowsHiddenAffordance, HIDDEN_SUPPRESSED_TOKENS } = await import('@sidekick/feature-statusline')
+    if (formatShowsHiddenAffordance(format)) return []
+    return [
+      '  Your statusline format has no {hidden} token, so the rendered line cannot',
+      `  say any of this. While hidden these render empty: ${HIDDEN_SUPPRESSED_TOKENS.map((t) => `{${t}}`).join(', ')}.`,
+      '  Sidekick will not edit a format you configured. To get the affordance back,',
+      '  add {hidden} to features.statusline.settings.format — e.g. "{hidden,suffix=\' | \'}"',
+      '  at the front.',
+    ]
+  } catch {
+    // config absent or invalid — doctor must remain resilient
+    return []
+  }
+}
+
 export async function runDoctor(
   projectDir: string,
   logger: Logger,
@@ -582,6 +637,14 @@ export async function runDoctor(
     stdout.write('  report missing daemons or inactive hooks; that is expected, not a fault.\n')
     if (hiddenVerdict.matchedPath) {
       stdout.write(`  Re-enable with: sidekick project unhide ${hiddenVerdict.matchedPath}\n`)
+    }
+    // Part of the banner, not of the selectable `hidden` check: a user whose
+    // statusline lost four tokens will most plausibly reach for
+    // `--only=statusline`, and gating this behind `--only=hidden` would make
+    // the one explanation available anywhere reachable only by someone who
+    // already knew the answer.
+    for (const line of await hiddenStatuslineFormatAdvisory(projectDir, homeDir)) {
+      stdout.write(`${line}\n`)
     }
     stdout.write('\n')
   } else if (hiddenVerdict.error) {

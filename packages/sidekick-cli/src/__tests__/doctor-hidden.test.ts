@@ -135,4 +135,83 @@ describe('sidekick doctor in a hidden project (real filesystem)', () => {
     expect(output).toContain(projectDir)
     expect(exitCode).toBe(0)
   })
+
+  // ==========================================================================
+  // F15 — the channel that explains statusline suppression to a user whose own
+  // `format:` cannot
+  //
+  // Hiding blanks {personaName}, {title}, {summary} and {logs}. The only thing
+  // on the rendered line that says so is the {hidden} token, and that token
+  // ships in the two BUNDLED defaults — so overriding `format:`, the feature's
+  // primary documented customisation, costs four tokens with no explanation
+  // available anywhere. Doctor is the channel because it survives any format
+  // string; the statusline itself only records the condition in a log nobody
+  // reads. Sidekick does not rewrite the user's format to apologise for it.
+  // ==========================================================================
+
+  describe('the statusline-format advisory', () => {
+    /** Substring identifying the advisory, matched on wording rather than level. */
+    const ADVISORY = 'no {hidden} token'
+
+    function setUserStatuslineFormat(format: string): void {
+      const dir = path.join(homeDir, '.sidekick')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'features.yaml'), `statusline:\n  settings:\n    format: "${format}"\n`, 'utf8')
+    }
+
+    test('fires when the project is hidden and the user format drops {hidden}', async () => {
+      hideProjectDir()
+      setUserStatuslineFormat('{model} | {tokenPercentageActual} | {cwd}')
+
+      const { output } = await doctor('--only=gitignore')
+
+      expect(output).toContain(ADVISORY)
+      // It has to name the remedy and what actually went missing, or it is just
+      // another line of noise in a report the user came to for an answer.
+      expect(output).toContain('features.statusline.settings.format')
+      for (const token of ['personaName', 'title', 'summary', 'logs']) {
+        expect(output, `token ${token}`).toContain(`{${token}}`)
+      }
+    })
+
+    test('rides on the banner, so it is not gated behind --only=hidden', async () => {
+      // A user whose statusline lost four tokens reaches for --only=statusline.
+      // Gating the one available explanation behind --only=hidden would make it
+      // reachable only by someone who already knew the answer.
+      hideProjectDir()
+      setUserStatuslineFormat('{model} | {cwd}')
+
+      const { output } = await doctor('--only=statusline')
+
+      expect(output).toContain(ADVISORY)
+    })
+
+    test('stays silent for a hidden project on the bundled default format', async () => {
+      // Same code path, one variable changed. This is what proves the advisory
+      // keys on the FORMAT rather than merely on hiding.
+      hideProjectDir()
+
+      const { output } = await doctor('--only=gitignore')
+
+      expect(output).toContain('THIS PROJECT IS HIDDEN')
+      expect(output).not.toContain(ADVISORY)
+    })
+
+    test('stays silent when a custom format DOES carry {hidden}', async () => {
+      hideProjectDir()
+      setUserStatuslineFormat("{hidden,suffix=' | '}{model} | {cwd}")
+
+      const { output } = await doctor('--only=gitignore')
+
+      expect(output).not.toContain(ADVISORY)
+    })
+
+    test('stays silent when the project is not hidden, custom format or not', async () => {
+      setUserStatuslineFormat('{model} | {cwd}')
+
+      const { output } = await doctor('--only=gitignore')
+
+      expect(output).not.toContain(ADVISORY)
+    })
+  })
 })

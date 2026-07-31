@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vitest'
 
 import { createAssetResolver, createConfigService, getDefaultAssetsDir } from '@sidekick/core'
 import { handleStatuslineCommand } from '../../commands/statusline.js'
@@ -39,15 +40,21 @@ class CollectingWritable extends Writable {
   }
 }
 
-function createFakeLogger() {
+/**
+ * A Logger whose methods are still Mocks — `advisoryFired()` below reads
+ * `.mock.calls`, which `Logger` does not expose.
+ */
+type FakeLogger = Record<'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'child', Mock>
+
+function createFakeLogger(): FakeLogger {
   return {
-    trace: vi.fn() as any,
-    debug: vi.fn() as any,
-    info: vi.fn() as any,
-    warn: vi.fn() as any,
-    error: vi.fn() as any,
-    fatal: vi.fn() as any,
-    child: vi.fn() as any,
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+    child: vi.fn(),
   }
 }
 
