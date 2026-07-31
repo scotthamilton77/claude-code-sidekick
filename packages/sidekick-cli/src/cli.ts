@@ -43,8 +43,8 @@ To run this command, use dangerouslyDisableSandbox: true in the Bash tool call.
 Example: { "command": "pnpm sidekick daemon status", "dangerouslyDisableSandbox": true }
 `
 import { LogMetricsStateSchema } from '@sidekick/types'
-import type { Logger } from '@sidekick/core'
-import { isInSandbox, toErrorMessage } from '@sidekick/core'
+import type { HiddenProjectVerdict, Logger } from '@sidekick/core'
+import { isInSandbox, isProjectHidden, setSessionLogWriter, toErrorMessage } from '@sidekick/core'
 import { bootstrapRuntime, type RuntimeShell } from './runtime'
 
 interface ParsedArgs {
@@ -427,8 +427,14 @@ export async function routeCommand(context: {
   runtime: RuntimeShell
   hookInput: ParsedHookInput | undefined
   stdout: Writable
+  /**
+   * Hidden-project verdict already resolved by {@link runCli} for the `hook`
+   * command. Passed down rather than recomputed so a non-hidden project pays
+   * for exactly one list read and at most one `git rev-parse` per invocation.
+   */
+  hiddenVerdict?: HiddenProjectVerdict
 }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const { parsed, runtime, hookInput, stdout } = context
+  const { parsed, runtime, hookInput, stdout, hiddenVerdict } = context
 
   runtime.logger.debug('Raw hook input', { hookInput })
 
@@ -501,6 +507,7 @@ Examples:
         correlationId: runtime.correlationId,
         runtime,
         forceDevMode: parsed.forceDevMode,
+        hiddenVerdict,
       },
       runtime.logger,
       stdout
@@ -792,37 +799,82 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
 
   const { runtime, hookInput, parsed } = initResult
 
-  // 2. Initialize session directory (async, no-throw)
+  // 2. Resolve the hidden-project verdict for the automatic surface.
+  //
+  // This has to happen HERE, not inside the hook handler, because runCli writes
+  // per-session state on BOTH sides of routeCommand — the session directory in
+  // step 3, cli-log-metrics.json in step 5 — and logEvent's SessionLogWriter
+  // writes a third file from inside the guard itself. A guard buried in the
+  // handler is bracketed by all three, so a hidden project still accrued one
+  // session directory per session; and because no daemon ever starts there, the
+  // sweep that normally prunes those directories never runs either.
+  //
+  // Scoped to `hook` deliberately: hiding governs AUTOMATIC work. `persona`,
+  // `sessions`, `doctor` and the rest are explicit user commands and keep their
+  // session state. `hook` is the only command Claude Code invokes on its own.
+  // Non-hook commands do not read the hidden list at all, so they pay nothing.
+  //
+  // Also skipped inside a Sidekick-spawned `claude -p` subprocess, which bails
+  // unconditionally at the recursion guard in handleUnifiedHookCommand. Reading
+  // the list there would cost a `git rev-parse` spawn per nested hook on any
+  // machine that has hidden anything — a cost that path exists to avoid — and
+  // buy nothing, since Sidekick only spawns those subprocesses from projects it
+  // is not hidden in.
+  const hiddenVerdict =
+    parsed.command === 'hook' && runtime.projectRoot && process.env.SIDEKICK_SUBPROCESS !== '1'
+      ? isProjectHidden(runtime.projectRoot, { homeDir: runtime.homeDir, logger: runtime.logger })
+      : undefined
+  const hidden = hiddenVerdict?.hidden ?? false
+
+  // 3. Initialize session directory (async, no-throw)
   const sessionId = parsed.sessionIdArg ?? hookInput?.sessionId
 
   // Bind sessionId to logger context so all subsequent logs include it
   // Also load existing log counts for cross-invocation accumulation
   if (sessionId) {
     runtime.bindSessionId(sessionId)
-    await runtime.loadExistingLogCounts(sessionId)
+    // Skipped when hidden: nothing will be persisted in step 5, so the counters
+    // have no consumer and the file being read never exists.
+    if (!hidden) {
+      await runtime.loadExistingLogCounts(sessionId)
+    }
   }
 
-  await initializeSession({
-    sessionId,
-    stateService: runtime.stateService,
-    logger: runtime.logger,
-  })
+  if (hidden) {
+    // Detach the per-session NDJSON writer. The suppression breadcrumb emitted
+    // by the guard downstream goes through logEvent, which would otherwise
+    // mkdir sessions/<id>/ and open sidekick.log inside it — recreating exactly
+    // the directory this branch exists to avoid. The breadcrumb survives: the
+    // logger.info half of logEvent still records it, carrying the bound
+    // sessionId, so "hidden on purpose" and "broken" stay distinguishable.
+    setSessionLogWriter(null)
+  } else {
+    await initializeSession({
+      sessionId,
+      stateService: runtime.stateService,
+      logger: runtime.logger,
+    })
+  }
 
-  // 3. Route command to appropriate handler
+  // 4. Route command to appropriate handler
   // Note: daemon startup is handled inside handleUnifiedHookCommand (after auto-configure)
   const result = await routeCommand({
     parsed,
     runtime,
     hookInput,
     stdout,
+    hiddenVerdict,
   })
 
-  // 4. Persist CLI log metrics (async, no-throw)
-  if (sessionId) {
+  // 5. Persist CLI log metrics (async, no-throw).
+  // Never in a hidden project: the file lives in the per-session directory that
+  // step 3 deliberately did not create, and its only consumer is the {logs}
+  // statusline token, which is blanked when hidden.
+  if (sessionId && !hidden) {
     await persistCliLogMetrics(runtime.stateService, sessionId, runtime.getLogCounts(), runtime.logger)
   }
 
-  // 5. Flush logger to ensure async file transport writes complete
+  // 6. Flush logger to ensure async file transport writes complete
   await runtime.logger.flush()
 
   return result

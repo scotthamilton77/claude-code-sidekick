@@ -28,6 +28,7 @@ import {
   updateDaemonHealth,
 } from '@sidekick/core'
 import { checkDevModeConflict } from '../utils/dev-mode-guard.js'
+import type { HiddenProjectVerdict } from '@sidekick/core'
 import type { HookName, ParsedHookInput } from '@sidekick/types'
 import type { RuntimeShell } from '../runtime.js'
 import { handleHookCommand, type HookResponse } from './hook.js'
@@ -270,6 +271,14 @@ export interface HookCommandOptions {
   runtime: RuntimeShell
   /** Signal from dev-mode hooks: bypass conflict detection and auto-correct devMode flag if needed */
   forceDevMode?: boolean
+  /**
+   * Hidden-project verdict already resolved by `runCli`, which needs the answer
+   * before this function is reached in order to skip session-state creation.
+   * Supplied on the production path so the list is read once per invocation;
+   * omitted, this function resolves it itself so a direct caller cannot end up
+   * running a hidden project's hook.
+   */
+  hiddenVerdict?: HiddenProjectVerdict
 }
 
 /**
@@ -474,23 +483,35 @@ export async function handleUnifiedHookCommand(
 
   const { projectRoot, hookInput, correlationId, runtime, forceDevMode } = options
 
-  // Hidden-project guard. THE chokepoint for daemon suppression.
+  // Hidden-project guard. THE chokepoint for DAEMON suppression — and only for
+  // daemon suppression. It is not the chokepoint for state.
   //
   // Every automatic daemon interaction in the product funnels through this
   // function: `ensureDaemonForHook` below is the only thing that spawns a
   // daemon outside an explicit `sidekick daemon|persona|dev-mode|uninstall`
   // command, and all IPC happens downstream of it in `handleHookCommand`.
   // Returning here — before auto-configure, before spawn, before any socket
-  // exists — is what makes hiding actually free: no pid file, no socket, no
-  // ~/.sidekick/daemons/<hash>.pid, no LLM call, no state written.
+  // exists — is what makes hiding free of daemon cost: no pid file, no socket,
+  // no ~/.sidekick/daemons/<hash>.pid, no LLM call.
   //
-  // Placed immediately after the subprocess guard and before anything with a
-  // side effect, for the same reason that guard is where it is.
+  // What this guard CANNOT do is stop state being written, because it does not
+  // bracket the writers. `runCli` creates the per-session state directory
+  // BEFORE routing reaches this function and persists cli-log-metrics.json
+  // AFTER it returns, and the `logEvent` call below writes a per-session NDJSON
+  // log. That is why the verdict is resolved up in `runCli` and handed down:
+  // suppressing the daemon here while `runCli` suppresses the state writes is
+  // one decision applied in two places, not two decisions. Do not "simplify"
+  // this by resolving the verdict only here — that reintroduces an unbounded
+  // accrual of session directories that nothing ever prunes, since the pruning
+  // sweep belongs to the daemon that hiding stops from ever starting.
+  //
+  // Resolved locally when the caller did not supply a verdict, so no direct
+  // caller of this function can run a hidden project's hook by accident.
   //
   // `{}` is the Claude Code "nothing to say" response — never an error, never
   // a stall. Fails safe: an unreadable hidden list yields hidden=false and the
   // hook proceeds normally (see isProjectHidden).
-  const hiddenVerdict = isProjectHidden(projectRoot, { homeDir: runtime.homeDir, logger })
+  const hiddenVerdict = options.hiddenVerdict ?? isProjectHidden(projectRoot, { homeDir: runtime.homeDir, logger })
   if (hiddenVerdict.hidden) {
     logEvent(
       logger,

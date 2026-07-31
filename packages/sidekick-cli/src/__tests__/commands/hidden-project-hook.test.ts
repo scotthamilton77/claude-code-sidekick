@@ -67,10 +67,16 @@ describe('hidden-project suppression at the hook chokepoint', () => {
   let projectRoot: string
   let logger: ReturnType<typeof createFakeLogger>
 
+  /**
+   * Write `~/.sidekick/hidden-projects.yaml` — the list's own file, NOT the
+   * config cascade. Writing `core.yaml` here (as this helper used to) now
+   * produces an empty hidden list, so every "when hidden" test would pass or
+   * fail for reasons unrelated to hiding.
+   */
   function writeHiddenList(entries: string[]): void {
     const dir = join(homeDir, '.sidekick')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(dir + '/core.yaml', `projects:\n  hidden:\n${entries.map((e) => `    - "${e}"`).join('\n')}\n`)
+    writeFileSync(join(dir, 'hidden-projects.yaml'), `hidden:\n${entries.map((e) => `  - "${e}"`).join('\n')}\n`)
   }
 
   async function runHook(hookName: HookName = 'SessionStart'): Promise<{ output: string; exitCode: number }> {
@@ -241,7 +247,7 @@ describe('hidden-project suppression at the hook chokepoint', () => {
 
     it('does not suppress when the hidden list is malformed (fail safe, with a warning)', async () => {
       mkdirSync(join(homeDir, '.sidekick'), { recursive: true })
-      writeFileSync(join(homeDir, '.sidekick', 'core.yaml'), 'projects:\n  hidden: "not-a-list"\n')
+      writeFileSync(join(homeDir, '.sidekick', 'hidden-projects.yaml'), 'hidden: "not-a-list"\n')
 
       await runHook()
 
@@ -259,6 +265,109 @@ describe('hidden-project suppression at the hook chokepoint', () => {
       await runHook()
 
       expectGuardDidNotFire()
+    })
+  })
+
+  // ==========================================================================
+  // End-to-end, through the real CLI entry point
+  // ==========================================================================
+
+  /**
+   * Everything above calls `handleUnifiedHookCommand` directly — which is
+   * exactly the bypass that hid this defect. `runCli` writes session state on
+   * BOTH sides of command routing:
+   *
+   *   initializeSession()   -> mkdir ~/.sidekick/projects/<enc>/sessions/<id>
+   *   routeCommand()        -> the hidden guard lives down here
+   *   persistCliLogMetrics() -> writes sessions/<id>/cli-log-metrics.json
+   *
+   * and `logEvent` on the suppression breadcrumb writes sessions/<id>/sidekick.log
+   * through the SessionLogWriter. So a guard placed inside the hook handler
+   * left a per-session directory behind on every invocation — and since a
+   * hidden project never starts a daemon, the session-cleanup sweep that would
+   * prune them never runs. Unbounded accrual, invisible to every test that
+   * calls the handler directly.
+   */
+  describe('end-to-end through runCli', () => {
+    const SESSION_ID = 'e2e-hidden-session'
+
+    /** Absolute path of the per-session state directory `runCli` would create. */
+    async function sessionDirFor(root: string): Promise<string> {
+      const { StateService } = await import('@sidekick/core')
+      return new StateService(root, { homeDir }).sessionRootDir(SESSION_ID)
+    }
+
+    async function runCliHook(): Promise<{ output: string; exitCode: number }> {
+      const { runCli } = await import('../../cli.js')
+      const stdout = new CollectingWritable()
+      const stderr = new CollectingWritable()
+      const result = await runCli({
+        argv: ['hook', 'session-start', '--project-dir', projectRoot],
+        // Real Claude Code hook payload shape; parsed by the real parseHookInput.
+        stdinData: JSON.stringify({
+          session_id: SESSION_ID,
+          hook_event_name: 'SessionStart',
+          cwd: projectRoot,
+        }),
+        stdout,
+        stderr,
+        homeDir,
+        // Only disables the AGGREGATE pino file destination (a rotated,
+        // bounded file). The per-session SessionLogWriter — the thing that
+        // recreates the session directory behind the guard's back — is wired
+        // up unconditionally in bootstrapRuntime, so the condition under test
+        // is fully intact.
+        enableFileLogging: false,
+      })
+      // The per-session log write is fire-and-forget; give it room to land so
+      // a "directory absent" assertion cannot pass merely by winning a race.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      return { output: stdout.data.trim(), exitCode: result.exitCode }
+    }
+
+    it('positive control: a NON-hidden project does get a session directory', async () => {
+      // Without this the negative assertion below is unfalsifiable — an absent
+      // directory would prove nothing about hiding.
+      const { exitCode } = await runCliHook()
+
+      expect(exitCode).toBe(0)
+      expect(existsSync(await sessionDirFor(projectRoot))).toBe(true)
+    })
+
+    it('leaves no session directory behind when the project is hidden', async () => {
+      writeHiddenList([projectRoot])
+
+      const { output, exitCode } = await runCliHook()
+
+      expect(output).toBe('{}')
+      expect(exitCode).toBe(0)
+      expect(existsSync(await sessionDirFor(projectRoot))).toBe(false)
+    })
+
+    it('persists no cli-log-metrics.json when the project is hidden', async () => {
+      writeHiddenList([projectRoot])
+
+      await runCliHook()
+
+      const { StateService } = await import('@sidekick/core')
+      const metricsPath = new StateService(projectRoot, { homeDir }).sessionStatePath(
+        SESSION_ID,
+        'cli-log-metrics.json'
+      )
+      expect(existsSync(metricsPath)).toBe(false)
+    })
+
+    it('accrues nothing across repeated hook invocations in a hidden project', async () => {
+      writeHiddenList([projectRoot])
+
+      await runCliHook()
+      await runCliHook()
+      await runCliHook()
+
+      const { StateService } = await import('@sidekick/core')
+      const sessionsDir = new StateService(projectRoot, { homeDir }).sessionsDir()
+      const entries = existsSync(sessionsDir) ? readdirSync(sessionsDir) : []
+      expect(entries).toEqual([])
     })
   })
 })
