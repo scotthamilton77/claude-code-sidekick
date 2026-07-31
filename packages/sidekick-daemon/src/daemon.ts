@@ -712,6 +712,13 @@ export class Daemon {
       //    one-shot event that is never retried.
       await stagePersonaTransition(this.stateService, sessionId)
 
+      // Same one-shot argument applies to the cached availability verdict: a
+      // user who configures a statusline and changes persona inside the probe's
+      // TTL would otherwise be judged on the pre-change reading and never
+      // reconsidered. Cost is one settings re-read per persona change, not per
+      // render.
+      this.statuslineAvailability.invalidate()
+
       // Build the task context ONCE. It constructs an instrumented provider, a
       // profile factory, a staging-service lookup and the runtime paths, so the
       // gate and generation share it rather than each paying for their own.

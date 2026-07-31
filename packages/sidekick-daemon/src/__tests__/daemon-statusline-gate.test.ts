@@ -3,7 +3,8 @@
  *
  * `evaluateStatuslineGate` is unit-tested in feature-session-summary; what is
  * only verifiable here is how `regenerateMessagesForSession` ORDERS the gate
- * against everything else it does.
+ * against everything else it does, and that the verdict it honours is a fresh
+ * one.
  *
  * Strategy mirrors daemon-session-type.test.ts: real `Daemon`, private members
  * reached via type-cast, observable outcomes rather than internal reads. The
@@ -33,6 +34,7 @@ import os from 'node:os'
 import type { HookEvent, HookName, PostToolUseHookEvent, ServiceFactory } from '@sidekick/types'
 import type { StatuslineAvailability, StatuslineAvailabilityProbe } from '@sidekick/types'
 import type { StateService } from '@sidekick/core'
+import { ClaudeCodeStatuslineProbe } from '@sidekick/core'
 
 /**
  * The two LLM entry points `regenerateMessagesForSession` guards. Hoisted so
@@ -238,6 +240,45 @@ describe('Daemon statusline-gate wiring', () => {
       // gate can read three fields.
       expect(providerSpy).toHaveBeenCalledTimes(1)
       expect(generators.snarky).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('verdict freshness', () => {
+    it('re-reads availability on a persona change rather than trusting the cached verdict', async () => {
+      // Real probe, real TTL, over a tmp home — the cache is the thing under test.
+      const homeDir = join(tmpDir, 'home')
+      const claudeDir = join(homeDir, '.claude')
+      await fs.mkdir(claudeDir, { recursive: true })
+      // Do not inherit the developer's own config dir; it would answer for us.
+      vi.stubEnv('CLAUDE_CONFIG_DIR', '')
+
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: tmpDir, homeDir })
+      const { sup } = await createTestDaemon(tmpDir, probe)
+      const sessionId = 'sess-stale-verdict'
+
+      await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
+
+      // Prime the cache with a definitive "no statusline".
+      await expect(probe.check()).resolves.toMatchObject({ available: false, reason: 'not-configured' })
+
+      // The user configures a statusline moments later — inside the 30s TTL.
+      await fs.writeFile(
+        join(claudeDir, 'settings.json'),
+        JSON.stringify({ statusLine: { type: 'command', command: 'npx @scotthamilton77/sidekick statusline' } }),
+        'utf-8'
+      )
+
+      await sup.regenerateMessagesForSession(sessionId)
+
+      // A persona change is one-shot: honouring the cached verdict here strands
+      // this user with no snark and no resume until they change persona again.
+      expect(generators.snarky).toHaveBeenCalledTimes(1)
+      expect(generators.resume).toHaveBeenCalledTimes(1)
+
+      // ...and it generated because the probe re-read the settings file, not
+      // because something errored and the gate fell open. The verdict now
+      // cached is the definitive YES.
+      await expect(probe.check()).resolves.toEqual({ available: true, scope: 'user', reason: 'configured' })
     })
   })
 
