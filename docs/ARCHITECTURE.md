@@ -69,9 +69,15 @@ The CLI and Daemon operate as **separate processes** with distinct responsibilit
 
 | Component      | Responsibilities                                                     | Log File                        |
 | -------------- | -------------------------------------------------------------------- | ------------------------------- |
-| **CLI**        | Synchronous hook responses, reads staged files, logs events          | `.sidekick/logs/cli.log`        |
-| **Daemon** | Async background work (LLM calls, transcript analysis), stages files | `.sidekick/logs/sidekickd.log` |
-| **Transcript** | Transcript-derived events (separate stream from CLI/Daemon logs)     | `.sidekick/logs/transcript-events.log` |
+| **CLI**        | Synchronous hook responses, reads staged files, logs events          | `<stateRoot>/logs/sidekick.<n>.log`  |
+| **Daemon** | Async background work (LLM calls, transcript analysis), stages files | `<stateRoot>/logs/sidekickd.<n>.log` |
+| **Transcript** | Transcript-derived events (distinct event schema, same daemon sink)  | `<stateRoot>/logs/sidekickd.<n>.log` |
+
+`<stateRoot>` is the per-project state dir `~/.sidekick/projects/<encoded-id>/` — outside the repo. Log
+routing is by event source: `cli` → the `sidekick` stream, everything else → the `sidekickd` stream
+(`log-events.ts`). `<n>` is the rotation counter `pino-roll` always writes into the filename
+(`sidekick.3.log`); `<stateRoot>/logs/` holds no file at the bare `sidekick.log`. Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink that does use bare filenames.
 
 **Communication**: CLI sends events to Daemon via IPC (fire-and-forget). Daemon "responds" by staging files that CLI reads on subsequent hook invocations.
 
@@ -105,10 +111,10 @@ See **docs/design/TRANSCRIPT-PROCESSING.md** for complete specification.
 
 The Daemon prepares future CLI actions by staging files. This decouples async Daemon work from sync CLI responses.
 
-**Staging Directory**: `.sidekick/sessions/{session_id}/stage/{hook_name}/`
+**Staging Directory**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/`
 
 ```
-.sidekick/sessions/{session_id}/
+<stateRoot>/sessions/{session_id}/
 ├── stage/                    # Reminder staging (CLI reads these)
 │   ├── UserPromptSubmit/
 │   ├── PreToolUse/
@@ -141,8 +147,8 @@ See **docs/design/CONFIG-SYSTEM.md** for complete schema and merge semantics.
 ### 3.7 Background Daemon
 
 - **Architecture**: A detached Node.js process acts as the background daemon.
-- **Scope**: Daemon is **always project-scoped** (`.sidekick/sidekickd.pid`).
-- **IPC**: Unix domain sockets (`.sidekick/sidekickd.sock`) with **JSON-RPC 2.0** protocol (newline-framed). Auth via shared token (`.sidekick/sidekickd.token`).
+- **Scope**: Daemon is **always project-scoped** (`<stateRoot>/sidekickd.pid`). A second, user-level PID registry at `~/.sidekick/daemons/<project-hash>.pid` lets `daemon --kill-all` enumerate daemons without scanning every project.
+- **IPC**: Unix domain sockets with **JSON-RPC 2.0** protocol (newline-framed). The socket is **not** under `.sidekick/` — it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` (Linux) or the OS temp dir, to stay inside the 108-byte `sockaddr_un` limit; Windows uses the named pipe `\\.\pipe\sidekick-<hash>-sock`. Auth via a shared token (`<stateRoot>/sidekickd.token`).
 - **Single Writer**: Acts as the single writer for shared state files using atomic writes (temp file + `mv`).
 
 See **docs/design/DAEMON.md** for lifecycle management, handler execution, and task queue.
@@ -159,7 +165,7 @@ See **docs/design/LLM-PROVIDERS.md** for provider architecture and **docs/design
 - **Plugin Installation**: Sidekick is installed via the Claude Code plugin system (`plugin-installer.ts`), which registers JSON hook entries — no bash wrapper scripts.
 - **Node.js Runtime Distribution**: Published as `@scotthamilton77/sidekick` on npm. Hooks invoke `npx --yes @scotthamilton77/sidekick hook <name>` to fetch and run the CLI.
 - **Distribution Package**: `packages/sidekick-dist/` bundles the CLI for npm publication. `packages/sidekick-plugin/` contains the Claude Code plugin config (`hooks.json` and skills).
-- **Dual-Scope Configs**: `.sidekick/` and `~/.sidekick/` store overrides, logs, and sessions. The Node runtime reads/writes identical paths to maintain manual workflow compatibility.
+- **Dual-Scope Configs**: `<project>/.sidekick/` and `~/.sidekick/` store committable configuration and asset overrides. Runtime state (logs, sessions, daemon files) is **not** stored alongside them: it lives in `~/.sidekick/projects/<encoded-id>/` for project scope and `~/.sidekick/` for user scope.
 
 ## 5. Testing & Validation Strategy
 

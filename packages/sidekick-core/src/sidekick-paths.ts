@@ -33,7 +33,9 @@ export function userSidekickRoot(home?: string): string {
 
 /**
  * Per-project runtime-state root: ~/.sidekick/projects/<encoded-project-path>
- * Reuses the same path encoder Claude Code uses for ~/.claude/projects/.
+ * Encoded via encodeProjectPath, which replaces only '/' with '-'. This resembles
+ * but is NOT identical to Claude Code's ~/.claude/projects/ encoding, which also
+ * replaces '.' — do not assume the two directory names match for a given project.
  * Accepts an explicit home so callers that thread an injected home (e.g.
  * SetupStatusService.homeDir) keep user- and project-scope paths under one root.
  */

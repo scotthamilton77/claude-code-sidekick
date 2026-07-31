@@ -57,7 +57,7 @@ Sidekick uses two distinct per-project directories with opposite lifecycles:
 
 `<encoded-id>` is the absolute project root path encoded with the same encoder Claude Code uses for `~/.claude/projects/` (`/Users/x/y` → `-Users-x-y`). This is the existing project-registry directory: `registry.json` coexists with the runtime-state subdirectories under the same per-project dir.
 
-The managed `.sidekick/.gitignore` section is **config-only**: it ignores `.env`, `.env.local`, and `*.local.yaml`. (Runtime state lives outside the project tree, so it needs no gitignore entries.)
+The managed `.sidekick/.gitignore` section is **config-only**: it ignores `.env`, `.env.local`, `*.local.yaml`, and `assets.local/`. (Runtime state lives outside the project tree, so it needs no gitignore entries.)
 
 **No-project / user scope**: when there is no project context, runtime state resolves to `~/.sidekick/` directly (the user root), preserving the dual-scope contract.
 
@@ -80,9 +80,13 @@ export const CoreConfigSchema = z.object({
     /** Per-component log level overrides (e.g., 'reminders', 'statusline') */
     components: z.record(z.string(), LogLevelSchema).optional(),
   }).strict(),
+  // Both `paths` fields are INERT: accepted by the schema (and settable via
+  // SIDEKICK_STATE_PATH / SIDEKICK_ASSETS_PATH) but read by nothing. State location
+  // is derived from the state root (§6); asset location is derived by
+  // getDefaultAssetsDir() + the cascade layers (§7).
   paths: z.object({
-    state: z.string(),    // Base path for session state
-    assets: z.string().optional(),  // Custom assets path override
+    state: z.string(),    // Inert — do not use
+    assets: z.string().optional(),  // Inert — do not use
   }).strict(),
   daemon: z.object({
     idleTimeoutMs: z.number().min(0),
@@ -225,14 +229,19 @@ and session ID `abc123`:
 
 ## 7. Asset Resolution
 
-Assets (prompts, schemas, templates) follow a separate cascade for file discovery:
+Assets (prompts, schemas, templates) follow a separate **6-layer** cascade for file discovery, built by
+`buildCascadeLayers` in `packages/sidekick-core/src/assets.ts` (listed lowest → highest priority):
 
 1. **Bundled Defaults**: `assets/sidekick/` from the installed package.
-2. **User Persistent**: `~/.sidekick/assets/` (survives reinstall).
-3. **Project Persistent**: `.sidekick/assets/` (committed with project).
-4. **Project-Local Overrides**: `.sidekick/assets.local/` (untracked).
+2. **User Installed**: `~/.claude/hooks/sidekick/assets/` (written by the plugin installer).
+3. **User Persistent**: `~/.sidekick/assets/` (survives reinstall).
+4. **Project Installed**: `.claude/hooks/sidekick/assets/` (written by the plugin installer / dev-mode).
+5. **Project Persistent**: `.sidekick/assets/` (committed with project).
+6. **Project-Local Overrides**: `.sidekick/assets.local/` (untracked, highest priority).
 
-The `AssetResolver` finds the first matching file traversing from highest to lowest priority. Features reference assets by relative path (e.g., `prompts/are-you-stuck.md`).
+Layers 4–6 are only present when a project root is known; in user scope the cascade is layers 1–3.
+
+The `AssetResolver` finds the first matching file traversing from highest to lowest priority. Features reference assets by relative path (e.g., `prompts/are-you-stuck.md`). See `docs/design/FEATURE-REMINDERS.md` §8.1 for the same cascade applied to reminder YAML.
 
 ## 8. Component Architecture
 
@@ -320,7 +329,7 @@ logging:
   format: pretty
 
 paths:
-  state: .sidekick
+  state: .sidekick          # inert: read by nothing (see §6)
 
 # Daemon settings (optional - defaults shown)
 daemon:

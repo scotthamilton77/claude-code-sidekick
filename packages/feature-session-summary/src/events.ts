@@ -16,6 +16,7 @@ import type {
   SessionTitleChangedEvent,
   IntentChangedEvent,
   SummarySkippedEvent,
+  SnarkyMessageSkippedEvent,
   EventLogContext,
   SessionSummaryStartPayload,
   SessionSummaryFinishPayload,
@@ -27,6 +28,12 @@ import type {
 
 // Re-export for consumers
 export type { EventLogContext } from '@sidekick/types'
+
+/**
+ * Machine-readable skip reasons for pre-LLM skips.
+ * `no_statusline_configured` is emitted by the statusline availability gate.
+ */
+export type SkipReason = 'no_statusline_configured'
 
 /**
  * Factory functions for creating session-summary-related logging events.
@@ -132,6 +139,23 @@ export const SessionSummaryEvents = {
         taskId: context.taskId,
       },
       payload,
+    }
+  },
+
+  /** Emitted when snarky generation is skipped before any LLM call. */
+  snarkyMessageSkipped(context: EventLogContext, reason: SkipReason): SnarkyMessageSkippedEvent {
+    return {
+      type: 'snarky-message:skipped',
+      time: Date.now(),
+      source: 'daemon',
+      context: {
+        sessionId: context.sessionId,
+        correlationId: context.correlationId,
+        traceId: context.traceId,
+        hook: context.hook,
+        taskId: context.taskId,
+      },
+      payload: { reason },
     }
   },
 

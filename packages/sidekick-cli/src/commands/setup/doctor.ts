@@ -32,7 +32,11 @@ import {
   detectLegacyConfigFiles,
   legacyConfigFileWarning,
   type LegacyConfigFile,
+  ClaudeCodeStatuslineProbe,
+  checkStatuslineAvailability,
+  STATUSLINE_HEARTBEAT_TTL_MS,
 } from '@sidekick/core'
+import { DEFAULT_SESSION_SUMMARY_CONFIG } from '@sidekick/feature-session-summary'
 import { ensurePluginInstalled } from './plugin-installer.js'
 import { detectShell, installAlias, isAliasInRcFile } from './shell-alias.js'
 import { detectLegacyState, cleanLegacyState } from './legacy-state-cleanup.js'
@@ -533,6 +537,75 @@ async function runDoctorFixes(
 }
 
 // ============================================================================
+// Statusline suppression correlation
+// ============================================================================
+
+/** Dot-path of the setting that lets a missing statusline suppress generation. */
+const GATE_SETTING_PATH = 'features.session-summary.settings.gateMessagesOnStatusline'
+
+/** The heartbeat window, in days, for the human-readable explanation. */
+const HEARTBEAT_TTL_DAYS = Math.round(STATUSLINE_HEARTBEAT_TTL_MS / (24 * 60 * 60 * 1000))
+
+/**
+ * Correlate "snarky/resume are switched on" with "nothing exists to render them".
+ *
+ * Doctor already held both halves of this fact and never put them together: the
+ * session-insights line reports `snarky ✓` straight off config, while the
+ * statusline gate independently decides — from evidence doctor never consulted —
+ * to skip every snarky and resume LLM call. The user is told the feature is on;
+ * the only record of it being off is a `debug` line in a log this project's own
+ * AGENTS.md documents as file-only. A default-on gate that silently disables an
+ * explicitly-enabled feature has to say so somewhere a human will look.
+ *
+ * ## Both signals, or this reintroduces the bug it reports on
+ *
+ * The gate has TWO inputs, and consulting only the settings files would fire a
+ * false warning at every plugin-channel user — whose statusline renders
+ * perfectly and whose command appears in no settings file, because the plugin
+ * ships it in `hooks.json`. That is precisely the proxy error the gate itself
+ * was rebuilt to avoid. So this reuses {@link ClaudeCodeStatuslineProbe}, the
+ * same probe the daemon gates on: same settings-file detection, same render
+ * heartbeat, same fail-open rule. Anything that makes the daemon generate makes
+ * this stay quiet.
+ *
+ * Advisory only. It never touches `exitCode` — a missing statusline is a
+ * legitimate configuration, and the point here is disclosure, not failure.
+ */
+async function reportStatuslineSuppression(
+  projectDir: string,
+  homeDir: string,
+  stdout: NodeJS.WritableStream,
+  logger: Logger,
+  settings: { snarky: boolean; resume: boolean; gate: boolean }
+): Promise<void> {
+  // Gate explicitly disabled — the user opted into generating regardless, and
+  // nothing is being suppressed.
+  if (!settings.gate) return
+
+  const affected = [settings.snarky ? 'snarky' : null, settings.resume ? 'resume' : null].filter(
+    (name): name is string => name !== null
+  )
+  if (affected.length === 0) return
+
+  // ttlMs 0: doctor is one-shot, so a cached verdict could only add staleness.
+  const availability = await checkStatuslineAvailability(
+    new ClaudeCodeStatuslineProbe({ projectDir, homeDir, logger, ttlMs: 0 }),
+    logger
+  )
+  if (availability.available) return
+
+  const names = affected.join(' and ')
+  const plural = affected.length === 1 ? '' : 's'
+  stdout.write(
+    `⚠ Session insights: ${names} message${plural} enabled but SUPPRESSED — no statusline detected\n` +
+      `  No sidekick statusline in any Claude Code settings file, and no statusline render in the last ${HEARTBEAT_TTL_DAYS} days.\n` +
+      `  ${GATE_SETTING_PATH} (currently true) skips the ${names} LLM call${plural} when nothing can render ${affected.length === 1 ? 'it' : 'them'}.\n` +
+      `  Session titles and intent are unaffected — analysis always runs.\n` +
+      `  Fix: run 'sidekick setup' to install the statusline, or set ${GATE_SETTING_PATH}: false to generate anyway.\n`
+  )
+}
+
+// ============================================================================
 // Doctor Main
 // ============================================================================
 
@@ -841,7 +914,10 @@ export async function runDoctor(
 
   // --- Session-summary / session insights check ---
   if (shouldRun('session-summary')) {
-    let ss: { enabled?: boolean; settings?: { snarkyMessages?: boolean; resumeMessages?: boolean } } = {}
+    let ss: {
+      enabled?: boolean
+      settings?: { snarkyMessages?: boolean; resumeMessages?: boolean; gateMessagesOnStatusline?: boolean }
+    } = {}
     try {
       const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
       ss = (ssResult?.value as typeof ss) ?? {}
@@ -853,10 +929,17 @@ export async function runDoctor(
     if (!enabled) {
       stdout.write('⚠ Session insights: disabled (reminders-only)\n')
     } else {
-      const mark = (b: boolean | undefined, dflt: boolean): string => ((b ?? dflt) ? '✓' : '✗')
-      stdout.write(
-        `✓ Session insights: analysis ✓  snarky ${mark(s.snarkyMessages, true)}  resume ${mark(s.resumeMessages, false)}\n`
-      )
+      // Resolve each toggle ONCE, against the feature's own defaults, so the
+      // reported state and the suppression correlation below cannot disagree.
+      const snarky = s.snarkyMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.snarkyMessages
+      const resume = s.resumeMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages
+      const mark = (b: boolean): string => (b ? '✓' : '✗')
+      stdout.write(`✓ Session insights: analysis ✓  snarky ${mark(snarky)}  resume ${mark(resume)}\n`)
+      await reportStatuslineSuppression(projectDir, homeDir, stdout, logger, {
+        snarky,
+        resume,
+        gate: s.gateMessagesOnStatusline ?? DEFAULT_SESSION_SUMMARY_CONFIG.gateMessagesOnStatusline,
+      })
     }
   }
 

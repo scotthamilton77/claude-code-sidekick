@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
+import { projectStateDir } from '@sidekick/core'
+import { DEFAULT_SESSION_SUMMARY_CONFIG } from '@sidekick/feature-session-summary'
 
 // ============================================================================
 // Hoisted mocks — vi.hoisted() ensures these are available when vi.mock()
@@ -892,6 +894,203 @@ describe('runDoctor', () => {
       const output = getOutput()
       expect(output).toContain('snarky ✗')
       expect(output).toContain('resume ✓')
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Statusline suppression correlation (session-summary × the statusline gate)
+  //
+  // Deliberately NOT mocked at the probe. The whole defect being fixed is that
+  // doctor reported `snarky ✓` from config while a gate it never consulted
+  // silently skipped every snarky call — and the trap in fixing it is consulting
+  // only ONE of the gate's two signals, which would fire a false warning at
+  // every plugin-channel user. A stubbed probe could not tell those apart, so
+  // these run the real ClaudeCodeStatuslineProbe against a temp project + temp
+  // home and drive it by real files: settings files for one signal, an on-disk
+  // heartbeat for the other.
+  // --------------------------------------------------------------------------
+
+  describe('statusline suppression warning', () => {
+    let tmpProject: string
+    let tmpHome: string
+    let savedClaudeConfigDir: string | undefined
+
+    beforeEach(async () => {
+      tmpProject = await mkdtemp(join(tmpdir(), 'sk-doctor-gate-project-'))
+      tmpHome = await mkdtemp(join(tmpdir(), 'sk-doctor-gate-home-'))
+
+      // claudeConfigDir() honours CLAUDE_CONFIG_DIR ahead of the injected home,
+      // so an ambient value would let the developer's REAL ~/.claude decide the
+      // verdict and the fixture below would be inert.
+      savedClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+      delete process.env.CLAUDE_CONFIG_DIR
+
+      // All three settings files exist and none of them names a statusline.
+      // Present-but-empty, not absent: that yields a DEFINITIVE 'none' rather
+      // than an unreadable-file result, which the gate fails open on.
+      await mkdir(join(tmpHome, '.claude'), { recursive: true })
+      await mkdir(join(tmpProject, '.claude'), { recursive: true })
+      await writeFile(join(tmpHome, '.claude', 'settings.json'), JSON.stringify({}))
+      await writeFile(join(tmpProject, '.claude', 'settings.json'), JSON.stringify({}))
+      await writeFile(join(tmpProject, '.claude', 'settings.local.json'), JSON.stringify({}))
+    })
+
+    afterEach(async () => {
+      if (savedClaudeConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = savedClaudeConfigDir
+      await rm(tmpProject, { recursive: true, force: true })
+      await rm(tmpHome, { recursive: true, force: true })
+    })
+
+    /**
+     * Write a render heartbeat into THIS project's state directory under the
+     * temp home. The directory is created explicitly rather than assumed: the
+     * per-project state root is pruned periodically, and a test that depended on
+     * it already existing would pass or fail for reasons unrelated to the gate.
+     */
+    async function writeHeartbeat(at: Date): Promise<string> {
+      const dir = join(projectStateDir(tmpProject, tmpHome), 'state')
+      await mkdir(dir, { recursive: true })
+      const file = join(dir, 'statusline-heartbeat.json')
+      await writeFile(file, JSON.stringify({ lastRenderedAt: at.toISOString() }))
+      return file
+    }
+
+    it('warns and names the suppressing setting when snarky is on and neither signal finds a statusline', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      const output = getOutput()
+      // The old, misleading line is still there — the warning must correct it.
+      expect(output).toContain('snarky ✓')
+      expect(output).toContain('SUPPRESSED')
+      expect(output).toContain('snarky')
+      // Names the setting responsible, by dot-path, not just "a setting".
+      expect(output).toContain('features.session-summary.settings.gateMessagesOnStatusline')
+      // Says what is NOT affected, so nobody reads this as "titles are broken".
+      expect(output).toContain('analysis always runs')
+    })
+
+    it('stays silent when a fresh render heartbeat proves a statusline exists, with no statusline in any settings file', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+      // The plugin-channel user: statusline renders, settings files never
+      // mention it. Only the heartbeat can tell doctor that.
+      await writeHeartbeat(new Date())
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      const output = getOutput()
+      expect(output).toContain('snarky ✓')
+      expect(output).not.toContain('SUPPRESSED')
+      expect(output).not.toContain('gateMessagesOnStatusline')
+    })
+
+    it('warns when the only heartbeat is older than the 7-day capability window', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+      await writeHeartbeat(new Date(Date.now() - 8 * 24 * 60 * 60 * 1000))
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      expect(getOutput()).toContain('SUPPRESSED')
+    })
+
+    it('stays silent when a settings file does configure a sidekick statusline', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+      await writeFile(
+        join(tmpProject, '.claude', 'settings.local.json'),
+        JSON.stringify({ statusLine: { type: 'command', command: 'npx @scotthamilton77/sidekick statusline' } })
+      )
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      expect(getOutput()).not.toContain('SUPPRESSED')
+    })
+
+    it('stays silent when the gate is explicitly disabled — nothing is being suppressed', async () => {
+      mockConfigGet.mockReturnValue({
+        value: {
+          enabled: true,
+          settings: { snarkyMessages: true, resumeMessages: true, gateMessagesOnStatusline: false },
+        },
+      })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      expect(getOutput()).not.toContain('SUPPRESSED')
+    })
+
+    it('stays silent when both snarky and resume are off — there is nothing to suppress', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: false, resumeMessages: false } },
+      })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      expect(getOutput()).not.toContain('SUPPRESSED')
+    })
+
+    it('names resume too when resume is the enabled one', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: false, resumeMessages: true } },
+      })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      const output = getOutput()
+      expect(output).toContain('SUPPRESSED')
+      expect(output).toContain('resume message enabled')
+    })
+
+    it('resolves an unset toggle against the feature defaults, for the mark line and the warning alike', async () => {
+      // Every other fixture in this block sets both toggles explicitly, which
+      // leaves the `?? DEFAULT_SESSION_SUMMARY_CONFIG.*` fallbacks — the whole
+      // reason doctor imports the feature's defaults instead of hardcoding its
+      // own — never executed. Deleting the snarky fallback failed nothing.
+      //
+      // The expectations below are written against the defaults symbolically,
+      // not against today's values, so this stays honest if a default flips.
+      mockConfigGet.mockReturnValue({ value: { enabled: true, settings: {} } })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      const output = getOutput()
+      const mark = (b: boolean): string => (b ? '✓' : '✗')
+      expect(output).toContain(`snarky ${mark(DEFAULT_SESSION_SUMMARY_CONFIG.snarkyMessages)}`)
+      expect(output).toContain(`resume ${mark(DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages)}`)
+
+      // The SAME resolution feeds the suppression correlation, so the warning
+      // must name exactly the toggles that defaulted on — snarky only, today.
+      expect(output).toContain('snarky message enabled but SUPPRESSED')
+      expect(output).not.toContain('snarky and resume')
+    })
+
+    it('does not change the exit code — a missing statusline is a legitimate configuration', async () => {
+      mockConfigGet.mockReturnValue({
+        value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
+      })
+
+      const { stdout, getOutput } = createStdout()
+      const result = await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      expect(getOutput()).toContain('SUPPRESSED')
+      expect(result.exitCode).toBe(0)
     })
   })
 

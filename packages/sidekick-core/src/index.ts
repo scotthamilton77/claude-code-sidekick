@@ -183,6 +183,13 @@ export {
   detectPluginInstallation,
   detectPluginLiveness,
 } from './plugin-detector'
+export {
+  ClaudeCodeStatuslineProbe,
+  checkStatuslineAvailability,
+  DEFAULT_STATUSLINE_TTL_MS,
+  type ClaudeCodeStatuslineProbeOptions,
+  type StatuslineDetector,
+} from './statusline-availability'
 export { runDoctorCheck, type StatusFileIO } from './doctor-engine'
 // Re-export validation utilities from shared-providers
 export { validateOpenRouterKey, validateOpenAIKey, type ValidationResult } from '@sidekick/shared-providers'
@@ -259,6 +266,13 @@ export {
 
 export { encodeProjectDir, ProjectRegistryService, type PruneOptions, type PruneResult } from './project-registry'
 export { readDaemonHealth, updateDaemonHealth } from './daemon-health'
+export {
+  touchStatuslineHeartbeat,
+  hasRecentStatuslineRender,
+  readStatuslineHeartbeat,
+  STATUSLINE_HEARTBEAT_TTL_MS,
+  STATUSLINE_HEARTBEAT_DEBOUNCE_MS,
+} from './statusline-heartbeat'
 export { isInSandbox } from './sandbox'
 export { toErrorMessage } from './error-utils'
 export { getGitFileStatus, parseGitStatusOutput } from './git-status'

@@ -20,6 +20,7 @@ import { DEFAULT_SESSION_SUMMARY_CONFIG, RESUME_MIN_CONFIDENCE } from '../types.
 import { createSessionSummaryState, type SessionSummaryStateAccessors } from '../state.js'
 import { ensurePersonaForSession } from './persona-selection.js'
 import { generateSnarkyCore, generateResumeCore } from './message-generation-core.js'
+import { evaluateStatuslineGate } from '../statusline-gate.js'
 
 /** Human-readable titles for decision:recorded events shown in the UI timeline. */
 const DECISION_TITLE_SKIP = 'Skip session analysis'
@@ -205,6 +206,26 @@ async function resumeMessageExists(summaryState: SessionSummaryStateAccessors, s
   // read() returns null when file is missing (default value)
   const result = await summaryState.resumeMessage.read(sessionId)
   return result.data !== null
+}
+
+/**
+ * Check whether a renderable snarky message already exists for this session.
+ *
+ * Answers on CONTENT, not file presence. Unlike the resume descriptor (default
+ * `null`), the snarky descriptor's default is the sentinel
+ * `{ message: '', timestamp: '' }`, so a missing — or corrupt — file reads back
+ * as an empty message rather than null. An empty message is exactly what the
+ * statusline renders as nothing, so it is indistinguishable from "no artifact"
+ * to every consumer; `result.source` would call a corrupt file 'recovered' and
+ * claim an artifact the user cannot see.
+ *
+ * This is the recovery arm's only bound: a successful generation writes a
+ * non-empty message, which flips this to `true` and stops the retry. It fires
+ * at most once per genuinely missing artifact, not once per analysis cycle.
+ */
+async function snarkyMessageExists(summaryState: SessionSummaryStateAccessors, sessionId: string): Promise<boolean> {
+  const result = await summaryState.snarkyMessage.read(sessionId)
+  return result.data.message.trim().length > 0
 }
 
 async function saveCountdownState(
@@ -476,6 +497,16 @@ export async function resetCountdown(
 /**
  * Step 5: Orchestrate side-effect generation (snarky + resume messages).
  * Spawns snarky and resume generation in parallel when conditions are met.
+ *
+ * This is the statusline gate's chokepoint. Snarky and resume are separate LLM
+ * calls from the analysis above (distinct profiles: `creative` /
+ * `creative-long` vs the analysis `fast-lite`), and unlike the summary they
+ * have no consumer beyond the statusline and debug surfaces — so they are
+ * gated here while the summary itself always runs. The summary feeds the web
+ * UI session picker, SummaryStrip, and the `sidekick sessions` table, none of
+ * which involve a statusline.
+ *
+ * @see ../statusline-gate.ts
  * @internal Exported for testing.
  */
 export async function orchestrateSideEffects(
@@ -487,28 +518,61 @@ export async function orchestrateSideEffects(
   currentSummary: SessionSummaryState | null,
   updatedSummary: SessionSummaryState
 ): Promise<void> {
-  const sideEffects: Promise<void>[] = []
-
-  // Snarky message: generate when title or intent changed significantly
-  // OR when this is the first summary (no previous state exists)
+  // Snarky message: generate when title or intent changed significantly, when
+  // this is the first summary (no previous state exists), OR when no snarky
+  // artifact exists yet.
+  //
+  // That last disjunct is the recovery arm, symmetric with resume's
+  // `!hasResume`. Without it a suppressed cycle is unrecoverable: this function
+  // runs AFTER updateSummaryState() has persisted the new title and intent, so
+  // the skip consumes the very change that produced it. Every later cycle
+  // compares against the already-stored values, both change flags read false,
+  // and the early return below fires before the gate is even consulted — a
+  // statusline appearing later would never bring snark back. Resume self-heals
+  // for exactly this reason; snarky now does too.
   const changes = hasSignificantChange(updatedSummary, currentSummary)
   const isInitialAnalysis = !currentSummary
-  if (config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged)) {
-    sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
-  }
+  const hasSnarky = await snarkyMessageExists(summaryState, sessionId)
+  const wantSnarky =
+    config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged || !hasSnarky)
 
   // Resume message: generate when pivot detected OR when no resume exists yet,
   // and only when resume generation is enabled.
   // @see docs/design/FEATURE-RESUME.md §3.2
   const hasResume = await resumeMessageExists(summaryState, sessionId)
-  if (config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)) {
+  const wantResume = config.resumeMessages && (updatedSummary.pivot_detected || !hasResume)
+
+  if (!wantSnarky && !wantResume) return
+
+  // Statusline availability gate. Fails open — only a definitive
+  // "no statusline configured" suppresses generation.
+  const gate = await evaluateStatuslineGate(ctx)
+  if (gate.skip) {
+    if (wantSnarky) {
+      logEvent(ctx.logger, SessionSummaryEvents.snarkyMessageSkipped(eventContext, gate.reason))
+    }
+    if (wantResume) {
+      logEvent(ctx.logger, LogEvents.resumeSkipped(eventContext, {}, gate.reason))
+    }
+    ctx.logger.debug('No statusline configured; skipping persona message generation', {
+      sessionId,
+      wantSnarky,
+      wantResume,
+      ...gate.detail,
+    })
+    return
+  }
+
+  const sideEffects: Promise<void>[] = []
+  if (wantSnarky) {
+    sideEffects.push(generateSnarkyMessage(ctx, summaryState, sessionId, updatedSummary, config))
+  }
+  if (wantResume) {
     sideEffects.push(generateResumeMessage(ctx, summaryState, eventContext, updatedSummary, config))
   }
 
   // Await all side-effects (errors are logged internally, won't fail main flow)
-  if (sideEffects.length > 0) {
-    await Promise.all(sideEffects)
-  }
+  await Promise.all(sideEffects)
 }
 
 /**

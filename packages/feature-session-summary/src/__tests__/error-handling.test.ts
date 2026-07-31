@@ -326,6 +326,15 @@ describe('Session Summary Error Handling', () => {
         timestamp: new Date().toISOString(),
       })
 
+      // Pre-create the snarky artifact too. Identical values suppress only the
+      // change-driven snarky triggers; a missing artifact is itself a trigger
+      // (the recovery arm), and taking it would warn about the unregistered
+      // snarky prompt and break the "no warnings" assertion below.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Existing snark',
+        timestamp: new Date().toISOString(),
+      })
+
       assets.register(
         'prompts/session-summary.prompt.txt',
         'Analyze this transcript: {{transcript}}\nPrevious: {{previousAnalysis}}'

@@ -32,7 +32,7 @@ import { TranscriptServiceImpl } from './transcript-service.js'
  * Options for creating a ServiceFactoryImpl.
  */
 export interface ServiceFactoryOptions {
-  /** Base state directory (e.g., .sidekick) */
+  /** Already-resolved absolute state root (StateService.rootDir()), not a config value. */
   stateDir: string
   /** Logger for observability */
   logger: Logger

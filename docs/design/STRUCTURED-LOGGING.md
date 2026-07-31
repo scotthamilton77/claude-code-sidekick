@@ -32,8 +32,19 @@ The logging system is built on **Pino**, chosen for its low overhead and rich ec
 
 CLI and Daemon each maintain **separate log files**. The Monitoring UI aggregates both for unified time-travel debugging.
 
-- **CLI Log**: `.sidekick/logs/cli.log`
-- **Daemon Log**: `.sidekick/logs/sidekickd.log`
+- **CLI Log**: `<stateRoot>/logs/sidekick.<n>.log`
+- **Daemon Log**: `<stateRoot>/logs/sidekickd.<n>.log`
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`; in user scope, `~/.sidekick/`. See §4.2.)
+
+`<n>` is the rotation counter `pino-roll` appends (`sidekick.1.log`, `sidekick.2.log`, …). It is always
+present in these aggregate log dirs — **no file is written at the bare `<stateRoot>/logs/sidekick.log` or
+`sidekickd.log`**. Those bare names are used below only as logical stream names when discussing routing.
+
+Per-session logs are a separate, unrotated sink: `SessionLogWriter`
+(`packages/sidekick-core/src/session-log-writer.ts`) appends NDJSON directly to
+`<stateRoot>/sessions/{session_id}/logs/sidekick.log` and `.../sidekickd.log`, which **do** use the bare
+filenames because `pino-roll` is not involved.
 
 This separation avoids concurrency issues from multiple processes writing to a single file and simplifies debugging when isolating CLI vs Daemon behavior.
 
@@ -49,8 +60,8 @@ graph TD
     CLILogger -->|JSON Stream| Redactor
     DaemonLogger -->|JSON Stream| Redactor
     Redactor -->|Sanitized JSON| FileTransport
-    FileTransport -->|cli.log| CLIFile[.sidekick/logs/cli.log]
-    FileTransport -->|sidekickd.log| DaemonFile[.sidekick/logs/sidekickd.log]
+    FileTransport -->|source=cli| CLIFile["&lt;stateRoot&gt;/logs/sidekick.&lt;n&gt;.log"]
+    FileTransport -->|source=daemon,transcript| DaemonFile["&lt;stateRoot&gt;/logs/sidekickd.&lt;n&gt;.log"]
     CLILogger -->|Interactive| PrettyTransport[Console stderr]
 ```
 
@@ -248,16 +259,17 @@ hookLogger.info({ type: "ReminderConsumed" }, "Reminder returned to Claude");
 
 1.  **Log Files** (separate per component):
     - **Paths**:
-      - Project Scope:
-        - CLI: `<project_root>/.sidekick/logs/cli.log`
-        - Daemon: `<project_root>/.sidekick/logs/sidekickd.log`
-      - User Scope:
-        - CLI: `~/.sidekick/logs/cli.log`
-        - Daemon: `~/.sidekick/logs/sidekickd.log`
+      - Project Scope (`<stateRoot>` = `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`):
+        - CLI: `<stateRoot>/logs/sidekick.<n>.log`
+        - Daemon: `<stateRoot>/logs/sidekickd.<n>.log`
+      - User Scope (no project context):
+        - CLI: `~/.sidekick/logs/sidekick.<n>.log`
+        - Daemon: `~/.sidekick/logs/sidekickd.<n>.log`
+    - **Routing**: by event source — `cli` → the `sidekick` stream, everything else (daemon, transcript) → the `sidekickd` stream.
     - **Format**: JSON Lines (NDJSON).
     - **Rotation**:
       - **Mechanism**: Use `pino-roll` as the file transport. This handles rotation within the Node.js process, ensuring cross-platform compatibility (Windows/Linux) without external dependencies like `logrotate`.
-      - **Policy**: Rotate when file size exceeds **10MB**. Keep a maximum of **5 rotated files** (e.g., `cli.1.log`, `cli.2.log`).
+      - **Policy**: Rotate when file size exceeds **2MB**. Keep a maximum of **2 files** (`DEFAULT_ROTATE_SIZE_BYTES` / `DEFAULT_MAX_FILES` in `packages/sidekick-core/src/structured-logging.ts`; the same values are the CLI runtime's fallbacks). `pino-roll` names each file with a rotation counter — `sidekick.1.log`, `sidekick.2.log` — so the deliberately small window keeps only a recent debug tail on disk.
     - **Concurrency**: Each component writes to its own file, eliminating concurrency concerns. The Monitoring UI reads both files and merges by timestamp for unified debugging.
 
 2.  **Console (Stderr)**:
@@ -295,14 +307,14 @@ Privacy is critical. We must not log PII or sensitive user content by default.
 
 ### 6.2 `sidekick-cli`
 
-- Initialize logger at startup with `source: 'cli'`, writing to `cli.log`.
+- Initialize logger at startup with `source: 'cli'`, writing to the `sidekick.<n>.log` stream.
 - Generate `correlation_id` for each hook invocation.
 - Set `scope` based on execution context (project vs user).
 - Ensure `uncaughtException` and `unhandledRejection` are caught and logged.
 
 ### 6.3 `sidekickd`
 
-- Initialize logger at startup with `source: 'daemon'`, writing to `sidekickd.log`.
+- Initialize logger at startup with `source: 'daemon'`, writing to the `sidekickd.<n>.log` stream.
 - Inherit `session_id` from CLI events.
 - Generate `task_id` for background tasks.
 

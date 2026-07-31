@@ -455,6 +455,67 @@ describe('orchestrateSideEffects', () => {
     expect(llm.recordedRequests.length).toBeGreaterThanOrEqual(1)
   })
 
+  it('generates snarky on initial analysis even when a snarky artifact already exists', async () => {
+    // `isInitialAnalysis` is otherwise covered for free by the `!hasSnarky`
+    // recovery arm: a first analysis normally has no artifact, so either
+    // disjunct explains the generation and deleting `isInitialAnalysis`
+    // changes nothing. A leftover artifact is reachable — a persona transition
+    // stages one, and the summary it pairs with can be evicted — and seeding
+    // it retires the recovery arm, leaving `isInitialAnalysis` as the only
+    // live trigger.
+    stateService.setStored(stateService.sessionStatePath(SESSION_ID, 'snarky-message.json'), {
+      message: 'Left over from a previous run',
+      timestamp: new Date().toISOString(),
+    })
+    const updated = createMockSummary({ session_title_confidence: 0.9, latest_intent_confidence: 0.9 })
+    llm.queueResponses(['Snarky comment'])
+
+    await orchestrateSideEffects(
+      ctx,
+      createEventContext(),
+      SESSION_ID,
+      summaryState,
+      DEFAULT_SESSION_SUMMARY_CONFIG,
+      null, // no current summary → initial analysis
+      updated
+    )
+
+    const hasSnark = llm.recordedRequests.some((r) => r.messages[0].content.includes('Snark:'))
+    expect(hasSnark).toBe(true)
+  })
+
+  it('generates resume on a pivot even when a resume artifact already exists', async () => {
+    // Mirror of the case above, on the resume disjunction. Every other resume
+    // fixture leaves the artifact absent, so `!hasResume` alone accounts for
+    // the generation and `pivot_detected` can be deleted without a single
+    // failure. Seeding the artifact makes the pivot the only live trigger.
+    // Schema-shaped, not just present: ResumeMessageStateSchema rejects a bare
+    // {message,timestamp} and the accessor then hands back its `null` default,
+    // which would leave `!hasResume` true and the pivot arm still uncovered.
+    stateService.setStored(stateService.sessionStatePath(SESSION_ID, 'resume-message.json'), {
+      last_task_id: null,
+      session_title: 'Old Title',
+      snarky_comment: 'A resume from an earlier cycle',
+      timestamp: new Date().toISOString(),
+    })
+    const current = createMockSummary()
+    const updated = createMockSummary({ pivot_detected: true })
+    llm.queueResponses(['Resume message'])
+
+    await orchestrateSideEffects(
+      ctx,
+      createEventContext(),
+      SESSION_ID,
+      summaryState,
+      { ...DEFAULT_SESSION_SUMMARY_CONFIG, snarkyMessages: false, resumeMessages: true },
+      current,
+      updated
+    )
+
+    const hasResume = llm.recordedRequests.some((r) => r.messages[0].content.includes('Resume:'))
+    expect(hasResume).toBe(true)
+  })
+
   it('generates resume message when no resume exists yet', async () => {
     const current = createMockSummary()
     const updated = createMockSummary({ pivot_detected: false })

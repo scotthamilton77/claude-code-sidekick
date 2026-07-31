@@ -60,6 +60,53 @@ settings:
   # tokens than benefit. Set true to re-enable. Requires `enabled: true`.
   resumeMessages: false
 
+  # Gates SNARKY AND RESUME MESSAGES ONLY. Session titles and intent are never
+  # affected — the summary/analysis call always runs, so the web UI session
+  # picker, the SummaryStrip, and the `sidekick sessions` table keep their
+  # titles regardless of this setting.
+  #
+  # When true, sidekick skips the snarky and resume LLM calls if no sidekick
+  # statusline is configured for this project. Those two messages are rendered
+  # only by the statusline, and they use the expensive `creative` /
+  # `creative-long` profiles, so without a statusline the spend buys nothing
+  # a user sees.
+  #
+  # Two signals decide it, and only the first can ever suppress:
+  #
+  #  1. Configuration (the definitive NO). statusLine.command is read from all
+  #     three settings files Claude Code honours:
+  #       ~/.claude/settings.json          (or $CLAUDE_CONFIG_DIR/settings.json)
+  #       .claude/settings.json            (shared, checked in)
+  #       .claude/settings.local.json      (machine-local)
+  #     A file that is MISSING is definitive evidence, not an error — that is
+  #     the ordinary route to skipping. So is a file naming someone else's
+  #     statusline (e.g. `starship prompt`).
+  #  2. Render heartbeat (the definitive YES). Any `sidekick statusline`
+  #     invocation in the last 7 days permits generation on its own, whatever
+  #     the settings files say. This is what keeps plugin-installed users
+  #     working: the plugin ships its own statusline inside hooks.json, so no
+  #     settings file names it and configuration alone would suppress them
+  #     permanently.
+  #
+  # Fails open where it genuinely cannot find out: a settings file that exists
+  # but is unreadable or malformed generates anyway, as does any detection
+  # error. A silently empty statusline is worse than one wasted LLM call.
+  #
+  # Recovery after adding a statusline is not instant. The verdict is re-read
+  # within 30s (immediately on a persona change), and the message itself is
+  # regenerated on the next analysis cycle — sidekick regenerates a snarky or
+  # resume message it finds missing. No restart needed.
+  #
+  # Set to false if you read snarky-message.json / resume-message.json without
+  # a statusline — e.g. the `sidekick ui` State tab and timeline, or
+  # `sidekick persona test`. (`persona test` is never gated; it generates on
+  # demand regardless of this setting.)
+  #
+  # Cascade: set under features.session-summary.settings in
+  # ~/.sidekick/features.yaml (user) or .sidekick/features.yaml (project,
+  # wins over user).
+  gateMessagesOnStatusline: true
+
   # Countdown configuration for summary refresh timing
   # Counts ToolResult events (each tool use decrements by 1)
   # Lower values = more frequent updates (more LLM calls)

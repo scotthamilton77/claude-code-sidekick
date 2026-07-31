@@ -31,12 +31,12 @@ Committable project config (`core.yaml`, `assets/`, etc.) stays under `<project-
 
 | File                                                        | Purpose                                                                 |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `sidekickd.pid`                                             | Contains the Process ID of the running daemon. Acts as a lock file.     |
+| `sidekickd.pid`                                             | Contains the Process ID of the running daemon. Plain file — **not** a lock. |
 | `sidekickd.token`                                           | Randomly generated auth token for IPC connection verification.          |
-| `sidekickd.lock`                                            | Daemon startup/coordination lock.                                       |
+| `sidekickd.lock`                                            | Daemon startup/coordination lock — the only mutual-exclusion primitive (`O_CREAT \| O_EXCL`, staleness-checked; see `DaemonClient` in `packages/sidekick-core/src/daemon-client.ts`). |
 | `state/daemon-status.json`                                  | Global daemon status (not session-specific).                            |
 | `state/daemon-health.json`                                  | Daemon startup health (written by CLI, read by statusline).             |
-| `logs/sidekickd.log`                                        | Structured JSON log file for daemon events.                             |
+| `logs/sidekickd.<n>.log`                                    | Structured JSON log file for daemon events (`<n>` = rotation counter).   |
 | `sessions/{session_id}/*.json`                              | Session-specific persistent state (e.g., `summary.json`).               |
 | `sessions/{session_id}/stage/{hook_name}/*.json`            | Staged reminders for CLI consumption (see §4.1).                        |
 | `sessions/{session_id}/transcripts/pre-compact-{ts}.jsonl`  | Transcript snapshots captured by CLI before compaction (see §4.7).      |
@@ -473,7 +473,7 @@ const effectiveLimit = contextWindowSize - getTotalOverhead();
 
 ## 5. Error Handling & Resilience
 
-- **Uncaught Exceptions**: Log fatal error to `logs/sidekickd.log`, attempt graceful cleanup, then exit. CLI will restart it on next run.
+- **Uncaught Exceptions**: Log fatal error to `logs/sidekickd.<n>.log`, attempt graceful cleanup, then exit. CLI will restart it on next run.
 - **Stuck Tasks**: Tasks have a strict timeout (default 5m, but task metadata can override this). If timed out, the worker is terminated/promise rejected, and error logged.
 - **Corrupt State**: On startup, if state files are malformed JSON, they are moved to `.bak` and reset to empty.
 
@@ -491,5 +491,5 @@ _Recommendation_: Rely on the auth token mechanism. The token file is protected 
 
 ### 6.3 Log Rotation
 
-_Question_: `sidekickd.log` will grow indefinitely.
-_Recommendation_: The Daemon should use the shared `LogManager` from `sidekick-core`, which implements log rotation via `pino-roll` (10MB limit, 5 files). This ensures consistent behavior with the CLI logs (`logs/cli.log`).
+_Question_: the daemon log will grow indefinitely.
+_Recommendation_: The Daemon should use the shared logging setup from `sidekick-core`, which implements log rotation via `pino-roll` (2MB limit, 2 files — `DEFAULT_ROTATE_SIZE_BYTES` / `DEFAULT_MAX_FILES` in `packages/sidekick-core/src/structured-logging.ts`). This ensures consistent behavior with the CLI logs (`logs/sidekick.<n>.log`).

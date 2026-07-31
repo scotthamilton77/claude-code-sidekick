@@ -20,6 +20,7 @@ import {
   logEvent,
   StateService,
   toErrorMessage,
+  touchStatuslineHeartbeat,
   type EventLogContext,
 } from '@sidekick/core'
 import { checkDevModeConflict } from '../utils/dev-mode-guard.js'
@@ -250,6 +251,37 @@ export async function handleStatuslineCommand(
   // override), falling back to the ambient $HOME.
   const homeDir = options.homeDir ?? process.env.HOME
 
+  // Is Sidekick hidden here? The statusline still renders — it is the one
+  // automatic surface that survives hiding — but drops every daemon/LLM-derived
+  // token. Fails safe to "not hidden" on any config problem.
+  //
+  // Resolved here, above the heartbeat, rather than at the point of first render
+  // use: the heartbeat writes into the project state root, and a hidden project
+  // must accrue no state at all.
+  const hiddenVerdict = options.hiddenVerdict ?? isProjectHidden(projectDir, { homeDir, logger })
+  if (hiddenVerdict.hidden) {
+    logger.debug('Project is hidden; rendering reduced statusline', {
+      projectDir,
+      matchedPath: hiddenVerdict.matchedPath,
+      match: hiddenVerdict.match,
+    })
+  }
+
+  // Record that SOMETHING asked sidekick for a statusline, before any render logic
+  // and before the dev-mode bail below. This is the availability gate's only
+  // evidence for plugin-installed users, who have a live statusline and no
+  // settings-file footprint for config detection to find. Invocation is the honest
+  // proof: the error path at the bottom of this function still returns exitCode 0
+  // and still renders, so success would be the wrong thing to record.
+  // Fire-and-forget: never block the prompt, never fail it. See statusline-heartbeat.ts.
+  //
+  // Never when hidden. The gate's only consumers are snark and resume generation,
+  // both already suppressed in a hidden project, so the heartbeat would have no
+  // reader — it would only re-create the state directory hiding exists to avoid.
+  if (!hiddenVerdict.hidden) {
+    void touchStatuslineHeartbeat(projectDir, homeDir, logger)
+  }
+
   // Dev-mode conflict detection
   const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)
   if (devModeGuard === 'bail') {
@@ -270,18 +302,6 @@ export async function handleStatuslineCommand(
 
   // Create StateService for state file access
   const stateService = new StateService(projectDir, { homeDir })
-
-  // Is Sidekick hidden here? The statusline still renders — it is the one
-  // automatic surface that survives hiding — but drops every daemon/LLM-derived
-  // token. Fails safe to "not hidden" on any config problem.
-  const hiddenVerdict = options.hiddenVerdict ?? isProjectHidden(projectDir, { homeDir, logger })
-  if (hiddenVerdict.hidden) {
-    logger.debug('Project is hidden; rendering reduced statusline', {
-      projectDir,
-      matchedPath: hiddenVerdict.matchedPath,
-      match: hiddenVerdict.match,
-    })
-  }
 
   // Wait for persona state file on new sessions.
   // Claude Code fires statusline and SessionStart in parallel; persona state

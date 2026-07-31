@@ -290,7 +290,7 @@ Per **docs/design/flow.md §2.1**, while the IPC uses request/response, the CLI 
 
 **Connection Lifecycle**:
 
-1. CLI connects to socket (path at `<project>/.sidekick/sidekickd.sock`)
+1. CLI connects to socket (path at `<runtimeDir>/sidekick-<project-hash>.sock`, where `<runtimeDir>` is `XDG_RUNTIME_DIR` on Linux or `os.tmpdir()` elsewhere; Windows uses the named pipe `\\.\pipe\sidekick-<project-hash>-sock`)
 2. CLI sends JSON-RPC request with hook event data
 3. Daemon acknowledges receipt
 4. CLI disconnects (or keeps connection for subsequent calls)
@@ -319,7 +319,8 @@ interface StagedReminder {
 }
 ```
 
-**File Location**: `.sidekick/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+**File Location**: `<stateRoot>/sessions/{session_id}/stage/{hook_name}/{reminder_name}.json`
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`.)
 
 **ReminderDefinition** (YAML source file):
 
@@ -450,7 +451,7 @@ The "Sidekick" philosophy prioritizes **Simplicity** and **No Unnecessary Code**
 
 To satisfy the **Single Writer** principle (Target Arch §3.3), the Daemon must be a **Singleton per Project**. Multiple terminal windows (sessions) within the same project connect to the _same_ Daemon instance.
 
-- **Socket Resolution**: The socket path is at `<project-root>/.sidekick/sidekickd.sock`. This ensures all sessions in the project discover the same daemon.
+- **Socket Resolution**: The socket path is `<runtimeDir>/sidekick-<project-hash>.sock`, where `<runtimeDir>` is `XDG_RUNTIME_DIR` (Linux) or `os.tmpdir()` elsewhere and `<project-hash>` derives from the project root. It stays in `tmp/`/XDG rather than the project state dir because Unix domain socket paths are capped at 108 bytes (`struct sockaddr_un.sun_path`). Hashing the project root ensures all sessions in the project discover the same daemon. (Windows uses the named pipe `\\.\pipe\sidekick-<project-hash>-sock`.)
 - **Multiplexing**: The `net.Server` handles concurrent connections from multiple CLI processes.
 - **Session Context**: Every `SidekickEvent` includes `context.sessionId` so the Daemon knows which session the event originates from.
 

@@ -51,7 +51,7 @@ Per **docs/design/flow.md §2.3**, handlers register with filters to specify whi
 
 | File                                                         | Owner      | Description                           |
 | ------------------------------------------------------------ | ---------- | ------------------------------------- |
-| `.sidekick/sessions/{session_id}/state/session-summary.json` | Daemon | Current summary (title, intent, etc.) |
+| `~/.sidekick/projects/<encoded-id>/sessions/{session_id}/state/session-summary.json` | Daemon | Current summary (title, intent, etc.) |
 
 ### 2.4 Data Flow
 
@@ -423,3 +423,41 @@ Profiles are defined in `llm.yaml` (e.g., `fast-lite` for cheap/fast analysis, `
 | Dual-Registration Pattern                    | Per **docs/design/CORE-RUNTIME.md §6.10**: Use role discriminant (`context.role === 'daemon'`). See §2.5.                                      |
 | Resume message trigger                       | **LLM-based pivot detection**. Summary LLM returns `pivot_detected: boolean`. Replaces heuristic distance calculations. See §3.2.4.                |
 | Snarky message: single or separate LLM call? | **Separate LLM call** with its own provider/model/temperature config. Allows creative model for snark, fast model for summary. See §3.2.3, §3.2.4. |
+
+## 7. Statusline Availability Gate
+
+Snarky and resume generation — the two side-effects spawned by
+`orchestrateSideEffects` (§3.2.4) — are skipped when nothing would render them:
+no sidekick statusline in any settings file **and** no statusline render in the
+last 7 days. Either signal alone permits generation; the render heartbeat is
+what keeps plugin-installed users working, since the plugin ships its own
+statusline command with no settings-file footprint.
+
+**The session summary itself is never gated.** Title and intent feed the web UI
+session picker and SummaryStrip and the `sidekick sessions` table, none of
+which involve a statusline, and the analysis call is the cheap `fast-lite` one.
+Only the `creative` / `creative-long` message calls are suppressed.
+
+The gate is a single function, `evaluateStatuslineGate(ctx)`, and it **fails
+open**: a definitive "no statusline configured" is the only thing that
+suppresses work. Detection errors, a `.claude/settings*.json` that exists but is
+unreadable or malformed, and a missing probe all generate, because a silently
+empty statusline is far worse than one wasted LLM call. A *missing* settings
+file is not in that list — it is definitive evidence, and is the ordinary route
+to a skip.
+
+Skips emit `snarky-message:skipped` / `resume-message:skipped` with
+`reason: "no_statusline_configured"`.
+
+Adding a statusline mid-session recovers without a daemon restart, but not
+instantly: the cached verdict flips within 30 seconds, then the message is
+regenerated on the **next analysis cycle**. Both message triggers carry a
+"no artifact exists" disjunct for exactly this reason — a gated cycle still
+persists the new title and intent, consuming the change that would otherwise
+have triggered regeneration.
+
+Override with `features.session-summary.settings.gateMessagesOnStatusline: false`
+(default `true`) — see §4.
+
+Full design, including the harness-agnostic probe seam and the caching
+rationale: **docs/design/FEATURE-STATUSLINE.md §11**.

@@ -118,7 +118,7 @@ describe('gitignore utilities', () => {
         `${SIDEKICK_GITIGNORE_HEADER}\n` +
         'logs/\nsessions/\nstate/\nsetup-status.json\n' +
         'sidekick*.pid\nsidekick*.token\n' +
-        '.env\n.env.local\n*.local.yaml\n'
+        '.env\n.env.local\n*.local.yaml\nassets.local/\n'
       writeFileSync(sidekickGitignore, stale)
 
       expect(await detectGitignoreStatus(testDir)).toBe('incomplete')
@@ -130,7 +130,7 @@ describe('gitignore utilities', () => {
         `${SIDEKICK_GITIGNORE_HEADER}\n` +
         'logs/\nsessions/\nstate/\nsetup-status.json\n' +
         'sidekick*.pid\nsidekick*.token\n' +
-        '.env\n.env.local\n*.local.yaml\n'
+        '.env\n.env.local\n*.local.yaml\nassets.local/\n'
       writeFileSync(sidekickGitignore, stale)
 
       const result = await installGitignoreSection(testDir)
@@ -280,7 +280,7 @@ describe('gitignore utilities', () => {
     })
 
     it('is trimmed to config-only entries after the state move', () => {
-      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml'])
+      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml', 'assets.local/'])
     })
 
     it('SIDEKICK_GITIGNORE_HEADER is a comment line', () => {

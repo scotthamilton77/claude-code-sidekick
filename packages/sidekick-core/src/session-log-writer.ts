@@ -1,7 +1,9 @@
 /**
  * SessionLogWriter — manages per-session log file handles with LRU eviction.
  *
- * Writes NDJSON lines to .sidekick/sessions/{sessionId}/logs/{logFile}.
+ * Writes NDJSON lines to `<stateRoot>/sessions/{sessionId}/logs/{logFile}`, where
+ * `<stateRoot>` is the per-project runtime-state root
+ * `~/.sidekick/projects/<encoded-project-path>/` — not the in-repo `.sidekick/`.
  * File handles are lazy-opened and evicted when maxHandles is exceeded.
  *
  * @see docs/plans/2026-04-03-per-session-logging-design.md

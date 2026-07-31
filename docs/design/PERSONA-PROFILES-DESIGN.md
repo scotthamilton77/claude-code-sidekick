@@ -118,7 +118,8 @@ settings:
 
 Persist selected persona in session state:
 
-**File**: `.sidekick/sessions/{session_id}/state/session-persona.json`
+**File**: `<stateRoot>/sessions/{session_id}/state/session-persona.json`
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`.)
 
 ```json
 {

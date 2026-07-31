@@ -18,7 +18,8 @@ If you're a **user** who found a bug, open a [GitHub Issue](https://github.com/s
 - **Steps to reproduce** the issue
 - **Expected vs actual behavior**
 - **Environment details** (OS, Claude Code version, Node.js version, pnpm version)
-- **Relevant logs** from `.sidekick/sidekick.log` if applicable
+- **Relevant logs** from `~/.sidekick/projects/<encoded-id>/logs/` if applicable (`<encoded-id>` is the
+  absolute project path with `/` replaced by `-`)
 
 ### Suggesting Enhancements (Users)
 
@@ -199,7 +200,8 @@ See the [Testing Strategy](docs/DEVELOPER-GUIDE.md#testing-strategy) section for
 
 - Use **YAML** for configuration files
 - Follow the cascade pattern in `assets/sidekick/defaults/`
-- Override locally in `.sidekick/` (gitignored)
+- Commit shared overrides to `.sidekick/` (`core.yaml`, `llm.yaml`, ...); keep machine-local overrides in
+  `.sidekick/*.local.yaml` (gitignored)
 
 ## Adding New Packages
 

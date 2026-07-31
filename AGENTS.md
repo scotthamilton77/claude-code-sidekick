@@ -83,9 +83,24 @@ INTEGRATION_TESTS=1 pnpm test
 
 <debugging>
 
-- **Logs are file-only** (not stdout). Check `.sidekick/*.log` directly — don't expect console output
+- **Logs are file-only** (not stdout) and are NOT in the repo. Ask the CLI for the directory instead of
+  string-mangling `pwd` or `--show-toplevel`:
+  ```bash
+  # CLI is sidekick.<n>.log, daemon is sidekickd.<n>.log — same directory, different glob.
+  tail -f "$(ls -t "$(pnpm --silent sidekick paths --field=effectiveLogsDir)"/sidekick.*.log | head -1)"
+  ```
+  `--field=effectiveLogsDir` is the supported entry point: it resolves straight to the logs directory
+  that actually holds rotated logs, so nothing here appends `/logs` to a root or reasons about which
+  root is live. That matters because **a linked worktree gets its own state root, and any hook firing
+  once creates an empty `logs/` inside it** — so existence proves nothing, and every consumer that has
+  hand-rolled this resolution has got it wrong. `pnpm --silent` is required: pnpm's banner goes to
+  **stdout** and would corrupt the captured value. To inspect a *different* project than the current
+  one, add `--project-dir=/abs/path`. Run `pnpm --silent sidekick paths` bare for all resolved paths
+  and a key guide.
+  Logs rotate (2MB, 2 files kept) and rotation renames the target, so a long-running `tail` silently
+  freezes after a roll — re-run the command to pick up the new file. Don't expect console output
 - **pnpm timeouts**: pnpm commands can time out — account for this in test and debug workflows
-- **Scope**: Search project-level configs/logs first (`.sidekick/`), not user-scope (`~/.sidekick/`), unless explicitly told otherwise
+- **Scope**: `<project>/.sidekick/` holds committable **config only** (`core.yaml`, `llm.yaml`, `assets/`, `*.local.yaml`). ALL per-project **runtime state** — `sessions/`, `state/`, `logs/`, `sidekickd.pid`/`.token`/`.lock`, `setup-status.json` — lives in `~/.sidekick/projects/<encoded-id>/`, where `<encoded-id>` is the absolute project root with `/` replaced by `-`. Search the project dir for config, the state dir for logs/sessions. (The IPC socket is neither: it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` or the OS temp dir.)
 </debugging>
 
 <plugin_testing>

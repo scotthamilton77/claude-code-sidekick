@@ -61,6 +61,8 @@ interface ParsedArgs {
   messageType?: 'snarky' | 'resume'
   help?: boolean
   version?: boolean
+  json?: boolean
+  field?: string
   kill?: boolean
   check?: boolean
   force?: boolean
@@ -121,6 +123,7 @@ const CLI_OPTIONS = {
     'prefer-project',
     'help',
     'version',
+    'json',
     'kill',
     'force',
     'fix',
@@ -138,6 +141,7 @@ const CLI_OPTIONS = {
     'project-dir',
     'log-level',
     'format',
+    'field',
     'host',
     'session-id',
     'type',
@@ -205,6 +209,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     logLevel: parsed['log-level'] as ParsedArgs['logLevel'],
     wait: Boolean(parsed.wait),
     format: parsed.format as 'text' | 'json' | 'table' | undefined,
+    field: parsed.field as string | undefined,
     width: parsed.width as number | undefined,
     port: parsed.port as number | undefined,
     host: parsed.host as string | undefined,
@@ -213,6 +218,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     messageType: parsed.type as 'snarky' | 'resume' | undefined,
     help: Boolean(parsed.help),
     version: Boolean(parsed.version),
+    json: Boolean(parsed.json),
     kill: Boolean(parsed.kill),
     check: Boolean(parsed.check),
     force: Boolean(parsed.force),
@@ -406,6 +412,7 @@ Commands:
   config <subcommand>      Manage configuration (get, set, unset, list)
   project <subcommand>     Hide/unhide projects (hide, unhide, list, status)
   sessions                 List all daemon-tracked sessions
+  paths                    Show resolved Sidekick paths for this project
   daemon <subcommand>      Manage the background daemon (start, stop, status, kill)
   statusline               Render the status line (used by hooks)
   dev-mode <subcommand>    Manage development hooks (enable, disable, status, clean)
@@ -450,6 +457,12 @@ export async function routeCommand(context: {
   runtime: RuntimeShell
   hookInput: ParsedHookInput | undefined
   stdout: Writable
+  /** Process environment (e.g. for CLAUDE_PROJECT_DIR). Defaults to process.env when omitted. */
+  env?: NodeJS.ProcessEnv
+  /** Working directory. Defaults to process.cwd() when omitted. */
+  cwd?: string
+  /** Error/diagnostic stream, kept separate from stdout so scriptable output (e.g. `paths --field`) stays clean. */
+  stderr?: Writable
   /**
    * Hidden-project verdict already resolved by {@link runCli} for the `hook`
    * command. Passed down rather than recomputed so a non-hidden project pays
@@ -457,7 +470,7 @@ export async function routeCommand(context: {
    */
   hiddenVerdict?: HiddenProjectVerdict
 }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const { parsed, runtime, hookInput, stdout, hiddenVerdict } = context
+  const { parsed, runtime, hookInput, stdout, env, cwd, stderr, hiddenVerdict } = context
 
   runtime.logger.debug('Raw hook input', { hookInput })
 
@@ -662,6 +675,20 @@ Examples:
       format: parsed.format === 'json' || parsed.format === 'table' ? parsed.format : undefined,
       help: parsed.help,
       width: parsed.width,
+      homeDir: runtime.homeDir,
+    })
+    return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
+  }
+
+  if (parsed.command === 'paths') {
+    const { handlePathsCommand } = await import('./commands/paths.js')
+    const result = await handlePathsCommand(runtime.logger, stdout, stderr ?? new PassThrough(), {
+      projectDirFlag: parsed.projectDir,
+      env,
+      cwd,
+      format: parsed.json || parsed.format === 'json' ? 'json' : undefined,
+      field: parsed.field,
+      help: parsed.help,
       homeDir: runtime.homeDir,
     })
     return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
@@ -893,6 +920,9 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
     runtime,
     hookInput,
     stdout,
+    env: options.env,
+    cwd: options.cwd,
+    stderr: options.stderr,
     hiddenVerdict,
   })
 

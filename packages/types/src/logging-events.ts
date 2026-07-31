@@ -212,6 +212,17 @@ export interface SnarkyMessageFinishEvent extends LoggingEventBase<SnarkyMessage
   source: 'daemon'
 }
 
+/**
+ * Emitted when snarky message generation is skipped before any LLM call.
+ * Currently raised when no statusline is configured to consume the message.
+ *
+ * @see docs/design/FEATURE-STATUSLINE.md
+ */
+export interface SnarkyMessageSkippedEvent extends LoggingEventBase<SnarkyMessageSkippedPayload> {
+  type: 'snarky-message:skipped'
+  source: 'daemon'
+}
+
 /** Emitted when session title changes (conditional on diff). */
 export interface SessionTitleChangedEvent extends LoggingEventBase<SessionTitleChangedPayload> {
   type: 'session-title:changed'
@@ -425,6 +436,7 @@ export type DaemonLoggingEvent =
   | SessionSummaryFinishEvent
   | SnarkyMessageStartEvent
   | SnarkyMessageFinishEvent
+  | SnarkyMessageSkippedEvent
   | SessionTitleChangedEvent
   | IntentChangedEvent
   | SummarySkippedEvent
@@ -783,11 +795,61 @@ export interface ProjectHiddenSuppressedPayload {
   reason?: string
 }
 
-/** Payload for `resume-message:skipped` — resume generation was skipped. */
-export interface ResumeMessageSkippedPayload {
+/**
+ * Why resume generation was skipped. Discriminates {@link ResumeMessageSkippedPayload}.
+ *
+ * `confidence_below_threshold` is decided by comparing the summary's confidence
+ * numbers against {@link ResumeSkipConfidence.min_confidence}. The other reasons
+ * are decided before those numbers are in hand — `no_pivot_detected` from the
+ * summary diff, `no_statusline_configured` by the statusline gate, which runs
+ * before the summary is even read.
+ */
+export type ResumeSkipReason = 'confidence_below_threshold' | 'no_pivot_detected' | 'no_statusline_configured'
+
+/**
+ * The confidence numbers a `confidence_below_threshold` skip must report.
+ *
+ * Required, deliberately. A consumer renders these as "title 0.30 vs min 0.70";
+ * a threshold skip that cannot say which threshold it missed is a useless event.
+ * Making any of these optional silently removes that guarantee, so the type test
+ * in `canonical-events.test.ts` pins it with a `@ts-expect-error`.
+ */
+export interface ResumeSkipConfidence {
   title_confidence: number
   intent_confidence: number
   min_confidence: number
+}
+
+/**
+ * The same three fields, forbidden. Reasons decided before the summary is read
+ * have no numbers to report, and inventing them would misrepresent the skip.
+ */
+export type ResumeSkipConfidenceAbsent = { [K in keyof ResumeSkipConfidence]?: never }
+
+/**
+ * The non-`reason` half of a {@link ResumeMessageSkippedPayload}, selected by
+ * the reason. Event factories take this as their `metadata` parameter so the
+ * reason literal at the call site decides, at compile time, whether the
+ * confidence numbers are required or forbidden.
+ */
+export type ResumeSkipMetadata<R extends ResumeSkipReason> = R extends 'confidence_below_threshold'
+  ? ResumeSkipConfidence
+  : ResumeSkipConfidenceAbsent
+
+/**
+ * Payload for `resume-message:skipped` — resume generation was skipped.
+ *
+ * A discriminated union on `reason`: a confidence-driven skip MUST carry all
+ * three confidence numbers, and every other skip MUST NOT carry any of them.
+ * A flat interface with three optional numbers cannot express either half, and
+ * lets a refactor quietly drop the numbers from the confidence path.
+ */
+export type ResumeMessageSkippedPayload =
+  | ({ reason: 'confidence_below_threshold' } & ResumeSkipConfidence)
+  | ({ reason: Exclude<ResumeSkipReason, 'confidence_below_threshold'> } & ResumeSkipConfidenceAbsent)
+
+/** Payload for `snarky-message:skipped` — snarky generation was skipped. */
+export interface SnarkyMessageSkippedPayload {
   reason: string
 }
 

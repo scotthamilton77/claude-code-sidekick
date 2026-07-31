@@ -14,6 +14,7 @@ import {
   projectStateDir,
   reconstructTranscriptPath,
   ServiceFactoryImpl,
+  ClaudeCodeStatuslineProbe,
   StateService,
   LogEvents,
   logEvent,
@@ -41,6 +42,8 @@ import {
   generateSnarkyMessageOnDemand,
   generateResumeMessageOnDemand,
   createSessionSummaryState,
+  evaluateStatuslineGate,
+  SessionSummaryEvents,
 } from '@sidekick/feature-session-summary'
 import type {
   HandlerRegistry,
@@ -55,6 +58,7 @@ import type {
   ProfileProviderFactory as ProfileProviderFactoryInterface,
   CleanupReason,
   SessionType,
+  StatuslineAvailabilityProbe,
 } from '@sidekick/types'
 import type { LLMProvider } from '@sidekick/shared-providers'
 import { homedir } from 'os'
@@ -121,6 +125,18 @@ export class Daemon {
   private registryService: ProjectRegistryService
   private timerManager: TimerManager
   private sessionLogWriter: SessionLogWriter
+  /**
+   * Probe for whether a sidekick statusline is configured for this project.
+   * Surfaced on DaemonContext so the session-summary gate can suppress the
+   * snarky/resume LLM work nothing would render. Fails open.
+   *
+   * Session ANALYSIS is deliberately NOT gated: the UI session picker,
+   * SummaryStrip and `sidekick sessions` all title from `session-summary.json`,
+   * so suppressing it would leave those consumers untitled.
+   *
+   * @see packages/feature-session-summary/src/statusline-gate.ts
+   */
+  private statuslineAvailability: StatuslineAvailabilityProbe
 
   /**
    * Parent session type keyed by sessionId. Only updated by parent hooks
@@ -240,6 +256,20 @@ export class Daemon {
     // Project registry for UI discovery (~/.sidekick/projects/)
     const registryRoot = path.join(homedir(), '.sidekick', 'projects')
     this.registryService = new ProjectRegistryService(registryRoot, this.logger)
+
+    // Statusline availability probe. Two independent signals behind a short
+    // TTL cache: settings-file detection across ~/.claude/settings.json,
+    // <project>/.claude/settings.json and <project>/.claude/settings.local.json;
+    // and a render heartbeat, which independently permits generation for
+    // plugin-channel users whose command appears in no settings file.
+    // ConfigWatcher is deliberately not used for invalidation: it watches
+    // .sidekick/ and the assets dir, never .claude/settings*.json. The TTL
+    // bounds how long a mid-session statusline addition goes unnoticed.
+    this.statuslineAvailability = new ClaudeCodeStatuslineProbe({
+      projectDir,
+      homeDir: homedir(),
+      logger: this.logger,
+    })
 
     // Non-caching state service for staging files (cross-process access)
     // CLI writes/deletes staging files, daemon reads them - caching would cause staleness
@@ -691,9 +721,49 @@ export class Daemon {
     this.logger.info('Regenerating messages after persona change', { sessionId })
 
     try {
-      // Stage placeholder snarky message and clear stale resume message immediately,
-      // so the statusline doesn't show the previous persona's messages during LLM regeneration
+      // Retire the outgoing persona's artifacts FIRST: stage the placeholder
+      // snarky message and delete the stale resume message.
+      //
+      // This runs before the gate and before anything that can throw, and both
+      // orderings are load-bearing:
+      //
+      //  - Before the gate, because the gate's remit is LLM SPEND. These are two
+      //    local file writes. Suppressing them leaves the previous persona's
+      //    snark and resume text on disk indefinitely, which the web UI State
+      //    tab and timeline — precisely the consumers who have no statusline —
+      //    then render forever.
+      //  - Before `getContextForTask`, because that constructs an LLM provider
+      //    and rejects on a missing or invalid API key. Building the gate's
+      //    context first sent that rejection to the catch below with the old
+      //    persona's artifacts still on disk, and a persona change is a
+      //    one-shot event that is never retried.
       await stagePersonaTransition(this.stateService, sessionId)
+
+      // Same one-shot argument applies to the cached availability verdict: a
+      // user who configures a statusline and changes persona inside the probe's
+      // TTL would otherwise be judged on the pre-change reading and never
+      // reconsidered. Cost is one settings re-read per persona change, not per
+      // render.
+      this.statuslineAvailability.invalidate()
+
+      // Build the task context ONCE. It constructs an instrumented provider, a
+      // profile factory, a staging-service lookup and the runtime paths, so the
+      // gate and generation share it rather than each paying for their own.
+      const ctx = await this.getContextForTask(sessionId)
+
+      // Statusline availability gate. Unlike performAnalysis this path
+      // generates snarky + resume only, so both skips are reported. The gate
+      // fails open — any detection error still regenerates.
+      const gate = await evaluateStatuslineGate(ctx)
+      if (gate.skip) {
+        logEvent(this.logger, SessionSummaryEvents.snarkyMessageSkipped({ sessionId }, gate.reason))
+        logEvent(this.logger, LogEvents.resumeSkipped({ sessionId }, {}, gate.reason))
+        this.logger.debug('No statusline configured; skipping message regeneration', {
+          sessionId,
+          ...gate.detail,
+        })
+        return
+      }
 
       // Prepare transcript service for the session
       const transcriptPath = reconstructTranscriptPath(this.projectDir, sessionId)
@@ -701,8 +771,6 @@ export class Daemon {
       await transcriptService.start()
       await transcriptService.catchUp()
 
-      // Get context for task execution
-      const ctx = await this.getContextForTask(sessionId)
       const ctxWithTranscript = { ...ctx, transcript: transcriptService }
 
       // Regenerate both message types in parallel
@@ -1327,6 +1395,7 @@ export class Daemon {
       transcript: transcriptService,
       stateService: this.stateService,
       orchestrator: this.orchestrator,
+      statuslineAvailability: this.statuslineAvailability,
     }
   }
 
@@ -1402,6 +1471,7 @@ export class Daemon {
         consume: () => this.consumeCachedPersona(),
       },
       sessionType: this.sessionTypes.get(sessionId) ?? 'interactive',
+      statuslineAvailability: this.statuslineAvailability,
     }
 
     // Update handler registry with session info and providers
