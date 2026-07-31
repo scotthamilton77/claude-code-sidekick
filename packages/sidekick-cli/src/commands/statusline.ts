@@ -13,9 +13,10 @@
 
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
-import type { Logger, ConfigService, AssetResolver } from '@sidekick/core'
+import type { Logger, ConfigService, AssetResolver, HiddenProjectVerdict } from '@sidekick/core'
 import {
   LogEvents,
+  isProjectHidden,
   logEvent,
   StateService,
   toErrorMessage,
@@ -46,6 +47,13 @@ export interface StatuslineCommandOptions {
   forceDevMode?: boolean
   /** Injected user home so state/sessions/daemon-health resolve under the same root. */
   homeDir?: string
+  /**
+   * Hidden-project verdict resolved by `runCli`. Supplied because `runCli`
+   * suppresses this project's session-state writes on the same verdict and the
+   * two must not disagree; resolved locally when absent so a direct caller
+   * cannot render a hidden project's daemon/LLM tokens by accident.
+   */
+  hiddenVerdict?: HiddenProjectVerdict
 }
 
 const USAGE_TEXT = `Usage: sidekick statusline [options]
@@ -243,6 +251,22 @@ export async function handleStatuslineCommand(
   // override), falling back to the ambient $HOME.
   const homeDir = options.homeDir ?? process.env.HOME
 
+  // Is Sidekick hidden here? The statusline still renders — it is the one
+  // automatic surface that survives hiding — but drops every daemon/LLM-derived
+  // token. Fails safe to "not hidden" on any config problem.
+  //
+  // Resolved here, above the heartbeat, rather than at the point of first render
+  // use: the heartbeat writes into the project state root, and a hidden project
+  // must accrue no state at all.
+  const hiddenVerdict = options.hiddenVerdict ?? isProjectHidden(projectDir, { homeDir, logger })
+  if (hiddenVerdict.hidden) {
+    logger.debug('Project is hidden; rendering reduced statusline', {
+      projectDir,
+      matchedPath: hiddenVerdict.matchedPath,
+      match: hiddenVerdict.match,
+    })
+  }
+
   // Record that SOMETHING asked sidekick for a statusline, before any render logic
   // and before the dev-mode bail below. This is the availability gate's only
   // evidence for plugin-installed users, who have a live statusline and no
@@ -250,7 +274,13 @@ export async function handleStatuslineCommand(
   // proof: the error path at the bottom of this function still returns exitCode 0
   // and still renders, so success would be the wrong thing to record.
   // Fire-and-forget: never block the prompt, never fail it. See statusline-heartbeat.ts.
-  void touchStatuslineHeartbeat(projectDir, homeDir, logger)
+  //
+  // Never when hidden. The gate's only consumers are snark and resume generation,
+  // both already suppressed in a hidden project, so the heartbeat would have no
+  // reader — it would only re-create the state directory hiding exists to avoid.
+  if (!hiddenVerdict.hidden) {
+    void touchStatuslineHeartbeat(projectDir, homeDir, logger)
+  }
 
   // Dev-mode conflict detection
   const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)
@@ -264,7 +294,7 @@ export async function handleStatuslineCommand(
   const startTime = performance.now()
 
   // Dynamically import to avoid loading feature package until needed
-  const { createStatuslineService, stripAnsi } = await import('@sidekick/feature-statusline')
+  const { createStatuslineService, stripAnsi, HIDDEN_SUPPRESSED_TOKENS } = await import('@sidekick/feature-statusline')
 
   // Session ID extracted from hook input JSON by CLI (per CLI.md §3.1.1)
   // Falls back to 'current' for interactive mode
@@ -276,7 +306,10 @@ export async function handleStatuslineCommand(
   // Wait for persona state file on new sessions.
   // Claude Code fires statusline and SessionStart in parallel; persona state
   // may not yet exist when the statusline first renders.
-  if (sessionId !== 'current') {
+  //
+  // Never poll in a hidden project: SessionStart no-ops there, so the file will
+  // never appear and every single render would burn the full 1s timeout.
+  if (!hiddenVerdict.hidden && sessionId !== 'current') {
     const personaStatePath = stateService.sessionStatePath(sessionId, 'session-persona.json')
     if (!existsSync(personaStatePath)) {
       const POLL_INTERVAL_MS = 25
@@ -350,11 +383,37 @@ export async function handleStatuslineCommand(
     assets: options.assets,
     // Pass persona config for resume freshness threshold
     personaConfig: resumeFreshnessHours !== undefined ? { resumeFreshnessHours } : undefined,
+    // Suppress daemon/LLM-derived tokens when Sidekick is hidden here
+    hiddenProject: hiddenVerdict.hidden,
   })
 
   try {
     const result = await service.render()
     const durationMs = Math.round(performance.now() - startTime)
+
+    // Hiding blanked {personaName}, {title}, {summary} and {logs}, and the
+    // configured format has no {hidden} token to say so. Both bundled defaults
+    // carry that token; a user who overrode `format:` — the feature's primary
+    // documented customisation — sees four tokens vanish with no explanation.
+    //
+    // Recorded, not corrected. Editing the format string to announce that we
+    // suppressed something would override the user's explicit configuration to
+    // apologise for overriding the user's explicit configuration. The
+    // explanation instead reaches them through `sidekick doctor`, which reads
+    // the same condition and survives any format string. This line is the
+    // machine-readable half of that: it makes "hidden on purpose, and your
+    // format cannot show it" greppable in the log and visible in `sidekick ui`.
+    //
+    // info, not warn, deliberately: the statusline re-renders continuously, and
+    // warn feeds the {logs} counter — which hiding blanks — so a warning here
+    // would accrue a number nobody can ever read.
+    if (result.hiddenUnexplained) {
+      logger.info('Hidden-project token suppression is unexplained by the configured statusline format', {
+        projectDir,
+        suppressedTokens: HIDDEN_SUPPRESSED_TOKENS,
+        remedy: 'Add {hidden} to features.statusline.settings.format — e.g. "{hidden,suffix=\' | \'}" at the front',
+      })
+    }
 
     if (format === 'json') {
       stdout.write(JSON.stringify(result.viewModel, null, 2) + '\n')

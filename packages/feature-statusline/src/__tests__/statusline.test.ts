@@ -838,6 +838,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('[{model}] | {tokenUsageActual} | {summary}', viewModel)
@@ -877,6 +878,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     // Empty {title} between two separators should be cleaned up
@@ -917,6 +919,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     // Empty {title} between newline separators should be cleaned up
@@ -957,6 +960,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{title} | {summary}', viewModel)
@@ -996,6 +1000,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     // Multiple empty tokens should all be cleaned up
@@ -1036,6 +1041,7 @@ describe('Formatter class', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     // Template: {cwd}{branch} | {title} - branch is empty but separator should be preserved
@@ -1072,6 +1078,7 @@ const makeViewModel = (overrides: Record<string, unknown> = {}): StatuslineViewM
   logStatus: 'normal' as const,
   personaName: '',
   devMode: '',
+  hiddenProject: false,
   effort: '',
   ...overrides,
 })
@@ -1301,6 +1308,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1341,6 +1349,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1380,6 +1389,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{tokenUsageActual}', viewModel)
@@ -1422,6 +1432,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{model}', viewModel)
@@ -1464,6 +1475,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1513,6 +1525,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     // Should not throw, should return text without color codes for model
@@ -1554,6 +1567,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1627,6 +1641,7 @@ describe('Formatter with colors enabled', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{branch}', viewModel)
@@ -1863,6 +1878,7 @@ describe('Formatter.convertMarkdown', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{summary}', viewModel)
@@ -1903,6 +1919,7 @@ describe('Formatter.convertMarkdown', () => {
       logStatus: 'normal' as const,
       personaName: '',
       devMode: '',
+      hiddenProject: false,
     }
 
     const result = formatter.format('{title}', viewModel)
@@ -4617,5 +4634,177 @@ describe('devMode indicator', () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true })
     }
+  })
+})
+
+// ===========================================================================
+// Hidden projects
+// ===========================================================================
+
+describe('StatuslineService — hidden project', () => {
+  let projectRoot: string
+  let tmpHome: string
+  let stateDir: string
+  let sessionId: string
+  let stateService: StateService
+  let setupService: MockSetupStatusService
+
+  /** Write the LLM artifacts a used-then-hidden project would still have on disk. */
+  async function writeLlmArtifacts(): Promise<void> {
+    await fs.writeFile(
+      path.join(stateDir, 'session-summary.json'),
+      JSON.stringify({
+        session_id: sessionId,
+        timestamp: new Date().toISOString(),
+        session_title: 'LEAKED TITLE',
+        session_title_confidence: 0.9,
+        latest_intent: 'LEAKED INTENT',
+        latest_intent_confidence: 0.9,
+      })
+    )
+    await fs.writeFile(
+      path.join(stateDir, 'snarky-message.json'),
+      JSON.stringify({ session_id: sessionId, timestamp: new Date().toISOString(), message: 'LEAKED SNARK' })
+    )
+  }
+
+  function build(hiddenProject: boolean, format?: string): ReturnType<typeof createStatuslineService> {
+    return createStatuslineService({
+      stateService,
+      setupService,
+      sessionId,
+      cwd: projectRoot,
+      projectDir: projectRoot,
+      homeDir: tmpHome,
+      useColors: false,
+      hiddenProject,
+      ...(format !== undefined && { config: { format } }),
+      hookInput: createTestHookInput({
+        modelDisplayName: 'claude-opus-4',
+        totalInputTokens: 30000,
+        totalOutputTokens: 15000,
+        totalCostUsd: 0.42,
+        cwd: projectRoot,
+      }),
+    })
+  }
+
+  beforeEach(async () => {
+    const setup = await setupStateReaderTestDir()
+    projectRoot = setup.projectRoot
+    tmpHome = setup.tmpHome
+    stateDir = setup.stateDir
+    sessionId = setup.sessionId
+    stateService = setup.stateService
+    setupService = setup.setupService
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await fs.rm(tmpHome, { recursive: true, force: true })
+  })
+
+  it('drops title and summary even when the artifacts exist on disk', async () => {
+    // A project hidden AFTER use still has artifacts. Suppression must not
+    // depend on those files happening to be absent.
+    await writeLlmArtifacts()
+
+    const result = await build(true).render()
+
+    expect(result.viewModel.title).toBe('')
+    expect(result.viewModel.summary).toBe('')
+    expect(result.viewModel.snarkyComment).toBeUndefined()
+    expect(result.text).not.toContain('LEAKED')
+  })
+
+  it('renders those same artifacts when NOT hidden (so the test is meaningful)', async () => {
+    await writeLlmArtifacts()
+
+    const result = await build(false).render()
+
+    expect(result.viewModel.title).toBe('LEAKED TITLE')
+  })
+
+  it('drops the persona name', async () => {
+    const result = await build(true).render()
+
+    expect(result.viewModel.personaName).toBe('')
+  })
+
+  it('retains locally-computable tokens — model, cost, cwd, context', async () => {
+    const result = await build(true).render()
+
+    expect(result.viewModel.model).toBe('opus-4')
+    expect(result.viewModel.cost).toBe('$0.42')
+    expect(result.viewModel.cwd).not.toBe('')
+    expect(result.viewModel.contextWindow).not.toBe('')
+    expect(result.viewModel.tokenPercentageActual).not.toBe('')
+  })
+
+  it('marks the view model as hidden so the {hidden} affordance renders', async () => {
+    const result = await build(true).render()
+
+    expect(result.viewModel.hiddenProject).toBe(true)
+  })
+
+  it('never replaces the statusline with a setup warning', async () => {
+    // Nagging a user to configure a project they opted out of is a warning that
+    // can never clear — and it would blank the whole statusline.
+    setupService.getSetupState = vi.fn().mockResolvedValue('not-run')
+
+    const result = await build(true).render()
+
+    expect(result.displayMode).not.toBe('setup_warning')
+    expect(result.text).not.toContain('sidekick setup')
+  })
+
+  it('still shows the setup warning when NOT hidden', async () => {
+    setupService.getSetupState = vi.fn().mockResolvedValue('not-run')
+
+    const result = await build(false).render()
+
+    expect(result.displayMode).toBe('setup_warning')
+  })
+
+  // --------------------------------------------------------------------------
+  // Suppression the rendered line cannot explain
+  // --------------------------------------------------------------------------
+
+  describe('hiddenUnexplained', () => {
+    const CUSTOM_FORMAT_WITHOUT_TOKEN = '{model} | {tokenPercentageActual} | {cwd}'
+    const CUSTOM_FORMAT_WITH_TOKEN = "{hidden,suffix=' | '}{model} | {cwd}"
+
+    it('is true when hidden and the configured format has no {hidden} token', async () => {
+      // The user overrode `format:` — the feature's primary documented
+      // customisation — and thereby lost four tokens with nothing on the line
+      // to say why.
+      const result = await build(true, CUSTOM_FORMAT_WITHOUT_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(true)
+      // And the suppression really did happen — otherwise the flag would be
+      // announcing a loss that did not occur.
+      expect(result.viewModel.personaName).toBe('')
+      expect(result.text).not.toContain('hidden')
+    })
+
+    it('is false when hidden and the configured format keeps the token', async () => {
+      const result = await build(true, CUSTOM_FORMAT_WITH_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+      expect(result.text).toContain('hidden')
+    })
+
+    it('is false when hidden on the bundled default format', async () => {
+      const result = await build(true).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+    })
+
+    it('is false when NOT hidden, whatever the format', async () => {
+      // Nothing was suppressed, so there is nothing to explain.
+      const result = await build(false, CUSTOM_FORMAT_WITHOUT_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+    })
   })
 })

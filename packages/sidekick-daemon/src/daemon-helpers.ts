@@ -30,6 +30,21 @@ export const HEARTBEAT_INTERVAL_MS = 5 * 1000
 export const EVICTION_INTERVAL_MS = 5 * 60 * 1000
 export const REGISTRY_HEARTBEAT_INTERVAL_MS = 60 * 60 * 1000
 
+/**
+ * How often a running daemon re-asks whether its own project has become hidden.
+ *
+ * Deliberately its own interval rather than a ride on the 5s heartbeat. The
+ * check is one small YAML read when nobody has hidden anything — but once the
+ * hidden list is non-empty and this project does not match by path, it also
+ * spawns `git rev-parse` to settle the worktree question. Once a minute that is
+ * free; every five seconds it is a subprocess per daemon per five seconds.
+ *
+ * A minute is also the exposure window: the CLI stops the daemon of the path it
+ * just hid directly, so this timer only has to catch the roots it cannot reach —
+ * the worktrees of a hidden repository, each of which has a daemon of its own.
+ */
+export const HIDDEN_CHECK_INTERVAL_MS = 60 * 1000
+
 /** Compare two config objects and return a list of changed values. */
 export function diffConfigs(
   oldConfig: SidekickConfig,

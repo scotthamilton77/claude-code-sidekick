@@ -24,6 +24,7 @@ import {
   toErrorMessage,
   type AssetResolver,
   type ConfigService,
+  type HiddenProjectVerdict,
 } from '@sidekick/core'
 import {
   registerStagingHandlers,
@@ -336,6 +337,7 @@ export class Daemon {
       onIdle: () => this.stop(),
       onHeartbeat: () => this.logMetrics.writeHeartbeat(),
       onCleanup: () => this.enqueueCleanup('timer'),
+      onHidden: (verdict) => this.stopBecauseHidden(verdict),
     })
 
     // Initialize Context Metrics Service
@@ -457,6 +459,28 @@ export class Daemon {
       await cleanup(this.projectDir)
       process.exit(1)
     }
+  }
+
+  /**
+   * Shut down because this project has been hidden while the daemon was running.
+   *
+   * `sidekick project hide` stops the daemon of the path it hid, but daemons are
+   * keyed per project root: a hidden repository can have a live daemon in each of
+   * its linked worktrees, and the hidden path's stop call reaches none of them.
+   * Each daemon therefore has to notice for itself — otherwise it keeps its
+   * heartbeat, keeps re-registering the project for UI discovery, and keeps
+   * calling an LLM in a repository the user opted out of, until its idle timeout.
+   *
+   * Ordinary graceful shutdown: the state this leaves behind is identical to an
+   * idle timeout, so nothing downstream has to learn a new shape.
+   */
+  private async stopBecauseHidden(verdict: HiddenProjectVerdict): Promise<void> {
+    this.logger.info('Stopping: this project is now hidden', {
+      projectDir: this.projectDir,
+      matchedPath: verdict.matchedPath,
+      match: verdict.match,
+    })
+    await this.stop()
   }
 
   async stop(): Promise<void> {

@@ -226,6 +226,13 @@ const DevelopmentSchema = z
   })
   .strict()
 
+/**
+ * Note: there is deliberately no top-level `core.projects` key. The
+ * hidden-project list lives in its own file (`~/.sidekick/hidden-projects.yaml`,
+ * see `hidden-projects.ts`) precisely so that a malformed hidden list cannot
+ * fail this `.strict()` schema and take `loadConfig()` — and therefore every
+ * command in every project on the machine — down with it.
+ */
 export const CoreConfigSchema = z
   .object({
     logging: LoggingSchema,

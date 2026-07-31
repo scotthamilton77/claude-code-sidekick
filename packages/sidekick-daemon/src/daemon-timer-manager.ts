@@ -2,15 +2,16 @@
  * Manages all periodic daemon timers: idle check, heartbeat, eviction,
  * and project registry heartbeat.
  */
-import type { ConfigService, Logger, ProjectRegistryService } from '@sidekick/core'
+import type { ConfigService, HiddenProjectVerdict, Logger, ProjectRegistryService } from '@sidekick/core'
 import type { ServiceFactory } from '@sidekick/types'
 import {
   IDLE_CHECK_INTERVAL_MS,
   HEARTBEAT_INTERVAL_MS,
   EVICTION_INTERVAL_MS,
+  HIDDEN_CHECK_INTERVAL_MS,
   REGISTRY_HEARTBEAT_INTERVAL_MS,
 } from './daemon-helpers.js'
-import { LogEvents, logEvent, toErrorMessage } from '@sidekick/core'
+import { LogEvents, isProjectHidden, logEvent, toErrorMessage } from '@sidekick/core'
 
 export interface TimerManagerDeps {
   configService: ConfigService
@@ -26,6 +27,8 @@ export interface TimerManagerDeps {
   onHeartbeat: () => Promise<void>
   /** Called when the cleanup timer fires (daemon should enqueue a cleanup task). */
   onCleanup: () => Promise<void>
+  /** Called when this daemon's own project turns out to be hidden (should self-terminate). */
+  onHidden: (verdict: HiddenProjectVerdict) => Promise<void>
 }
 
 export class TimerManager {
@@ -37,6 +40,7 @@ export class TimerManager {
   private evictionTimer: ReturnType<typeof setInterval> | null = null
   private registryHeartbeatInterval: ReturnType<typeof setInterval> | null = null
   private cleanupTimer: ReturnType<typeof setInterval> | null = null
+  private hiddenCheckInterval: ReturnType<typeof setInterval> | null = null
 
   constructor(private deps: TimerManagerDeps) {
     this.startTime = deps.startTime
@@ -83,6 +87,64 @@ export class TimerManager {
 
   stopHeartbeat(): void {
     this.clearTimer('heartbeatInterval')
+  }
+
+  /**
+   * Re-ask whether this daemon's project has become hidden, and stand down if so.
+   *
+   * The daemon is keyed to one project root and knows nothing about the hidden
+   * list at startup — which was the gap: `sidekick project hide` reaches the
+   * daemon of the path it hid, but a hidden repository can have a live daemon in
+   * every one of its linked worktrees, and none of those is that path. Each
+   * daemon has to notice for itself.
+   *
+   * Uses the same `isProjectHidden` the hook chokepoint uses, deliberately
+   * including its fail-closed direction: if git cannot say whether this project
+   * is a worktree of something hidden, the hooks are already no-opping, and a
+   * daemon nobody will talk to has no business staying up.
+   *
+   * Public so tests can drive one tick without waiting a minute.
+   */
+  checkHidden(): void {
+    let verdict: HiddenProjectVerdict
+    try {
+      verdict = isProjectHidden(this.deps.projectDir, { logger: this.deps.logger })
+    } catch (err) {
+      // isProjectHidden does not throw, but a self-check must never be the
+      // reason a daemon dies, so an unexpected failure leaves it running.
+      this.deps.logger.warn('Hidden-project self-check failed; daemon staying up', {
+        projectDir: this.deps.projectDir,
+        error: toErrorMessage(err),
+      })
+      return
+    }
+
+    if (!verdict.hidden) return
+
+    // Stop the timer before handing off: shutdown is asynchronous and this
+    // interval would otherwise fire again into a daemon already stopping.
+    this.stopHiddenCheck()
+    this.deps.logger.info('Project is hidden; daemon shutting itself down', {
+      projectDir: this.deps.projectDir,
+      matchedPath: verdict.matchedPath,
+      match: verdict.match,
+      error: verdict.error,
+    })
+    void this.deps.onHidden(verdict)
+  }
+
+  /** Start the periodic hidden-project self-check. */
+  startHiddenCheck(): void {
+    this.hiddenCheckInterval = setInterval(() => {
+      this.checkHidden()
+    }, HIDDEN_CHECK_INTERVAL_MS)
+    this.hiddenCheckInterval.unref()
+
+    this.deps.logger.debug('Hidden-project self-check started', { intervalMs: HIDDEN_CHECK_INTERVAL_MS })
+  }
+
+  stopHiddenCheck(): void {
+    this.clearTimer('hiddenCheckInterval')
   }
 
   /** Start periodic eviction of orphaned sessions (every 5 minutes). */
@@ -148,6 +210,7 @@ export class TimerManager {
     this.startCleanupTimer()
     await this.registerProject()
     this.startRegistryHeartbeat()
+    this.startHiddenCheck()
   }
 
   stopAll(): void {
@@ -156,10 +219,17 @@ export class TimerManager {
     this.stopEvictionTimer()
     this.stopCleanupTimer()
     this.stopRegistryHeartbeat()
+    this.stopHiddenCheck()
   }
 
   private clearTimer(
-    field: 'idleCheckInterval' | 'heartbeatInterval' | 'evictionTimer' | 'registryHeartbeatInterval' | 'cleanupTimer'
+    field:
+      | 'idleCheckInterval'
+      | 'heartbeatInterval'
+      | 'evictionTimer'
+      | 'registryHeartbeatInterval'
+      | 'cleanupTimer'
+      | 'hiddenCheckInterval'
   ): void {
     if (this[field]) {
       clearInterval(this[field])

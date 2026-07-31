@@ -90,6 +90,7 @@ export {
 } from './persona-loader'
 export * from './config'
 export * from './config-writer'
+export * from './hidden-projects'
 export * from './feature-registry'
 export * from './feature-types'
 export * from './ipc/client'

@@ -39,6 +39,7 @@ import type {
   SessionSummarySkippedPayload,
   SnarkyMessageSkippedPayload,
   ResumeMessageSkippedPayload,
+  ProjectHiddenSuppressedPayload,
   StatuslineErrorPayload,
   TranscriptEmittedPayload,
   TranscriptPreCompactPayload,
@@ -110,6 +111,7 @@ export const UI_EVENT_TYPES = [
   'session-summary:skipped',
   'snarky-message:skipped',
   'resume-message:skipped',
+  'project:hidden-suppressed',
   // Error events
   'statusline:error',
   // Transcript events
@@ -165,6 +167,7 @@ export interface UIEventPayloadMap {
   'session-summary:skipped': SessionSummarySkippedPayload
   'snarky-message:skipped': SnarkyMessageSkippedPayload
   'resume-message:skipped': ResumeMessageSkippedPayload
+  'project:hidden-suppressed': ProjectHiddenSuppressedPayload
   'statusline:error': StatuslineErrorPayload
   'transcript:emitted': TranscriptEmittedPayload
   'transcript:pre-compact': TranscriptPreCompactPayload
@@ -251,6 +254,7 @@ export const UI_EVENT_VISIBILITY = {
   'session-summary:skipped': 'log',
   'snarky-message:skipped': 'log',
   'resume-message:skipped': 'log',
+  'project:hidden-suppressed': 'log',
   'transcript:emitted': 'log',
   'transcript:pre-compact': 'log',
   'bulk-processing:start': 'log',

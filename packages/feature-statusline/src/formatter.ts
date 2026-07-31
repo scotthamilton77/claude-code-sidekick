@@ -22,6 +22,46 @@ import {
 } from './types.js'
 
 // ============================================================================
+// Format-string inspection
+// ============================================================================
+
+/**
+ * Does this format string actually render the `{hidden}` affordance?
+ *
+ * Hiding a project blanks four tokens — `{personaName}`, `{title}`,
+ * `{summary}` and `{logs}` — and `{hidden}` is the only thing in the rendered
+ * line that says why. It ships in both bundled default formats, so users on the
+ * defaults are covered; a user who has overridden `format:` (the feature's
+ * primary documented customisation) loses those four tokens with nothing on
+ * screen to explain it. Callers use this to route that explanation to a channel
+ * that survives a custom format — `sidekick doctor` — rather than editing the
+ * user's format string, which would trade one silent override for another.
+ *
+ * Matched by token SHAPE, not by substring: `{hidden}` and
+ * `{hidden,suffix=' | '}` count; `{hiddenFoo}`, `{foohidden}` and the bare word
+ * "hidden" in surrounding literal text do not. Keep in step with the token
+ * grammar `Formatter.format` accepts below.
+ */
+export function formatShowsHiddenAffordance(format: string): boolean {
+  return /\{hidden(?:,[^}]*)?\}/.test(format)
+}
+
+/**
+ * The tokens hiding blanks.
+ *
+ * All four are daemon- or LLM-derived: `{personaName}` needs the session state
+ * `SessionStart` writes, `{title}` and `{summary}` need an LLM call, and
+ * `{logs}` counts lines only a running daemon produces. Hiding stops every one
+ * of those, so the tokens would otherwise render permanently stale values.
+ *
+ * Exported because three places have to name the same four and a
+ * hand-maintained copy in each will drift: the render blanks them
+ * (`statusline-service.ts`), the CLI records the fact in the log, and
+ * `sidekick doctor` is where a user with a custom `format:` is told about them.
+ */
+export const HIDDEN_SUPPRESSED_TOKENS = ['personaName', 'title', 'summary', 'logs'] as const
+
+// ============================================================================
 // ANSI Color Codes
 // ============================================================================
 
@@ -194,7 +234,11 @@ export class Formatter {
 
     const branchColor = this.theme.colors.branch ?? viewModel.branchColor
     const symbolMode = normalizeSymbolMode(this.theme.useNerdFonts)
-    const logsText = formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
+    // {logs} reports Sidekick's own warning/error counters, two of whose three
+    // source files are daemon-written. A hidden project never starts a daemon,
+    // so those counts would freeze at whatever they were when it was hidden —
+    // a permanently stale number is worse than no number.
+    const logsText = viewModel.hiddenProject ? '' : formatLogs(viewModel.warningCount, viewModel.errorCount, symbolMode)
 
     // Convert markdown for title/summary
     const convertedSummary = this.convertMarkdown(viewModel.summary)
@@ -222,6 +266,10 @@ export class Formatter {
       logs: logsText,
       personaName: viewModel.personaName,
       devMode: viewModel.devMode,
+      // Affordance so a hidden project is self-explaining rather than a mystery
+      // ("why is my statusline suddenly bare?"). Empty — and therefore free, as
+      // empty tokens collapse with their prefix/suffix — in every other project.
+      hidden: viewModel.hiddenProject ? 'hidden' : '',
       rateLimitFiveHourPercentage: viewModel.rateLimitFiveHourPercentage ?? '',
       rateLimitFiveHourResetsAt: viewModel.rateLimitFiveHourResetsAt ?? '',
       rateLimitWeekPercentage: viewModel.rateLimitWeekPercentage ?? '',
@@ -411,6 +459,8 @@ export class Formatter {
         return this.colorize(value, personaColor)
       case 'devMode':
         return this.colorize(value, (this.theme.colors as Record<string, string>).devMode ?? 'yellow')
+      case 'hidden':
+        return this.colorize(value, (this.theme.colors as Record<string, string>).hidden ?? 'dim')
       case 'rateLimitFiveHourPercentage':
         return this.colorizeByStatus(value, viewModel.rateLimitFiveHourStatus ?? 'normal')
       case 'rateLimitWeekPercentage':

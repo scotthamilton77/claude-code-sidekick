@@ -26,6 +26,12 @@ paths:
   # Optional: Custom assets directory path (omit to use defaults)
   # assets: /path/to/custom/assets
 
+# Projects where Sidekick is disabled entirely ("hidden") are NOT configured
+# here. They live in their own user-scope file, ~/.sidekick/hidden-projects.yaml,
+# so that a malformed hidden list can never fail this file's strict schema and
+# break config loading for every project on the machine.
+# Manage with `sidekick project hide|unhide|list`.
+
 # Daemon process configuration
 daemon:
   # Time in ms before idle daemon shuts down (5 minutes)

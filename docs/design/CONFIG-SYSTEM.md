@@ -438,6 +438,51 @@ The following are internal implementation concerns, not exposed via configuratio
 - **Staging directory structure**: Fixed at `<stateRoot>/sessions/{session_id}/stage/{hook_name}/` (see §6).
 - **Event schema**: Defined in code, not configurable (see docs/design/flow.md Section 3.2).
 
+## 11.1 State deliberately kept out of the cascade: the hidden-project list
+
+Not every user-scope YAML file Sidekick reads is configuration. The list of
+projects where Sidekick is disabled lives in
+**`~/.sidekick/hidden-projects.yaml`**, a file of its own with a single
+top-level `hidden:` key, parsed directly by
+`packages/sidekick-core/src/hidden-projects.ts`. It is not a domain (§3), it is
+not merged (§4), it has no Zod schema here, and there is deliberately **no
+top-level `core.projects` key in `CoreConfigSchema`**.
+
+Two properties make cascade membership the wrong home for it, and both are
+worth generalising to any future key of the same shape.
+
+**1. Blast radius under a strict schema.** `CoreConfigSchema` is `.strict()` and
+`loadConfig()` throws on a validation failure (§9). Any user-editable list
+carried inside `~/.sidekick/core.yaml` therefore sits in the bootstrap path of
+every command in every project on the machine: a single mistyped line —
+`hidden: /not/a/list` — fails Zod and takes `sidekick hook` down everywhere.
+It also fails *upstream* of the owning module, so that module's own fail-safes
+can never be reached. A file parsed outside `loadConfig()` cannot participate in
+config validation, so it cannot take config validation down with it.
+
+The corollary is a trap worth naming: because the schema is `.strict()`,
+re-introducing a `core.projects:` block anywhere — including in
+`assets/sidekick/defaults/core.defaults.yaml` — makes it an **unrecognized key**
+that throws at bootstrap, machine-wide. `core.defaults.yaml` carries a comment
+at that spot saying so. (`core.daemon.projects.retentionDays` is unrelated: it
+configures daemon registry pruning and is a normal cascade key.)
+
+**2. Trust direction.** Hiding is a statement the *user* makes *about* a
+project. Cascade resolution would let a project ship a `.sidekick/core.yaml`
+that removes itself from the list and thereby un-hide itself — the thing being
+suppressed getting a vote on its own suppression. A file read only from user
+scope, with no project-scope equivalent and no `configGet` involved, cannot be
+overridden by its subject.
+
+**Test for a future key:** if a malformed value would be *user-authored* and its
+failure would be *machine-wide*, or if the entity the key describes must not be
+able to override it, keep it out of the cascade rather than relying on schema
+declaration plus out-of-band reads. Declaring a key in a strict schema purely so
+that reading it elsewhere does not break validation couples the two anyway — the
+crash simply moves to validation time.
+
+See `docs/design/HIDDEN-PROJECTS.md` §2.
+
 ## 12. Decisions
 
 - **Domain-based files**: Configuration split by functional domain for clarity and independent override.

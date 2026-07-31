@@ -51,6 +51,7 @@ import type {
   PersonaChangedEvent,
   StatuslineRenderedEvent,
   StatuslineErrorEvent,
+  ProjectHiddenSuppressedEvent,
   TranscriptEventEmittedEvent,
   PreCompactCapturedEvent,
   DaemonErrorOccurredEvent,
@@ -383,6 +384,42 @@ export const LogEvents = {
    * Create a StatuslineError event (logged when statusline render fails with fallback).
    * @see docs/design/FEATURE-STATUSLINE.md §8.5
    */
+  /**
+   * Emitted whenever automatic Sidekick work is suppressed because the project
+   * is hidden. The one breadcrumb distinguishing "hidden on purpose" from
+   * "broken".
+   *
+   * `matchedPath`/`match` are omitted rather than defaulted when the verdict
+   * carried neither. A fail-closed verdict (git could not say whether this is a
+   * worktree of something hidden) has no matched entry, and stamping one in —
+   * `''` matched `'exact'` — makes the log assert a match that never happened,
+   * which is worse than an absent field for anyone reading it back.
+   */
+  projectHiddenSuppressed(
+    context: EventLogContext,
+    metadata: {
+      surface: string
+      projectRoot: string
+      matchedPath?: string
+      match?: 'exact' | 'ancestor' | 'worktree'
+      reason?: string
+    }
+  ): ProjectHiddenSuppressedEvent {
+    return {
+      type: 'project:hidden-suppressed',
+      time: Date.now(),
+      source: 'cli',
+      context: buildContext(context),
+      payload: {
+        surface: metadata.surface,
+        projectRoot: metadata.projectRoot,
+        ...(metadata.matchedPath !== undefined && { matchedPath: metadata.matchedPath }),
+        ...(metadata.match !== undefined && { match: metadata.match }),
+        ...(metadata.reason !== undefined && { reason: metadata.reason }),
+      },
+    }
+  },
+
   statuslineError(
     context: EventLogContext,
     reason: 'state_file_missing' | 'parse_error' | 'git_timeout' | 'unknown',

@@ -1281,4 +1281,104 @@ describe('runDoctor', () => {
       expect(await readdir(join(tmpProject, '.sidekick'))).toEqual(['config.local.yaml'])
     })
   })
+
+  // --------------------------------------------------------------------------
+  // Hidden projects
+  // --------------------------------------------------------------------------
+
+  /**
+   * `isProjectHidden` is the REAL implementation here (the `@sidekick/core` mock
+   * spreads `...actual`), driven by a real hidden-projects.yaml under a temp
+   * home. `projectDir` does not exist on disk, so canonicalisation falls back to
+   * the lexical form and matches exactly — no git subprocess, no fixture repo.
+   */
+  describe('hidden project', () => {
+    let hiddenHome: string
+
+    async function hideTheProject(): Promise<void> {
+      await mkdir(join(hiddenHome, '.sidekick'), { recursive: true })
+      await writeFile(join(hiddenHome, '.sidekick', 'hidden-projects.yaml'), `hidden:\n  - "${projectDir}"\n`)
+    }
+
+    beforeEach(async () => {
+      hiddenHome = await mkdtemp(join(tmpdir(), 'sk-doctor-hidden-home-'))
+    })
+
+    afterEach(async () => {
+      await rm(hiddenHome, { recursive: true, force: true })
+    })
+
+    // ---- F10: the liveness probe spends real money ----
+
+    it('does NOT spawn the billed liveness probe', async () => {
+      await hideTheProject()
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir: hiddenHome })
+
+      // The spy, not the text: asserting on output alone passes against a
+      // version that still spawns `claude -p` and then prints "skipped".
+      expect(mockDetectPluginLiveness).not.toHaveBeenCalled()
+      expect(getOutput()).toContain('Plugin Liveness: not probed')
+    })
+
+    it('DOES spawn it in a project that is not hidden', async () => {
+      const { stdout } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir: hiddenHome })
+
+      expect(mockDetectPluginLiveness).toHaveBeenCalled()
+    })
+
+    // ---- F9(a): --fix must not be silently dropped ----
+
+    it('--fix runs global fixes and names the project-writing ones it skipped', async () => {
+      await hideTheProject()
+      mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
+      mockDetectGitignoreStatus.mockResolvedValue('missing')
+      mockFindZombieDaemons.mockResolvedValue([{ pid: 4242, command: 'sidekickd' }])
+      mockKillZombieDaemons.mockResolvedValue([{ projectDir, pid: 4242, killed: true }])
+
+      const { stdout, getOutput } = createStdout()
+      const result = await runDoctor(projectDir, logger, stdout, { homeDir: hiddenHome, fix: true })
+      const output = getOutput()
+
+      // A global fix ran...
+      expect(mockKillZombieDaemons).toHaveBeenCalled()
+      expect(output).toContain('Killed 1 zombie daemon')
+
+      // ...and the project-writing one was skipped, by name.
+      expect(mockInstallGitignoreSection).not.toHaveBeenCalled()
+      expect(output).toContain('Skipping: Gitignore')
+
+      // Hidden is a chosen state, not a failure.
+      expect(result.exitCode).toBe(0)
+    })
+
+    it('--fix in a NOT-hidden project still writes the gitignore', async () => {
+      mockRunDoctorCheck.mockResolvedValue(unhealthyDoctorResult())
+      mockDetectGitignoreStatus.mockResolvedValue('missing')
+      mockInstallGitignoreSection.mockResolvedValue({ status: 'created' })
+
+      const { stdout } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir: hiddenHome, fix: true })
+
+      expect(mockInstallGitignoreSection).toHaveBeenCalled()
+    })
+
+    // ---- Read-only diagnostics are never suppressed ----
+
+    it('still runs and still exits 0', async () => {
+      await hideTheProject()
+
+      const { stdout, getOutput } = createStdout()
+      const result = await runDoctor(projectDir, logger, stdout, { homeDir: hiddenHome })
+      const output = getOutput()
+
+      expect(output).toContain('THIS PROJECT IS HIDDEN')
+      expect(output).toContain('~/.sidekick/hidden-projects.yaml')
+      expect(output).toContain('Gitignore:')
+      expect(output).toContain('Zombie Daemons:')
+      expect(result.exitCode).toBe(0)
+    })
+  })
 })
