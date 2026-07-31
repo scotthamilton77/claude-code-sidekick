@@ -622,8 +622,8 @@ All accept `--format=json`.
 
 | | Behaviour |
 |---|---|
-| Daemon | Never started or contacted. No process, no socket, no PID file. |
-| Hooks | Return immediately with "nothing to say". No LLM calls, no state written. |
+| Daemon | Never started or contacted. One already running is shut down. |
+| Hooks | Return immediately with "nothing to say". No LLM calls, no session state. |
 | Statusline | **Still renders**, minus the tokens only Sidekick can produce. |
 | Explicit CLI commands | Work normally. |
 
@@ -634,45 +634,94 @@ the persona name, and the log counters, because those come from the daemon or
 an LLM.
 
 A dim `hidden` marker appears at the front of the statusline so you can tell
-"deliberately quiet" from "broken" at a glance.
+"deliberately quiet" from "broken" at a glance. It comes from the `{hidden}`
+token, which is in the default format. If you've customised
+`features.statusline.settings.format` and left `{hidden}` out, those four
+tokens go blank with nothing on screen to explain it — Sidekick logs a note
+saying so rather than editing your format string. Add
+`{hidden,suffix=' | '}` to the front to get the marker back.
+
+### Hiding from inside a git worktree
+
+Worktree matching runs one way: hiding a repository also hides its linked
+worktrees, but hiding a worktree hides neither the main checkout nor the
+sibling worktrees. So if you run `sidekick project hide` from inside a linked
+worktree, Sidekick records the **main repository** instead — which covers all
+of them — and tells you it did. `unhide` from the same directory removes the
+same entry, so the two stay inverses.
 
 ### Where it's stored
 
-In your **user** config only — `~/.sidekick/core.yaml`:
+In one **user-scope** file of its own — `~/.sidekick/hidden-projects.yaml`:
 
 ```yaml
-projects:
-  hidden:
-    - /Users/me/src/work/client-repo
+hidden:
+  - /Users/me/src/work/client-repo
 ```
 
-This is deliberate. A per-project setting would mean committing Sidekick config
-into the very repo you're trying to keep it out of, and would not work at all
-for a repo you can't write to. It also means a project cannot un-hide itself.
+Not in `core.yaml`, and not in any project's config. Two reasons. A per-project
+setting would mean committing Sidekick config into the very repo you're trying
+to keep it out of, wouldn't work at all for a repo you can't write to, and
+would let a project un-hide itself. And keeping the list out of the config
+cascade means a typo in it can never break config loading for every other
+project on your machine.
 
-Prefer the `sidekick project` commands over editing this by hand; they preserve
-the file's comments and validate the result.
+Prefer the `sidekick project` commands over editing it by hand; they write the
+file atomically and keep its explanatory header.
 
 ### Path matching
 
 - Hiding a directory also hides **everything under it**, so launching Claude
   from a subdirectory doesn't accidentally re-enable Sidekick.
-- **Git worktrees** of a hidden repository are hidden too.
+- **Linked git worktrees** of a hidden repository are hidden too.
+- **Submodules are not.** A submodule is a different repository that happens to
+  live inside another checkout; hide it separately if you want it hidden.
 - `~` is expanded, symlinks are resolved, and trailing slashes are ignored.
 - Case is ignored on macOS and Windows, respected on Linux — matching how those
   filesystems actually behave.
 - Similar names do **not** collide: hiding `/src/client` leaves
   `/src/client-archive` completely alone.
 
+Because the list is a list of roots, `sidekick project unhide` on a
+subdirectory of a hidden repo doesn't punch a hole in it — the command tells
+you which entry is still hiding you and how to remove that one instead.
+
+### `sidekick doctor` in a hidden project
+
+`doctor` always runs — it's the tool you reach for when Sidekick looks dead, so
+refusing to run it would hide the one message that explains the silence. The
+report opens with a banner naming the entry that matched and the command that
+undoes it, the overall verdict reads `hidden (Sidekick disabled here)` rather
+than `needs attention`, and the exit code is 0. Use `--only=hidden` for just
+that one line.
+
+`doctor --fix` runs the fixes that don't touch the repository — zombie daemons,
+shell alias, plugin, user-scope statusline — and **skips** the ones that would
+write inside it: `gitignore`, `legacy-state`, `legacy-config`. Each skip is
+named as it happens, so you can see exactly what was left undone and why. The
+billed plugin-liveness probe is skipped too; it would spend money to confirm
+that a deliberately-disabled hook is inactive.
+
 ### If something looks wrong
 
-Run `sidekick doctor`. If the project is hidden it says so in the first line of
-the report, names the entry that matched, and tells you how to undo it.
+**If the whole file is unreadable or malformed** — bad YAML, or `hidden:` set to
+something that isn't a list — Sidekick treats **every** project as *not* hidden
+and complains loudly, in the log, in `sidekick doctor`, and in
+`sidekick project list`. A broken file must not silently disable Sidekick
+everywhere, because that produces a bug report nobody can diagnose. For the
+same reason `hide` and `unhide` **refuse to run** against a file they couldn't
+read: rewriting it would drop every entry it contains.
 
-If your hidden list has a typo or is malformed, Sidekick treats **every**
-project as *not* hidden and logs a warning — a broken config never silently
-disables Sidekick everywhere. `sidekick doctor` and `sidekick project list`
-both surface the parse error.
+**If one entry is bad** — a number, a blank line — only that entry is dropped.
+Every other entry still applies, and `sidekick project list` says so.
+
+**If Sidekick can't run `git`** in a project while you have something hidden, it
+errs the other way and treats that project as hidden, logging why each time.
+The asymmetry is deliberate: a bad file affects your whole machine, so it fails
+towards "keep working"; an unanswerable question about one project only affects
+that project, and guessing "visible" would run Sidekick — daemon, state, billed
+LLM calls — in a repo you explicitly opted out of. Quiet is recoverable; that
+isn't.
 
 ---
 
