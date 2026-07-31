@@ -77,6 +77,44 @@ const DOCTOR_CHECK_NAMES = [
 export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 
 // ============================================================================
+// Effective-config reads
+// ============================================================================
+
+/** Outcome of an effective-config read: the value, or why there isn't one. */
+type EffectiveConfigRead = { ok: true; value: unknown } | { ok: false; error: string }
+
+/**
+ * Read a cascade-resolved config value the way doctor has to read it — against
+ * the user's EFFECTIVE configuration.
+ *
+ * The `AssetResolver` is not optional. Without it `loadConfig` cannot reach the
+ * bundled YAML defaults, so Zod validation fails on unrelated domains (`core.*`
+ * has no internal defaults) and `configGet` throws for EVERY caller — including
+ * one whose own config is perfectly valid. Wrap that in a bare `catch` and the
+ * result is indistinguishable from a working read: doctor reported bundled
+ * defaults as though they were the user's settings, silently, for everyone.
+ * This helper exists so that mistake has one place to be made instead of one
+ * per check.
+ *
+ * Returns a discriminated result rather than throwing. Doctor must survive a
+ * broken config, but each caller decides how loudly to say so — and no caller
+ * may pass a failure off as "defaults".
+ */
+function readEffectiveConfig(dotPath: string, projectDir: string, homeDir: string): EffectiveConfigRead {
+  try {
+    const assets = createAssetResolver({
+      defaultAssetsDir: getDefaultAssetsDir(),
+      projectRoot: projectDir,
+      homeDir,
+    })
+    const resolved = configGet(dotPath, { projectRoot: projectDir, homeDir, assets })
+    return { ok: true, value: resolved?.value }
+  } catch (err) {
+    return { ok: false, error: toErrorMessage(err) }
+  }
+}
+
+// ============================================================================
 // LLM Config Migration Check
 // ============================================================================
 
@@ -639,17 +677,14 @@ async function reportStatuslineSuppression(
  */
 async function hiddenStatuslineFormatAdvisory(projectDir: string, homeDir: string): Promise<string[]> {
   try {
-    // An AssetResolver is not optional here: without it `loadConfig` cannot
-    // reach the bundled defaults and fails validation outright, so the read
-    // would silently return nothing for EVERY user — including the ones whose
-    // custom format is the whole reason this advisory exists.
-    const assets = createAssetResolver({
-      defaultAssetsDir: getDefaultAssetsDir(),
-      projectRoot: projectDir,
-      homeDir,
-    })
-    const resolved = configGet('features.statusline.settings.format', { projectRoot: projectDir, homeDir, assets })
-    if (typeof resolved?.value !== 'string') return []
+    // Via readEffectiveConfig, which owns the "an AssetResolver is not
+    // optional" rule: without one the read fails for EVERY user — including
+    // the ones whose custom format is the whole reason this advisory exists.
+    // Unlike the session-summary check, an unreadable config is silent here:
+    // that check already reports it loudly, and this is an explanatory aside
+    // inside a banner, not a report of configuration state.
+    const resolved = readEffectiveConfig('features.statusline.settings.format', projectDir, homeDir)
+    if (!resolved.ok || typeof resolved.value !== 'string') return []
     const format = resolved.value
     const { formatShowsHiddenAffordance, HIDDEN_SUPPRESSED_TOKENS } = await import('@sidekick/feature-statusline')
     if (formatShowsHiddenAffordance(format)) return []
@@ -914,32 +949,46 @@ export async function runDoctor(
 
   // --- Session-summary / session insights check ---
   if (shouldRun('session-summary')) {
-    let ss: {
+    type SessionSummaryConfigShape = {
       enabled?: boolean
       settings?: { snarkyMessages?: boolean; resumeMessages?: boolean; gateMessagesOnStatusline?: boolean }
-    } = {}
-    try {
-      const ssResult = configGet('features.session-summary', { projectRoot: projectDir, homeDir })
-      ss = (ssResult?.value as typeof ss) ?? {}
-    } catch {
-      // config absent or invalid — doctor must remain resilient; fall through with defaults
     }
-    const enabled = ss.enabled ?? true
-    const s = ss.settings ?? {}
-    if (!enabled) {
-      stdout.write('⚠ Session insights: disabled (reminders-only)\n')
+    const read = readEffectiveConfig('features.session-summary', projectDir, homeDir)
+    if (!read.ok) {
+      // A config that will not load is NOT "the defaults". Reporting defaults
+      // here would state, in the one command whose job is to say what this
+      // install actually does, a fact about the user's settings that doctor
+      // could not read — the exact silence this check was fixed for.
+      stdout.write('⚠ Session insights: configuration could not be read — state UNKNOWN, not defaults\n')
+      stdout.write(`  ${read.error}\n`)
+      stdout.write('  Sidekick loads this same config, so the feature is most likely not running at all.\n')
+      stdout.write(
+        "  Fix the reported key in .sidekick/*.yaml (or ~/.sidekick/*.yaml), then re-run 'sidekick doctor'.\n"
+      )
+      logger.error('Doctor could not read effective session-summary config', { error: read.error })
     } else {
-      // Resolve each toggle ONCE, against the feature's own defaults, so the
-      // reported state and the suppression correlation below cannot disagree.
-      const snarky = s.snarkyMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.snarkyMessages
-      const resume = s.resumeMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages
-      const mark = (b: boolean): string => (b ? '✓' : '✗')
-      stdout.write(`✓ Session insights: analysis ✓  snarky ${mark(snarky)}  resume ${mark(resume)}\n`)
-      await reportStatuslineSuppression(projectDir, homeDir, stdout, logger, {
-        snarky,
-        resume,
-        gate: s.gateMessagesOnStatusline ?? DEFAULT_SESSION_SUMMARY_CONFIG.gateMessagesOnStatusline,
-      })
+      // A fresh install with no user config legitimately resolves to nothing
+      // here; the bundled per-feature defaults live in their own asset file and
+      // are mirrored by DEFAULT_SESSION_SUMMARY_CONFIG below. That fallback is
+      // only reachable now that the read itself is known to have succeeded.
+      const ss = (read.value as SessionSummaryConfigShape | undefined) ?? {}
+      const enabled = ss.enabled ?? true
+      const s = ss.settings ?? {}
+      if (!enabled) {
+        stdout.write('⚠ Session insights: disabled (reminders-only)\n')
+      } else {
+        // Resolve each toggle ONCE, against the feature's own defaults, so the
+        // reported state and the suppression correlation below cannot disagree.
+        const snarky = s.snarkyMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.snarkyMessages
+        const resume = s.resumeMessages ?? DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages
+        const mark = (b: boolean): string => (b ? '✓' : '✗')
+        stdout.write(`✓ Session insights: analysis ✓  snarky ${mark(snarky)}  resume ${mark(resume)}\n`)
+        await reportStatuslineSuppression(projectDir, homeDir, stdout, logger, {
+          snarky,
+          resume,
+          gate: s.gateMessagesOnStatusline ?? DEFAULT_SESSION_SUMMARY_CONFIG.gateMessagesOnStatusline,
+        })
+      }
     }
   }
 
