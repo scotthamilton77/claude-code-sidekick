@@ -349,6 +349,29 @@ export function initializeRuntime(options: RunCliOptions): InitializeRuntimeResu
 }
 
 /**
+ * The commands Claude Code invokes on its own, with nobody typing anything.
+ *
+ * These are the two entries Sidekick installs into Claude Code's settings: the
+ * `hooks` array and `statusLine`. They are the surfaces hiding governs, and the
+ * only ones that must not accrue per-session state in a project the user opted
+ * out of — because the sweep that prunes those directories belongs to the
+ * daemon, and hiding is precisely what stops a daemon ever starting there.
+ *
+ * `statusline` is the higher-traffic of the two by a wide margin: Claude Code
+ * re-renders it continuously, whereas hooks fire on discrete lifecycle events.
+ * Gating `hook` alone left the unbounded accrual intact on the busier path.
+ *
+ * Every other command — `persona`, `sessions`, `daemon`, `doctor`, `project`,
+ * `config`, `ui`, `setup`, `dev-mode`, `uninstall` — is an explicit user
+ * request. Hiding governs automatic work, not the user's own hands; those keep
+ * running normally, session state included. That is the same ruling that keeps
+ * `doctor` reporting in a hidden project.
+ */
+function isAutomaticSurface(command: string | undefined): boolean {
+  return command === 'hook' || command === 'statusline'
+}
+
+/**
  * Create session directory if session ID and state service are available.
  * Non-throwing: logs errors but continues execution.
  *
@@ -553,6 +576,12 @@ Examples:
       help: parsed.help,
       forceDevMode: parsed.forceDevMode,
       homeDir: runtime.homeDir,
+      // Resolved once in runCli and handed down, for the same reason the hook
+      // gets it: runCli suppresses the session-state writes that bracket this
+      // call, and one decision applied in two places must not be two reads of
+      // the hidden list — that would spawn a second `git rev-parse` on the
+      // most frequently invoked command Sidekick has.
+      hiddenVerdict,
     })
     return { exitCode: result.exitCode, stdout: '', stderr: '' }
   }
@@ -809,10 +838,11 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
   // session directory per session; and because no daemon ever starts there, the
   // sweep that normally prunes those directories never runs either.
   //
-  // Scoped to `hook` deliberately: hiding governs AUTOMATIC work. `persona`,
-  // `sessions`, `doctor` and the rest are explicit user commands and keep their
-  // session state. `hook` is the only command Claude Code invokes on its own.
-  // Non-hook commands do not read the hidden list at all, so they pay nothing.
+  // Scoped to the AUTOMATIC surfaces, which is the line hiding draws: `persona`,
+  // `sessions`, `doctor`, `project`, `config` and the rest are commands a human
+  // typed, and an explicit command keeps working — and keeps its session state —
+  // in a hidden project. Other commands do not read the hidden list at all, so
+  // they pay nothing for this.
   //
   // Also skipped inside a Sidekick-spawned `claude -p` subprocess, which bails
   // unconditionally at the recursion guard in handleUnifiedHookCommand. Reading
@@ -821,7 +851,7 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
   // buy nothing, since Sidekick only spawns those subprocesses from projects it
   // is not hidden in.
   const hiddenVerdict =
-    parsed.command === 'hook' && runtime.projectRoot && process.env.SIDEKICK_SUBPROCESS !== '1'
+    isAutomaticSurface(parsed.command) && runtime.projectRoot && process.env.SIDEKICK_SUBPROCESS !== '1'
       ? isProjectHidden(runtime.projectRoot, { homeDir: runtime.homeDir, logger: runtime.logger })
       : undefined
   const hidden = hiddenVerdict?.hidden ?? false

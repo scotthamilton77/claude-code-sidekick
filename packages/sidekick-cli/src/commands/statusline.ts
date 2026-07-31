@@ -13,7 +13,7 @@
 
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
-import type { Logger, ConfigService, AssetResolver } from '@sidekick/core'
+import type { Logger, ConfigService, AssetResolver, HiddenProjectVerdict } from '@sidekick/core'
 import {
   LogEvents,
   isProjectHidden,
@@ -46,6 +46,13 @@ export interface StatuslineCommandOptions {
   forceDevMode?: boolean
   /** Injected user home so state/sessions/daemon-health resolve under the same root. */
   homeDir?: string
+  /**
+   * Hidden-project verdict resolved by `runCli`. Supplied because `runCli`
+   * suppresses this project's session-state writes on the same verdict and the
+   * two must not disagree; resolved locally when absent so a direct caller
+   * cannot render a hidden project's daemon/LLM tokens by accident.
+   */
+  hiddenVerdict?: HiddenProjectVerdict
 }
 
 const USAGE_TEXT = `Usage: sidekick statusline [options]
@@ -255,7 +262,7 @@ export async function handleStatuslineCommand(
   const startTime = performance.now()
 
   // Dynamically import to avoid loading feature package until needed
-  const { createStatuslineService, stripAnsi } = await import('@sidekick/feature-statusline')
+  const { createStatuslineService, stripAnsi, HIDDEN_SUPPRESSED_TOKENS } = await import('@sidekick/feature-statusline')
 
   // Session ID extracted from hook input JSON by CLI (per CLI.md §3.1.1)
   // Falls back to 'current' for interactive mode
@@ -267,7 +274,7 @@ export async function handleStatuslineCommand(
   // Is Sidekick hidden here? The statusline still renders — it is the one
   // automatic surface that survives hiding — but drops every daemon/LLM-derived
   // token. Fails safe to "not hidden" on any config problem.
-  const hiddenVerdict = isProjectHidden(projectDir, { homeDir, logger })
+  const hiddenVerdict = options.hiddenVerdict ?? isProjectHidden(projectDir, { homeDir, logger })
   if (hiddenVerdict.hidden) {
     logger.debug('Project is hidden; rendering reduced statusline', {
       projectDir,
@@ -383,7 +390,7 @@ export async function handleStatuslineCommand(
     if (result.hiddenUnexplained) {
       logger.info('Hidden-project token suppression is unexplained by the configured statusline format', {
         projectDir,
-        suppressedTokens: ['personaName', 'title', 'summary', 'logs'],
+        suppressedTokens: HIDDEN_SUPPRESSED_TOKENS,
         remedy: 'Add {hidden} to features.statusline.settings.format — e.g. "{hidden,suffix=\' | \'}" at the front',
       })
     }
