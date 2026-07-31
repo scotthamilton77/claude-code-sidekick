@@ -100,6 +100,9 @@ describe('sidekick doctor in a hidden project (real filesystem)', () => {
     expect(fs.existsSync(path.join(projectDir, '.sidekick'))).toBe(false)
     expect(exitCode).toBe(0)
     expect(output).toContain('Skipping: Gitignore')
+    // And the summary must not then claim there was nothing to fix.
+    expect(output).not.toContain('No fixable issues found')
+    expect(output).toContain('skipped because this project is hidden')
   })
 
   test('the read-only diagnostic still runs in a hidden project', async () => {

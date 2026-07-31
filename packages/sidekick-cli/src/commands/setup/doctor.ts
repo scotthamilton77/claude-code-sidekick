@@ -298,10 +298,12 @@ async function runDoctorFixes(
    * skipped — announcing it by name as it goes. Call it only once the fix has
    * something to do, so the notice never claims to have skipped a no-op.
    */
+  const skipped: ProjectWritingFix[] = []
   const skipInHiddenProject = (check: ProjectWritingFix): boolean => {
     if (!hidden) return false
     stdout.write(`Skipping: ${PROJECT_WRITING_FIXES[check]}\n`)
     logger.info('Skipped project-writing fix in hidden project', { projectDir, check })
+    skipped.push(check)
     return true
   }
 
@@ -505,6 +507,12 @@ async function runDoctorFixes(
   stdout.write('\n')
   if (fixedCount > 0) {
     stdout.write(`Fixed ${fixedCount} issue${fixedCount === 1 ? '' : 's'}.\n`)
+  } else if (skipped.length > 0) {
+    // "No fixable issues found" directly under a "Skipping:" line is a
+    // contradiction: there WAS something to fix, and hiding is why it was left.
+    stdout.write(
+      `Fixed nothing: ${skipped.length} fix${skipped.length === 1 ? '' : 'es'} skipped because this project is hidden.\n`
+    )
   } else if (!isFullMode) {
     stdout.write('No fixable issues found.\n')
   }
