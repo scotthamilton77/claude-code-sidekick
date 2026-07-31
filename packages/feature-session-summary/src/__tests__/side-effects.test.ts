@@ -265,6 +265,17 @@ describe('Session Summary Side-Effects', () => {
         timestamp: new Date().toISOString(),
       })
 
+      // Seed a stale snarky artifact so `!hasSnarky` is FALSE. Without this the
+      // test passes for two reasons — the title change and the missing artifact
+      // — and would keep passing even if the titleChanged arm regressed away
+      // entirely. Seeding it leaves the change flag as the only live trigger,
+      // which is what this test's name claims to cover. The assertion below
+      // still proves regeneration, since the stale value must be overwritten.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Stale snark',
+        timestamp: new Date().toISOString(),
+      })
+
       // Queue LLM responses: 1) summary, 2) snarky message
       llm.queueResponses([
         JSON.stringify({
@@ -395,6 +406,13 @@ describe('Session Summary Side-Effects', () => {
         session_title_confidence: 0.8,
         latest_intent: 'Investigating error',
         latest_intent_confidence: 0.8,
+        timestamp: new Date().toISOString(),
+      })
+
+      // Seed a stale snarky artifact so `!hasSnarky` is FALSE, leaving the
+      // intent change as the only live trigger. See the title-change test above.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Stale snark',
         timestamp: new Date().toISOString(),
       })
 
