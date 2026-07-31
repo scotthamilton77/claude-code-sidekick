@@ -1,12 +1,24 @@
 /**
  * Tests for hidden-project detection.
  *
+ * Two things make these tests unusual, and both are deliberate:
+ *
+ * 1. **Real git repositories.** Worktree resolution asks git rather than
+ *    slicing the `gitdir:` string, so fabricating a `.git` file would test a
+ *    shape git never produces. The relative-gitdir cases in particular only
+ *    exist because git writes them (`worktree.useRelativePaths`), and what git
+ *    actually writes is the whole point.
+ * 2. **`process.cwd()` is moved on purpose.** A relative `gitdir:` resolved
+ *    against the wrong base is the bug; a test that runs from a convenient
+ *    directory would pass against the broken code.
+ *
  * The correctness bar is asymmetric and splits by blast radius:
  * - list-level problems fail OPEN (nothing hidden) and must warn;
- * - the write path must refuse to touch a list it could not read, and must
- *   leave what is already on disk untouched when it refuses.
+ * - per-project git-resolution problems fail CLOSED (hidden);
+ * - the write path must refuse to touch a list it could not read.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -39,6 +51,27 @@ function createFakeLogger(): Logger {
   } as unknown as Logger
 }
 
+/**
+ * Run git hermetically: no user/system config, deterministic identity. Our own
+ * fixtures must not depend on the developer's ~/.gitconfig.
+ */
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  })
+}
+
 describe('hidden-projects', () => {
   let tmpRoot: string
   let homeDir: string
@@ -65,6 +98,52 @@ describe('hidden-projects', () => {
     const dir = path.join(tmpRoot, ...segments)
     fs.mkdirSync(dir, { recursive: true })
     return dir
+  }
+
+  /** A real git repository with one commit (needed before `worktree add`). */
+  function initRepo(...segments: string[]): string {
+    const dir = mkProject(...segments)
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'init')
+    return dir
+  }
+
+  /**
+   * Add a real linked worktree. With `relative`, git writes
+   * `gitdir: ../../…` into the worktree's `.git` file (git >= 2.48).
+   */
+  function addWorktree(mainRepo: string, worktreePath: string, branch: string, relative = false): string {
+    fs.mkdirSync(path.dirname(worktreePath), { recursive: true })
+    const prefix = relative ? ['-c', 'worktree.useRelativePaths=true'] : []
+    git(mainRepo, ...prefix, 'worktree', 'add', '-q', '-b', branch, worktreePath)
+    return worktreePath
+  }
+
+  /** The raw `gitdir:` line a worktree's (or submodule's) `.git` file carries. */
+  function gitdirLine(dir: string): string {
+    return fs.readFileSync(path.join(dir, '.git'), 'utf8').trim()
+  }
+
+  /** Run `fn` with `process.cwd()` moved to `dir`, always restoring afterwards. */
+  function withCwd<T>(dir: string, fn: () => T): T {
+    const previous = process.cwd()
+    process.chdir(dir)
+    try {
+      return fn()
+    } finally {
+      process.chdir(previous)
+    }
+  }
+
+  /** Run `fn` with a doctored PATH, always restoring afterwards. */
+  function withPath<T>(value: string, fn: () => T): T {
+    const previous = process.env.PATH
+    process.env.PATH = value
+    try {
+      return fn()
+    } finally {
+      process.env.PATH = previous
+    }
   }
 
   beforeEach(() => {
@@ -277,21 +356,9 @@ describe('hidden-projects', () => {
   // ==========================================================================
 
   describe('git worktrees', () => {
-    /** Build a linked worktree whose `.git` file points at mainRepo/.git/worktrees/<name>. */
-    function mkLinkedWorktree(mainRepo: string, worktreePath: string, name: string): void {
-      fs.mkdirSync(path.join(mainRepo, '.git', 'worktrees', name), { recursive: true })
-      fs.mkdirSync(worktreePath, { recursive: true })
-      fs.writeFileSync(
-        path.join(worktreePath, '.git'),
-        `gitdir: ${path.join(mainRepo, '.git', 'worktrees', name)}\n`,
-        'utf8'
-      )
-    }
-
     it('hides an out-of-tree worktree of a hidden repository', () => {
-      const mainRepo = mkProject('client-repo')
-      const worktree = path.join(tmpRoot, 'worktrees', 'feature-x')
-      mkLinkedWorktree(mainRepo, worktree, 'feature-x')
+      const mainRepo = initRepo('client-repo')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'worktrees', 'feature-x'), 'feature-x')
       writeHiddenList([mainRepo])
 
       const verdict = isProjectHidden(worktree, { homeDir, logger })
@@ -300,33 +367,196 @@ describe('hidden-projects', () => {
       expect(verdict.matchedPath).toBe(mainRepo)
     })
 
+    it('hides a NESTED SUBDIRECTORY of an out-of-tree worktree', () => {
+      // CLAUDE_PROJECT_DIR routinely points at a subdirectory — starting Claude
+      // from <worktree>/packages/api must not un-hide the repo. There is no
+      // `.git` at that depth at all; git has to walk up.
+      const mainRepo = initRepo('client-repo')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'worktrees', 'feature-x'), 'feature-x')
+      const nested = path.join(worktree, 'packages', 'api')
+      fs.mkdirSync(nested, { recursive: true })
+      writeHiddenList([mainRepo])
+
+      const verdict = isProjectHidden(nested, { homeDir, logger })
+      expect(verdict.hidden).toBe(true)
+      expect(verdict.match).toBe('worktree')
+      expect(verdict.matchedPath).toBe(mainRepo)
+    })
+
+    it('hides a worktree whose gitdir is RELATIVE, from an unrelated cwd', () => {
+      // git >= 2.48 with worktree.useRelativePaths writes `gitdir: ../../…`.
+      // Resolving that against process.cwd() — wherever the user happened to
+      // launch from — is the bug.
+      const mainRepo = initRepo('real', 'main')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'real', 'wt', 'rel'), 'rel', true)
+
+      // Guard: if git ever stops honouring this, the test would silently
+      // degrade into the (already covered) absolute case.
+      expect(gitdirLine(worktree)).toMatch(/^gitdir:\s*\.\./)
+
+      writeHiddenList([mainRepo])
+      const unrelated = mkProject('somewhere', 'else')
+
+      const verdict = withCwd(unrelated, () => isProjectHidden(worktree, { homeDir, logger }))
+      expect(verdict.hidden).toBe(true)
+      expect(verdict.match).toBe('worktree')
+      expect(verdict.matchedPath).toBe(mainRepo)
+    })
+
+    it('does NOT hide a relative-gitdir worktree whose path collides with a hidden entry under the cwd', () => {
+      // The inverse fault: a cwd chosen so the *relative* gitdir string would
+      // resolve onto a DIFFERENT, genuinely hidden repository. Resolving
+      // against cwd produces a false positive — silently disabling Sidekick in
+      // a project the user never hid.
+      const realMain = initRepo('real', 'main')
+      const worktree = addWorktree(realMain, path.join(tmpRoot, 'real', 'wt', 'rel'), 'rel', true)
+      expect(gitdirLine(worktree)).toBe('gitdir: ../../main/.git/worktrees/rel')
+
+      // `<decoy>/wt/x/../../main` === `<decoy>/main` — the hidden entry.
+      const decoyMain = mkProject('decoy', 'main')
+      const decoyCwd = mkProject('decoy', 'wt', 'x')
+      writeHiddenList([decoyMain])
+
+      const verdict = withCwd(decoyCwd, () => isProjectHidden(worktree, { homeDir, logger }))
+      expect(verdict.hidden).toBe(false)
+    })
+
     it('does NOT hide a worktree of a non-hidden repository', () => {
-      const mainRepo = mkProject('open-repo')
-      const worktree = path.join(tmpRoot, 'worktrees', 'feature-y')
-      mkLinkedWorktree(mainRepo, worktree, 'feature-y')
-      writeHiddenList([mkProject('some-other-repo')])
+      const mainRepo = initRepo('open-repo')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'worktrees', 'feature-y'), 'feature-y')
+      writeHiddenList([initRepo('some-other-repo')])
 
       expect(isProjectHidden(worktree, { homeDir, logger }).hidden).toBe(false)
     })
 
-    it('resolveMainWorktreeRoot returns null for a normal repository', () => {
-      const repo = mkProject('normal-repo')
-      fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
+    it('resolveMainWorktreeRoot returns the main root for a linked worktree', () => {
+      const mainRepo = initRepo('m')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'w'), 'wb')
 
-      expect(resolveMainWorktreeRoot(repo)).toBeNull()
+      expect(resolveMainWorktreeRoot(worktree)).toEqual({ kind: 'linked-worktree', mainWorktreeRoot: mainRepo })
     })
 
-    it('resolveMainWorktreeRoot returns null when there is no .git at all', () => {
-      expect(resolveMainWorktreeRoot(mkProject('not-a-repo'))).toBeNull()
+    it('resolveMainWorktreeRoot reports not-a-linked-worktree for a normal repository', () => {
+      const repo = initRepo('normal-repo')
+
+      expect(resolveMainWorktreeRoot(repo)).toEqual({ kind: 'not-a-linked-worktree' })
     })
 
-    it('resolveMainWorktreeRoot returns null for a submodule-style gitdir', () => {
-      // Submodules also use a `.git` FILE, but the gitdir has no /worktrees/
-      // segment — it must not be mistaken for a worktree.
-      const sub = mkProject('submodule')
-      fs.writeFileSync(path.join(sub, '.git'), `gitdir: ${path.join(tmpRoot, 'parent', '.git', 'modules', 'sub')}\n`)
+    it('resolveMainWorktreeRoot reports not-a-linked-worktree when there is no repository at all', () => {
+      expect(resolveMainWorktreeRoot(mkProject('not-a-repo'))).toEqual({ kind: 'not-a-linked-worktree' })
+    })
 
-      expect(resolveMainWorktreeRoot(sub)).toBeNull()
+    it('resolveMainWorktreeRoot reports not-a-linked-worktree for a path that does not exist', () => {
+      expect(resolveMainWorktreeRoot(path.join(tmpRoot, 'nope', 'gone'))).toEqual({ kind: 'not-a-linked-worktree' })
+    })
+
+    it('resolveMainWorktreeRoot reports not-a-linked-worktree for a REAL submodule', () => {
+      // A submodule's `.git` is also a FILE, pointing into the superproject's
+      // `.git/modules/…`. It is a different repository that happens to live
+      // inside another checkout, so it must never be treated as a worktree of
+      // the superproject. Built with a real `git submodule add` — a fabricated
+      // gitdir line would only prove that a non-repository is not a worktree.
+      const superproject = initRepo('super')
+      const subSource = initRepo('sub-source')
+      git(superproject, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subSource, 'sub')
+      const submodule = path.join(superproject, 'sub')
+
+      expect(gitdirLine(submodule)).toMatch(/^gitdir:.*modules/)
+      expect(resolveMainWorktreeRoot(submodule)).toEqual({ kind: 'not-a-linked-worktree' })
+    })
+
+    it('resolveMainWorktreeRoot reports not-a-linked-worktree for a worktree of a BARE repository', () => {
+      // A bare repo's common git dir is `<name>.git`, whose parent is not a
+      // checkout root. Same guard that excludes a worktree of a submodule.
+      const source = initRepo('bare-source')
+      const bare = path.join(tmpRoot, 'bare.git')
+      git(tmpRoot, 'clone', '-q', '--bare', source, bare)
+      const worktree = path.join(tmpRoot, 'bare-wt')
+      git(bare, 'worktree', 'add', '-q', worktree)
+
+      expect(resolveMainWorktreeRoot(worktree)).toEqual({ kind: 'not-a-linked-worktree' })
+    })
+
+    it('ignores inherited git environment variables that would redirect discovery', () => {
+      // Claude Code can be launched from inside a git hook, where `git commit`
+      // exports GIT_DIR to every child. Inheriting it makes rev-parse answer
+      // about the wrong repository — with a plausible absolute path.
+      const mainRepo = initRepo('client-repo')
+      const worktree = addWorktree(mainRepo, path.join(tmpRoot, 'wt'), 'feat')
+      const decoy = initRepo('decoy')
+
+      const previous = process.env.GIT_DIR
+      process.env.GIT_DIR = path.join(decoy, '.git')
+      try {
+        expect(resolveMainWorktreeRoot(worktree)).toEqual({ kind: 'linked-worktree', mainWorktreeRoot: mainRepo })
+      } finally {
+        if (previous === undefined) delete process.env.GIT_DIR
+        else process.env.GIT_DIR = previous
+      }
+    })
+  })
+
+  // ==========================================================================
+  // Ambiguous git resolution — fail CLOSED, per project
+  // ==========================================================================
+
+  describe('unresolvable git state (fail closed)', () => {
+    /** A `git` on PATH that fails for a reason other than "not a repository". */
+    function installBrokenGit(message: string): string {
+      const bin = mkProject('fakebin')
+      fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "${message}" >&2\nexit 128\n`, { mode: 0o755 })
+      return bin
+    }
+
+    it('resolveMainWorktreeRoot reports unresolved when git cannot be executed', () => {
+      const repo = initRepo('repo')
+
+      expect(withPath('', () => resolveMainWorktreeRoot(repo)).kind).toBe('unresolved')
+    })
+
+    it('resolveMainWorktreeRoot reports unresolved when git fails for a non-repository reason', () => {
+      const repo = initRepo('repo')
+      const bin = installBrokenGit('fatal: detected dubious ownership in repository')
+
+      const resolution = withPath(`${bin}:${process.env.PATH ?? ''}`, () => resolveMainWorktreeRoot(repo))
+      expect(resolution.kind).toBe('unresolved')
+      expect(resolution.kind === 'unresolved' ? resolution.error : '').toMatch(/dubious ownership/)
+    })
+
+    it('treats a project as HIDDEN when git resolution fails and something is hidden', () => {
+      // One project's worth of blast radius, and the wrong guess costs a daemon
+      // spawn plus an LLM call in a repo the user opted out of.
+      const project = mkProject('unknown-repo')
+      writeHiddenList([mkProject('client-repo')])
+
+      const verdict = withPath('', () => isProjectHidden(project, { homeDir, logger }))
+
+      expect(verdict.hidden).toBe(true)
+      expect(verdict.errorKind).toBe('resolution-failed')
+      expect(verdict.error).toBeTruthy()
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Could not determine whether this project is a git worktree; treating it as HIDDEN',
+        expect.objectContaining({ projectRoot: project })
+      )
+    })
+
+    it('does NOT fail closed when nothing is hidden', () => {
+      // With an empty list there is nothing a worktree could match, so git is
+      // never consulted and a broken git must not disable the whole machine.
+      const project = mkProject('unknown-repo')
+
+      expect(withPath('', () => isProjectHidden(project, { homeDir, logger })).hidden).toBe(false)
+    })
+
+    it('does NOT fail closed when git answers "not a git repository"', () => {
+      // A definitive negative, not an ambiguity. Otherwise every non-repo
+      // directory on the machine would be hidden the moment anything is.
+      const project = mkProject('plain-directory')
+      writeHiddenList([mkProject('client-repo')])
+
+      const verdict = isProjectHidden(project, { homeDir, logger })
+      expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBeUndefined()
     })
   })
 

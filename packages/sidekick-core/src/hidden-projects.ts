@@ -35,23 +35,34 @@
  * "declared in the schema but deliberately not read through the cascade"
  * exception the old design needed.
  *
- * ## Fail safe, not fail silent
+ * ## Fail direction depends on WHAT is ambiguous
  *
- * 1. **The hidden list itself is unreadable or malformed** → fail **OPEN**
- *    (nothing is hidden) but LOUDLY. The blast radius is the whole machine:
- *    one bad file would otherwise silently disable Sidekick everywhere, which
- *    is an unfalsifiable bug report.
- * 2. **A single entry is malformed** (a number, a null, an empty string) →
+ * The failure modes are asymmetric, and they are asymmetric in *both*
+ * directions depending on blast radius:
+ *
+ * 1. **Per-project git resolution fails** (`git rev-parse` cannot be run, or
+ *    fails for a reason other than "not a git repository") while the hidden
+ *    list is non-empty → fail **CLOSED**: treat the project as hidden. The
+ *    blast radius is one project, and the cost of guessing wrong towards
+ *    "visible" is that Sidekick runs — spawning a daemon, calling an LLM — in
+ *    a repo the user explicitly opted out of. That is unrecoverable; a
+ *    spuriously quiet Sidekick is not.
+ * 2. **The hidden list itself is unreadable or malformed** → fail **OPEN**
+ *    (nothing is hidden) but LOUDLY. Here the blast radius is the whole
+ *    machine: one bad file would otherwise silently disable Sidekick
+ *    everywhere, which is an unfalsifiable bug report.
+ * 3. **A single entry is malformed** (a number, a null, an empty string) →
  *    drop that entry and warn. One bad entry must not re-enable Sidekick in
  *    every other hidden project.
  *
  * The write path (see {@link hideProject}) refuses to write over a list it
- * could not read, so case 1 never degrades into silent data loss.
+ * could not read, so case 2 never degrades into silent data loss.
  *
  * @see docs/design/HIDDEN-PROJECTS.md
  */
 
-import { mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
 import type { Logger } from '@sidekick/types'
@@ -97,16 +108,29 @@ export type HiddenProjectMatchKind =
 
 /**
  * Which ambiguity produced {@link HiddenProjectVerdict.error}.
+ *
+ * The two kinds fail in OPPOSITE directions, so one opaque error string cannot
+ * express both: `list-unreadable` always accompanies `hidden: false` (fail
+ * open, machine-wide blast radius); `resolution-failed` always accompanies
+ * `hidden: true` (fail closed, one project). Callers that surface the error to
+ * a human need to know which sentence to print.
  */
 export type HiddenProjectErrorKind =
   /** The hidden list could not be read or understood. Fail OPEN, loudly. */
-  'list-unreadable'
+  | 'list-unreadable'
+  /** Git could not tell us whether THIS project is a worktree. Fail CLOSED. */
+  | 'resolution-failed'
 
 /**
  * Verdict from {@link isProjectHidden}. Never thrown, always answered.
  */
 export interface HiddenProjectVerdict {
-  /** True only on a confident, positive match against the hidden list. */
+  /**
+   * True on a confident, positive match against the hidden list — or when
+   * per-project git resolution was ambiguous and the list is non-empty, in
+   * which case `errorKind` is `'resolution-failed'` and there is no
+   * `matchedPath`.
+   */
   hidden: boolean
   /** The configured entry that matched (as the user wrote it), when matched. */
   matchedPath?: string
@@ -191,35 +215,157 @@ export function isSameOrDescendant(candidate: string, base: string): boolean {
 // =============================================================================
 
 /**
- * Resolve the main repository root for a linked git worktree, without shelling
- * out to git.
+ * Outcome of {@link resolveMainWorktreeRoot}.
  *
- * In a linked worktree, `.git` is a FILE containing
- * `gitdir: /path/to/main/.git/worktrees/<name>`. The main repository root is
- * the path preceding `/.git/worktrees/`. In the main worktree `.git` is a
- * directory and this returns null.
- *
- * Returns null on any doubt. This is an *additional* way to match, never a way
- * to un-match.
+ * `not-a-linked-worktree` is a DEFINITIVE negative — git answered, and the
+ * answer was "no". `unresolved` is an absence of information; callers must
+ * treat it as ambiguity, never as a negative.
  */
-export function resolveMainWorktreeRoot(projectRoot: string): string | null {
-  let contents: string
+export type WorktreeResolution =
+  /** A linked worktree; `mainWorktreeRoot` is the main checkout's root. */
+  | { kind: 'linked-worktree'; mainWorktreeRoot: string }
+  /** Definitively not a linked worktree: not a repo, the main worktree, a submodule, or a bare repo. */
+  | { kind: 'not-a-linked-worktree' }
+  /** Git could not be asked, or gave an answer we cannot interpret. */
+  | { kind: 'unresolved'; error: string }
+
+const NOT_A_LINKED_WORKTREE: WorktreeResolution = Object.freeze({ kind: 'not-a-linked-worktree' })
+
+/**
+ * Git environment variables that redirect repository discovery.
+ *
+ * Sidekick hooks run as child processes of Claude Code, which may itself be
+ * running inside a git hook — `git commit` exports GIT_DIR and GIT_INDEX_FILE
+ * to everything it spawns. Inheriting those would make `git rev-parse` answer
+ * about the WRONG repository: silently, and with a plausible-looking absolute
+ * path. Deleted rather than overridden, so git falls back to normal discovery
+ * from `cwd`.
+ *
+ * Deliberately NOT stripped: `GIT_CONFIG_*`, `HOME`, `XDG_CONFIG_HOME`. Those
+ * shape which config git reads, not which repository it finds, and clearing
+ * them would change behaviour for users with legitimate custom setups.
+ */
+const GIT_DISCOVERY_ENV_KEYS = [
+  'GIT_DIR',
+  'GIT_COMMON_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+] as const
+
+/**
+ * How long to wait for `git rev-parse`. It is an in-process metadata read that
+ * returns in single-digit milliseconds; anything approaching this bound means a
+ * wedged filesystem. Kept short because this runs on the hook fast path and a
+ * timeout resolves to `unresolved`, i.e. fail closed.
+ */
+const GIT_REV_PARSE_TIMEOUT_MS = 2000
+
+/**
+ * Resolve the main repository root for a linked git worktree.
+ *
+ * Asks git, at `projectRoot`, for both the git dir and the *common* git dir:
+ *
+ * ```
+ * git rev-parse --path-format=absolute --git-dir --git-common-dir
+ * ```
+ *
+ * Why git, and not string surgery on the `gitdir:` line of the `.git` file:
+ *
+ * - **The `gitdir:` path may be relative.** Since git 2.48
+ *   (`worktree.useRelativePaths`) a linked worktree's `.git` file routinely
+ *   reads `gitdir: ../../main/.git/worktrees/x`. Slicing that string yields a
+ *   relative path that then resolves against `process.cwd()` — whatever
+ *   directory the user happened to launch from. That silently un-hides real
+ *   worktrees, and can just as silently hide unrelated projects.
+ *   `--path-format=absolute` makes git resolve it relative to the repository,
+ *   where the answer is actually defined.
+ * - **`CLAUDE_PROJECT_DIR` is often a subdirectory.** Reading `.git` at exactly
+ *   the project root finds nothing when Claude Code was started from
+ *   `<worktree>/packages/api`. Git walks up on its own.
+ * - **The `gitdir:` line always uses forward slashes**, on every platform. A
+ *   marker built from `path.sep` is inert on Windows, so worktree detection
+ *   silently never fires there. There is no path-separator literal anywhere in
+ *   this function; `path.basename`/`path.dirname` handle both conventions.
+ *
+ * Submodules are deliberately EXCLUDED. A submodule also has a `.git` file,
+ * but its git dir and its common git dir are the same path, so the equality
+ * check below rejects it. A submodule is a different repository that happens to
+ * live inside another checkout: hiding the superproject must not hide it, and
+ * vice versa. The `basename === '.git'` guard rejects the remaining exotic
+ * cases (a worktree of a submodule, a worktree of a bare repo) where the common
+ * git dir has no enclosing checkout root to hand back.
+ */
+export function resolveMainWorktreeRoot(projectRoot: string): WorktreeResolution {
+  // A path that does not exist cannot be a worktree. Answering definitively
+  // here also avoids spawning git for a bogus `CLAUDE_PROJECT_DIR`, which would
+  // otherwise be ambiguous and therefore fail closed.
+  if (!existsSync(projectRoot)) return NOT_A_LINKED_WORKTREE
+
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const key of GIT_DISCOVERY_ENV_KEYS) delete env[key]
+
+  let result: ReturnType<typeof spawnSync>
   try {
-    contents = readFileSync(path.join(projectRoot, '.git'), 'utf8')
-  } catch {
-    // `.git` is a directory (main worktree), absent (not a repo), or unreadable.
-    return null
+    result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      env,
+      timeout: GIT_REV_PARSE_TIMEOUT_MS,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch (err) {
+    return { kind: 'unresolved', error: `Could not run git in ${projectRoot}: ${toErrorMessage(err)}` }
   }
 
-  const match = /^gitdir:\s*(.+?)\s*$/m.exec(contents)
-  if (!match) return null
+  if (result.error) {
+    return { kind: 'unresolved', error: `Could not run git in ${projectRoot}: ${toErrorMessage(result.error)}` }
+  }
 
-  const gitDir = match[1]
-  const marker = `${path.sep}.git${path.sep}worktrees${path.sep}`
-  const index = gitDir.indexOf(marker)
-  if (index <= 0) return null
+  const stderr = String(result.stderr ?? '').trim()
 
-  return gitDir.slice(0, index)
+  if (result.status !== 0) {
+    // "not a git repository" is git telling us the answer, not failing to
+    // answer: definitively not a worktree.
+    if (/not a git repository/i.test(stderr)) return NOT_A_LINKED_WORKTREE
+    const how = result.status === null ? `signal ${String(result.signal)}` : `exit ${result.status}`
+    return { kind: 'unresolved', error: `git rev-parse failed in ${projectRoot} (${how}): ${stderr || 'no output'}` }
+  }
+
+  const lines = String(result.stdout ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+
+  if (lines.length !== 2) {
+    return {
+      kind: 'unresolved',
+      error: `git rev-parse returned ${lines.length} path(s) for ${projectRoot}, expected 2`,
+    }
+  }
+
+  const [gitDir, gitCommonDir] = lines
+  if (!path.isAbsolute(gitDir) || !path.isAbsolute(gitCommonDir)) {
+    return { kind: 'unresolved', error: `git rev-parse returned a non-absolute path for ${projectRoot}` }
+  }
+
+  // Equal ⇒ the main worktree, a submodule, or a bare repo. Only a LINKED
+  // worktree has a git dir (…/.git/worktrees/<name>) distinct from its common
+  // git dir (…/.git).
+  if (gitDir === gitCommonDir) return NOT_A_LINKED_WORKTREE
+
+  // The common git dir of an ordinary repository is `<root>/.git`. Anything
+  // else — a submodule's `<super>/.git/modules/<name>`, a bare `<name>.git` —
+  // has no checkout root to return.
+  if (path.basename(gitCommonDir) !== '.git') return NOT_A_LINKED_WORKTREE
+
+  return { kind: 'linked-worktree', mainWorktreeRoot: path.dirname(gitCommonDir) }
 }
 
 // =============================================================================
@@ -557,9 +703,22 @@ export function isProjectHidden(projectRoot: string, options: HiddenProjectOptio
       }
     }
 
-    const mainRoot = resolveMainWorktreeRoot(projectRoot)
-    if (mainRoot) {
-      const canonicalMain = canonicalizePath(mainRoot, home)
+    const resolution = resolveMainWorktreeRoot(projectRoot)
+
+    if (resolution.kind === 'unresolved') {
+      // Fail CLOSED. The list is non-empty, so this project *might* be a
+      // worktree of something the user hid, and we cannot tell. Running
+      // Sidekick in a repo the user opted out of spawns a daemon and calls an
+      // LLM; the opposite mistake only makes Sidekick quiet.
+      logger?.warn('Could not determine whether this project is a git worktree; treating it as HIDDEN', {
+        projectRoot,
+        error: resolution.error,
+      })
+      return { hidden: true, errorKind: 'resolution-failed', error: resolution.error }
+    }
+
+    if (resolution.kind === 'linked-worktree') {
+      const canonicalMain = canonicalizePath(resolution.mainWorktreeRoot, home)
       for (let i = 0; i < hidden.length; i++) {
         if (isSameOrDescendant(canonicalMain, hidden[i])) {
           return { hidden: true, matchedPath: paths[i], match: 'worktree' }
