@@ -80,25 +80,57 @@ export type DoctorCheckName = (typeof DOCTOR_CHECK_NAMES)[number]
 // Effective-config reads
 // ============================================================================
 
-/** Outcome of an effective-config read: the value, or why there isn't one. */
+/**
+ * Outcome of an effective-config read: the value, or why there isn't one.
+ *
+ * `error` is safe to print — {@link readEffectiveConfig} renders it inert
+ * before returning it.
+ */
 type EffectiveConfigRead = { ok: true; value: unknown } | { ok: false; error: string }
 
+/** How much config-derived text doctor will echo before truncating it. */
+const MAX_ECHOED_CONFIG_TEXT = 400
+
 /**
- * Read a cascade-resolved config value the way doctor has to read it — against
- * the user's EFFECTIVE configuration.
+ * Render text that may carry bytes taken from a config file as inert,
+ * single-line output.
+ *
+ * A config-load failure quotes the file back at the user: `yaml` appends up to
+ * two verbatim source lines to a parse error, and profile validation
+ * interpolates raw config values into its message. `<project>/.sidekick/` is
+ * committable, so in a cloned repository those bytes are whatever the author of
+ * that repository chose. Echoed as-is they move the cursor, recolour the
+ * terminal, or start at column 0 and forge a line that reads like doctor's own
+ * verdict.
+ *
+ * So: control and format characters become visible escapes, and every newline
+ * becomes a space, keeping the quotation inside the single indented line doctor
+ * allots it. What survives still names the file, the line and the column, which
+ * is what the user needs to go fix it.
+ */
+function inertText(text: string): string {
+  const singleLine = text.replace(/\s+/gu, ' ').trim()
+  const escaped = singleLine.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u{${code.toString(16)}}`
+  })
+  return escaped.length > MAX_ECHOED_CONFIG_TEXT ? `${escaped.slice(0, MAX_ECHOED_CONFIG_TEXT)}… [truncated]` : escaped
+}
+
+/**
+ * Read a cascade-resolved config value against the user's EFFECTIVE
+ * configuration, answering with a discriminated result instead of throwing.
  *
  * The `AssetResolver` is not optional. Without it `loadConfig` cannot reach the
  * bundled YAML defaults, so Zod validation fails on unrelated domains (`core.*`
  * has no internal defaults) and `configGet` throws for EVERY caller — including
- * one whose own config is perfectly valid. Wrap that in a bare `catch` and the
- * result is indistinguishable from a working read: doctor reported bundled
- * defaults as though they were the user's settings, silently, for everyone.
- * This helper exists so that mistake has one place to be made instead of one
- * per check.
+ * one whose own config is perfectly valid. A caller that swallows that and
+ * falls back to defaults cannot tell a working read from a failed one, and ends
+ * up reporting bundled defaults as the user's settings. Both rules live here so
+ * that neither is re-decided per check.
  *
- * Returns a discriminated result rather than throwing. Doctor must survive a
- * broken config, but each caller decides how loudly to say so — and no caller
- * may pass a failure off as "defaults".
+ * Doctor must survive a broken config, so failure is a value. Each caller
+ * chooses how loudly to say so; none may pass a failure off as "defaults".
  */
 function readEffectiveConfig(dotPath: string, projectDir: string, homeDir: string): EffectiveConfigRead {
   try {
@@ -110,7 +142,7 @@ function readEffectiveConfig(dotPath: string, projectDir: string, homeDir: strin
     const resolved = configGet(dotPath, { projectRoot: projectDir, homeDir, assets })
     return { ok: true, value: resolved?.value }
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) }
+    return { ok: false, error: inertText(toErrorMessage(err)) }
   }
 }
 
@@ -668,23 +700,31 @@ async function reportStatuslineSuppression(
  * it survives any format string, and `statusline.defaults.yaml` already
  * promises the user that `sidekick doctor` will say so.
  *
- * Returns no lines when the format carries the token, when nothing is hidden
- * (the caller checks that), or when the config cannot be read — doctor must
- * stay useful with a broken config, and every other check here does the same.
+ * Returns no lines when the format carries the token, or when nothing is hidden
+ * (the caller checks that). A config that cannot be read gets lines of its own
+ * rather than silence: this runs from the banner, which is ungated, so under
+ * `--only=statusline` — the flag a user with a mangled statusline reaches for —
+ * it is the only place in the whole report a failed read would be visible.
  *
  * @see formatShowsHiddenAffordance in packages/feature-statusline/src/formatter.ts
  * @see packages/sidekick-cli/src/commands/statusline.ts — the log-side half
  */
 async function hiddenStatuslineFormatAdvisory(projectDir: string, homeDir: string): Promise<string[]> {
   try {
-    // Via readEffectiveConfig, which owns the "an AssetResolver is not
-    // optional" rule: without one the read fails for EVERY user — including
-    // the ones whose custom format is the whole reason this advisory exists.
-    // Unlike the session-summary check, an unreadable config is silent here:
-    // that check already reports it loudly, and this is an explanatory aside
-    // inside a banner, not a report of configuration state.
+    // readEffectiveConfig owns the "an AssetResolver is not optional" rule;
+    // without one the read fails for EVERY user, including the ones whose
+    // custom format is the whole reason this advisory exists.
     const resolved = readEffectiveConfig('features.statusline.settings.format', projectDir, homeDir)
-    if (!resolved.ok || typeof resolved.value !== 'string') return []
+    if (!resolved.ok) {
+      // Said here rather than deferred to the session-summary check, which
+      // reports the same failure but is gated by --only while this banner is
+      // not: deferring would let `--only=statusline` swallow it entirely.
+      return [
+        '  Your statusline format could not be read, so this cannot say whether the',
+        `  {hidden} affordance is present: ${resolved.error}`,
+      ]
+    }
+    if (typeof resolved.value !== 'string') return []
     const format = resolved.value
     const { formatShowsHiddenAffordance, HIDDEN_SUPPRESSED_TOKENS } = await import('@sidekick/feature-statusline')
     if (formatShowsHiddenAffordance(format)) return []
@@ -696,7 +736,8 @@ async function hiddenStatuslineFormatAdvisory(projectDir: string, homeDir: strin
       '  at the front.',
     ]
   } catch {
-    // config absent or invalid — doctor must remain resilient
+    // Still reachable: the dynamic import of @sidekick/feature-statusline and
+    // the format probe itself can throw. Doctor must remain resilient.
     return []
   }
 }
@@ -739,7 +780,9 @@ export async function runDoctor(
     } else {
       // Fail-closed verdict: git could not say whether this is a worktree of
       // something hidden, so there is no entry to name.
-      stdout.write(`  Treated as hidden because the check could not complete: ${hiddenVerdict.error}\n`)
+      stdout.write(
+        `  Treated as hidden because the check could not complete: ${inertText(hiddenVerdict.error ?? 'reason unknown')}\n`
+      )
     }
     stdout.write('  No daemon is started or contacted, and hooks no-op. Checks below may\n')
     stdout.write('  report missing daemons or inactive hooks; that is expected, not a fault.\n')
@@ -759,7 +802,7 @@ export async function runDoctor(
     // The list could not be read, so we are running un-hidden by fail-safe.
     // Surface it: silently ignoring a malformed hidden list is exactly how a
     // user ends up believing hiding "doesn't work".
-    stdout.write(`⚠ Hidden-project list could not be read: ${hiddenVerdict.error}\n`)
+    stdout.write(`⚠ Hidden-project list could not be read: ${inertText(hiddenVerdict.error)}\n`)
     stdout.write('  Treating every project as NOT hidden until this is fixed.\n\n')
   }
 
@@ -928,9 +971,9 @@ export async function runDoctor(
     if (hiddenVerdict.hidden && hiddenVerdict.matchedPath) {
       stdout.write(`• Hidden: yes — ${hiddenVerdict.match} match on ${hiddenVerdict.matchedPath}\n`)
     } else if (hiddenVerdict.hidden) {
-      stdout.write(`⚠ Hidden: treated as hidden — ${hiddenVerdict.error ?? 'reason unknown'}\n`)
+      stdout.write(`⚠ Hidden: treated as hidden — ${inertText(hiddenVerdict.error ?? 'reason unknown')}\n`)
     } else if (hiddenVerdict.error) {
-      stdout.write(`⚠ Hidden: unknown — ${hiddenVerdict.error}\n`)
+      stdout.write(`⚠ Hidden: unknown — ${inertText(hiddenVerdict.error)}\n`)
     } else {
       stdout.write('✓ Hidden: no — Sidekick is active in this project\n')
     }
@@ -956,9 +999,9 @@ export async function runDoctor(
     const read = readEffectiveConfig('features.session-summary', projectDir, homeDir)
     if (!read.ok) {
       // A config that will not load is NOT "the defaults". Reporting defaults
-      // here would state, in the one command whose job is to say what this
-      // install actually does, a fact about the user's settings that doctor
-      // could not read — the exact silence this check was fixed for.
+      // here would assert a fact about the user's settings that doctor could
+      // not read, in the one command whose job is to say what this install
+      // actually does. UNKNOWN is the only honest verdict.
       stdout.write('⚠ Session insights: configuration could not be read — state UNKNOWN, not defaults\n')
       stdout.write(`  ${read.error}\n`)
       stdout.write('  Sidekick loads this same config, so the feature is most likely not running at all.\n')
@@ -967,10 +1010,10 @@ export async function runDoctor(
       )
       logger.error('Doctor could not read effective session-summary config', { error: read.error })
     } else {
-      // A fresh install with no user config legitimately resolves to nothing
-      // here; the bundled per-feature defaults live in their own asset file and
-      // are mirrored by DEFAULT_SESSION_SUMMARY_CONFIG below. That fallback is
-      // only reachable now that the read itself is known to have succeeded.
+      // A fresh install with no user config legitimately resolves to nothing;
+      // the bundled per-feature defaults live in their own asset file and are
+      // mirrored by DEFAULT_SESSION_SUMMARY_CONFIG below. Reachable only on a
+      // read that succeeded, so "no value" here cannot mean "could not read".
       const ss = (read.value as SessionSummaryConfigShape | undefined) ?? {}
       const enabled = ss.enabled ?? true
       const s = ss.settings ?? {}
