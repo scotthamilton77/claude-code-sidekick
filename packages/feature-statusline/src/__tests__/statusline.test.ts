@@ -4668,7 +4668,7 @@ describe('StatuslineService — hidden project', () => {
     )
   }
 
-  function build(hiddenProject: boolean): ReturnType<typeof createStatuslineService> {
+  function build(hiddenProject: boolean, format?: string): ReturnType<typeof createStatuslineService> {
     return createStatuslineService({
       stateService,
       setupService,
@@ -4678,6 +4678,7 @@ describe('StatuslineService — hidden project', () => {
       homeDir: tmpHome,
       useColors: false,
       hiddenProject,
+      ...(format !== undefined && { config: { format } }),
       hookInput: createTestHookInput({
         modelDisplayName: 'claude-opus-4',
         totalInputTokens: 30000,
@@ -4763,5 +4764,47 @@ describe('StatuslineService — hidden project', () => {
     const result = await build(false).render()
 
     expect(result.displayMode).toBe('setup_warning')
+  })
+
+  // --------------------------------------------------------------------------
+  // Suppression the rendered line cannot explain
+  // --------------------------------------------------------------------------
+
+  describe('hiddenUnexplained', () => {
+    const CUSTOM_FORMAT_WITHOUT_TOKEN = '{model} | {tokenPercentageActual} | {cwd}'
+    const CUSTOM_FORMAT_WITH_TOKEN = "{hidden,suffix=' | '}{model} | {cwd}"
+
+    it('is true when hidden and the configured format has no {hidden} token', async () => {
+      // The user overrode `format:` — the feature's primary documented
+      // customisation — and thereby lost four tokens with nothing on the line
+      // to say why.
+      const result = await build(true, CUSTOM_FORMAT_WITHOUT_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(true)
+      // And the suppression really did happen — otherwise the flag would be
+      // announcing a loss that did not occur.
+      expect(result.viewModel.personaName).toBe('')
+      expect(result.text).not.toContain('hidden')
+    })
+
+    it('is false when hidden and the configured format keeps the token', async () => {
+      const result = await build(true, CUSTOM_FORMAT_WITH_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+      expect(result.text).toContain('hidden')
+    })
+
+    it('is false when hidden on the bundled default format', async () => {
+      const result = await build(true).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+    })
+
+    it('is false when NOT hidden, whatever the format', async () => {
+      // Nothing was suppressed, so there is nothing to explain.
+      const result = await build(false, CUSTOM_FORMAT_WITHOUT_TOKEN).render()
+
+      expect(result.hiddenUnexplained).toBe(false)
+    })
   })
 })

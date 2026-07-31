@@ -32,11 +32,15 @@ settings:
   #   {title}                   - Session title
   #   {summary}                 - Session summary/intent
   #   {personaName}             - Current persona name (empty if disabled or no persona)
-  #   {hidden}                  - Reads "hidden" when Sidekick is disabled in this project via
-  #                             core.projects.hidden; empty otherwise. Keep it in your format:
-  #                             it costs nothing when absent and is the only on-screen clue
-  #                             that {title}, {summary}, {personaName} and {logs} are being
-  #                             suppressed deliberately rather than broken.
+  #   {hidden}                  - Reads "hidden" when Sidekick is hidden in this project
+  #                             (`sidekick project hide`, stored in
+  #                             ~/.sidekick/hidden-projects.yaml); empty otherwise. Keep it in
+  #                             your format: it costs nothing when absent and is the only
+  #                             on-screen clue that {title}, {summary}, {personaName} and
+  #                             {logs} are being suppressed deliberately rather than broken.
+  #                             If you override `format` and drop this token while a project
+  #                             is hidden, `sidekick doctor` says so — Sidekick will not edit
+  #                             your format string to explain itself.
   #   {rateLimitFiveHourPercentage} - 5-hour rolling rate-limit usage (e.g., "62%"); empty until
   #                             usage reaches thresholds.rateLimits.fiveHour.show. Pro/Max only.
   #   {rateLimitFiveHourResetsAt}   - 5-hour window reset time, local timezone, compressed

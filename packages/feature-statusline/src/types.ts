@@ -293,7 +293,8 @@ export interface StatuslineViewModel {
   /** Dev-mode indicator label ('🛠 dev') when running a dev build; empty string otherwise. */
   devMode: string
   /**
-   * True when Sidekick is hidden in this project (`core.projects.hidden`).
+   * True when Sidekick is hidden in this project (an entry in
+   * `~/.sidekick/hidden-projects.yaml`).
    *
    * Drives two things in the formatter: the `{hidden}` affordance token, and
    * blanking of `{logs}` — whose counts come from daemon-written files that go
@@ -347,6 +348,19 @@ export interface StatuslineRenderResult {
   staleData: boolean
   /** Raw view model (for --format json) */
   viewModel: StatuslineViewModel
+  /**
+   * True when this project is hidden AND the effective format string has no
+   * `{hidden}` token — so four tokens were blanked with nothing on the rendered
+   * line to say why.
+   *
+   * Reported rather than corrected: silently rewriting a format the user
+   * explicitly configured, in order to announce that we suppressed something,
+   * is the same category of surprise. The render result carries the fact so it
+   * reaches the user through a channel a custom format cannot swallow.
+   *
+   * @see formatShowsHiddenAffordance in ./formatter.ts
+   */
+  hiddenUnexplained: boolean
 }
 
 // ============================================================================

@@ -22,6 +22,31 @@ import {
 } from './types.js'
 
 // ============================================================================
+// Format-string inspection
+// ============================================================================
+
+/**
+ * Does this format string actually render the `{hidden}` affordance?
+ *
+ * Hiding a project blanks four tokens — `{personaName}`, `{title}`,
+ * `{summary}` and `{logs}` — and `{hidden}` is the only thing in the rendered
+ * line that says why. It ships in both bundled default formats, so users on the
+ * defaults are covered; a user who has overridden `format:` (the feature's
+ * primary documented customisation) loses those four tokens with nothing on
+ * screen to explain it. Callers use this to route that explanation to a channel
+ * that survives a custom format — `sidekick doctor` — rather than editing the
+ * user's format string, which would trade one silent override for another.
+ *
+ * Matched by token SHAPE, not by substring: `{hidden}` and
+ * `{hidden,suffix=' | '}` count; `{hiddenFoo}`, `{foohidden}` and the bare word
+ * "hidden" in surrounding literal text do not. Keep in step with the token
+ * grammar `Formatter.format` accepts below.
+ */
+export function formatShowsHiddenAffordance(format: string): boolean {
+  return /\{hidden(?:,[^}]*)?\}/.test(format)
+}
+
+// ============================================================================
 // ANSI Color Codes
 // ============================================================================
 

@@ -364,6 +364,30 @@ export async function handleStatuslineCommand(
     const result = await service.render()
     const durationMs = Math.round(performance.now() - startTime)
 
+    // Hiding blanked {personaName}, {title}, {summary} and {logs}, and the
+    // configured format has no {hidden} token to say so. Both bundled defaults
+    // carry that token; a user who overrode `format:` — the feature's primary
+    // documented customisation — sees four tokens vanish with no explanation.
+    //
+    // Recorded, not corrected. Editing the format string to announce that we
+    // suppressed something would override the user's explicit configuration to
+    // apologise for overriding the user's explicit configuration. The
+    // explanation instead reaches them through `sidekick doctor`, which reads
+    // the same condition and survives any format string. This line is the
+    // machine-readable half of that: it makes "hidden on purpose, and your
+    // format cannot show it" greppable in the log and visible in `sidekick ui`.
+    //
+    // info, not warn, deliberately: the statusline re-renders continuously, and
+    // warn feeds the {logs} counter — which hiding blanks — so a warning here
+    // would accrue a number nobody can ever read.
+    if (result.hiddenUnexplained) {
+      logger.info('Hidden-project token suppression is unexplained by the configured statusline format', {
+        projectDir,
+        suppressedTokens: ['personaName', 'title', 'summary', 'logs'],
+        remedy: 'Add {hidden} to features.statusline.settings.format — e.g. "{hidden,suffix=\' | \'}" at the front',
+      })
+    }
+
     if (format === 'json') {
       stdout.write(JSON.stringify(result.viewModel, null, 2) + '\n')
     } else {

@@ -57,6 +57,7 @@ export {
   formatCost,
   formatDuration,
   formatBranch,
+  formatShowsHiddenAffordance,
   getThresholdStatus,
   type FormatterConfig,
 } from './formatter.js'

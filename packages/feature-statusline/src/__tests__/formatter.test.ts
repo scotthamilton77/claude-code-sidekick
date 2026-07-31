@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { Formatter, formatResetsAt } from '../formatter.js'
+import { Formatter, formatResetsAt, formatShowsHiddenAffordance } from '../formatter.js'
 import { DEFAULT_STATUSLINE_CONFIG } from '../types.js'
 import type { StatuslineViewModel } from '../types.js'
 
@@ -119,6 +119,38 @@ describe('hidden-project token suppression', () => {
       vm
     )
     expect(out).toBe('opus')
+  })
+})
+
+describe('formatShowsHiddenAffordance', () => {
+  it('accepts the bare token', () => {
+    expect(formatShowsHiddenAffordance('{hidden}{model}')).toBe(true)
+  })
+
+  it('accepts the token with attributes', () => {
+    expect(formatShowsHiddenAffordance("{hidden,suffix=' | '}{model}")).toBe(true)
+  })
+
+  it('rejects a format that omits it', () => {
+    expect(formatShowsHiddenAffordance('{model} | {cwd} | {tokenPercentageActual}')).toBe(false)
+  })
+
+  it('is not fooled by the bare word in literal text', () => {
+    // Substring matching would call this explained. It is not: nothing on the
+    // line changes when the project becomes hidden.
+    expect(formatShowsHiddenAffordance('hidden {model}')).toBe(false)
+  })
+
+  it('is not fooled by a different token whose name merely contains "hidden"', () => {
+    expect(formatShowsHiddenAffordance('{hiddenish} {notHidden}')).toBe(false)
+  })
+
+  it('holds for the bundled default format in code', () => {
+    // The premise of the doctor advisory: users on the defaults are covered, so
+    // the advisory only ever fires for a format the user chose. The other
+    // bundled default — statusline.defaults.yaml — is covered where the config
+    // cascade that resolves it is available; see hidden-statusline.test.ts.
+    expect(formatShowsHiddenAffordance(DEFAULT_STATUSLINE_CONFIG.format)).toBe(true)
   })
 })
 

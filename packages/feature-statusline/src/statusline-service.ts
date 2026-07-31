@@ -44,6 +44,7 @@ import {
   formatResetsAt,
   formatTokens,
   getBranchColor,
+  formatShowsHiddenAffordance,
   getThresholdStatus,
   contextBarStatusToThresholdStatus,
 } from './formatter.js'
@@ -186,7 +187,8 @@ export interface StatuslineServiceConfig {
    */
   setupService?: MinimalSetupStatusService
   /**
-   * True when Sidekick is hidden in this project (`core.projects.hidden`).
+   * True when Sidekick is hidden in this project (an entry in
+   * `~/.sidekick/hidden-projects.yaml`).
    *
    * The statusline keeps rendering — that is the whole point, hiding removes
    * Sidekick's *opinions*, not the user's context readout — but every token
@@ -457,7 +459,19 @@ export class StatuslineService {
       displayMode: 'setup_warning',
       staleData: false,
       viewModel: this.buildMinimalViewModel(warning),
+      // Unreachable when hidden — render() suppresses both warning
+      // short-circuits in that case — so nothing was blanked here.
+      hiddenUnexplained: false,
     }
+  }
+
+  /**
+   * True when hiding blanked tokens and the effective format cannot say so.
+   *
+   * @see StatuslineRenderResult.hiddenUnexplained
+   */
+  private isHiddenUnexplained(): boolean {
+    return this.hiddenProject && !formatShowsHiddenAffordance(this.config.format)
   }
 
   /**
@@ -622,6 +636,7 @@ export class StatuslineService {
       displayMode: viewModel.displayMode,
       staleData,
       viewModel,
+      hiddenUnexplained: this.isHiddenUnexplained(),
     }
   }
 
