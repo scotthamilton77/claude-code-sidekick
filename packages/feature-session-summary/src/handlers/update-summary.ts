@@ -17,7 +17,7 @@ import type { DaemonContext, EventContext, SummaryCountdownState } from '@sideki
 import { z } from 'zod'
 import type { SessionSummaryConfig, SessionSummaryState } from '../types.js'
 import { DEFAULT_SESSION_SUMMARY_CONFIG, RESUME_MIN_CONFIDENCE } from '../types.js'
-import { createSessionSummaryState, type SessionSummaryStateAccessors } from '../state.js'
+import { createSessionSummaryState, generatedSnarkyMessageExists, type SessionSummaryStateAccessors } from '../state.js'
 import { ensurePersonaForSession } from './persona-selection.js'
 import { generateSnarkyCore, generateResumeCore } from './message-generation-core.js'
 import { evaluateStatuslineGate } from '../statusline-gate.js'
@@ -206,39 +206,6 @@ async function resumeMessageExists(summaryState: SessionSummaryStateAccessors, s
   // read() returns null when file is missing (default value)
   const result = await summaryState.resumeMessage.read(sessionId)
   return result.data !== null
-}
-
-/**
- * Check whether a GENERATED snarky message already exists for this session.
- *
- * Answers on CONTENT, not file presence. Unlike the resume descriptor (default
- * `null`), the snarky descriptor's default is the sentinel
- * `{ message: '', timestamp: '' }`, so a missing — or corrupt — file reads back
- * as an empty message rather than null. An empty message is exactly what the
- * statusline renders as nothing, so it is indistinguishable from "no artifact"
- * to every consumer; `result.source` would call a corrupt file 'recovered' and
- * claim an artifact the user cannot see.
- *
- * The `staged` flag covers the case content alone cannot. A persona change
- * OVERWRITES `snarky-message.json` with a placeholder — it does not delete it
- * the way it deletes `resume-message.json` — so the artifact is present and
- * non-empty while no generated message exists. Reading that as an artifact
- * strands a gated install on 'Persona changed.' forever: this function runs
- * after the summary has already consumed the change, so no later cycle sets a
- * change flag either. A staged placeholder is a bridge, not a message.
- *
- * This is the recovery arm's only bound: a successful generation writes a
- * non-empty, non-staged message, which flips this to `true` and stops the
- * retry. It fires at most once per genuinely missing artifact, not once per
- * analysis cycle.
- */
-async function generatedSnarkyMessageExists(
-  summaryState: SessionSummaryStateAccessors,
-  sessionId: string
-): Promise<boolean> {
-  const result = await summaryState.snarkyMessage.read(sessionId)
-  if (result.data.staged) return false
-  return result.data.message.trim().length > 0
 }
 
 async function saveCountdownState(
@@ -536,17 +503,15 @@ export async function orchestrateSideEffects(
   // snarky artifact exists yet.
   //
   // That last disjunct is the recovery arm, symmetric with resume's
-  // `!hasResume`. Without it a suppressed cycle is unrecoverable: this function
-  // runs AFTER updateSummaryState() has persisted the new title and intent, so
-  // the skip consumes the very change that produced it. Every later cycle
-  // compares against the already-stored values, both change flags read false,
-  // and the early return below fires before the gate is even consulted — a
-  // statusline appearing later would never bring snark back. Resume self-heals
-  // for exactly this reason; snarky now does too.
+  // `!hasResume`, and a suppressed cycle is unrecoverable without it: this
+  // function runs AFTER updateSummaryState() has persisted the new title and
+  // intent, so a skip consumes the very change that produced it. Every later
+  // cycle then compares against the already-stored values, reads both change
+  // flags false, and takes the early return below before the gate is consulted.
   //
-  // "Generated" is load-bearing: a persona change stages a placeholder into the
-  // same file, and counting that as an artifact would close this arm on exactly
-  // the path that most needs it.
+  // "Generated" is equally load-bearing: a persona change stages a placeholder
+  // into the same file, and counting that as an artifact would close this arm on
+  // exactly the path that most needs it.
   const changes = hasSignificantChange(updatedSummary, currentSummary)
   const isInitialAnalysis = !currentSummary
   const hasSnarky = await generatedSnarkyMessageExists(summaryState, sessionId)

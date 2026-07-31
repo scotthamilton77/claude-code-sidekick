@@ -3,6 +3,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StateService } from '@sidekick/core'
+import { createSessionSummaryState, generatedSnarkyMessageExists } from '@sidekick/feature-session-summary'
 import { SnarkyMessageStateSchema, ResumeMessageStateSchema } from '@sidekick/types'
 import { stagePersonaTransition } from '../persona-transition.js'
 
@@ -117,11 +118,10 @@ describe('stagePersonaTransition', () => {
   })
 
   it('marks the placeholder staged IN THE FILE, not just in memory', async () => {
-    // The recovery arm in feature-session-summary has to tell this placeholder
-    // apart from a generated message, and it reads the artifact from disk on a
-    // later analysis cycle — possibly in a different daemon process, since a
-    // persona change is one-shot and never retried. A marker that lived only in
-    // memory would evaporate on restart and strand the session on the
+    // The recovery arm in feature-session-summary reads this artifact from disk
+    // on a later analysis cycle, possibly in a different daemon process: a
+    // persona change is one-shot and never retried, so a marker that lived only
+    // in memory would evaporate on restart and strand the session on the
     // placeholder. Asserted on the RAW JSON so a schema default applied at read
     // time cannot manufacture the answer.
     await stagePersonaTransition(stateService, sessionId)
@@ -133,6 +133,49 @@ describe('stagePersonaTransition', () => {
     expect(parsed.staged).toBe(true)
     // ...and it is still the message a non-gated user sees mid-transition.
     expect(parsed.message).toBe('Persona changed.')
+  })
+})
+
+// ============================================================================
+// The seam between the two halves
+// ============================================================================
+
+/**
+ * The daemon writes the placeholder; feature-session-summary decides whether to
+ * regenerate. Pinning each half against its own fixture leaves the seam between
+ * them untested — both files could stay internally consistent while production
+ * stopped agreeing. These drive the real staging write, the real artifact, and
+ * the real predicate.
+ *
+ * They are also the only exercise of that predicate against a file-backed
+ * `StateService`; the recovery tests over in feature-session-summary all run on
+ * the in-memory `MockStateService`.
+ */
+describe('the artifact stagePersonaTransition leaves behind', () => {
+  const sessionId = 'test-session-seam'
+
+  it('reads back through the recovery predicate as NO generated message', async () => {
+    const summaryState = createSessionSummaryState(stateService)
+
+    await stagePersonaTransition(stateService, sessionId)
+
+    expect(await generatedSnarkyMessageExists(summaryState, sessionId)).toBe(false)
+  })
+
+  it('reads back as a generated message once one replaces the placeholder', async () => {
+    // Without this the assertion above would also hold for a predicate that
+    // always answered false — which would make recovery a per-cycle LLM charge
+    // rather than a one-shot self-heal.
+    const summaryState = createSessionSummaryState(stateService)
+    await stagePersonaTransition(stateService, sessionId)
+
+    await summaryState.snarkyMessage.write(sessionId, {
+      message: 'Snark from the incoming persona',
+      timestamp: new Date().toISOString(),
+      staged: false,
+    })
+
+    expect(await generatedSnarkyMessageExists(summaryState, sessionId)).toBe(true)
   })
 })
 

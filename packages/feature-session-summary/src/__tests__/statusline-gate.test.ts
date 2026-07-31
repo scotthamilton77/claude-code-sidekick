@@ -597,18 +597,14 @@ describe('snarky generation recovers from a gated cycle', () => {
  * The recovery arm above is content-based, and a persona change is the one path
  * that leaves NON-EMPTY content behind without a message having been generated:
  * `stagePersonaTransition` deletes `resume-message.json` but OVERWRITES
- * `snarky-message.json` with a placeholder, so resume self-heals on the next
- * cycle and snarky — read on content alone — would not. That asymmetry is the
- * defect these tests pin closed.
- *
- * Deleting the snarky artifact to match resume was considered and rejected: a
- * user WITH a statusline sees the placeholder for the whole regeneration, and
- * blanking the slot instead would be a visible regression. So the placeholder
- * stays and carries a `staged` marker that the predicate honours.
+ * `snarky-message.json` with a placeholder. The `staged` marker is what the
+ * predicate consults instead of the content, and both of its directions matter
+ * — a marked placeholder must not count as a message, and an artifact with no
+ * marker at all must.
  *
  * @see packages/sidekick-daemon/src/persona-transition.ts
  */
-describe('snarky generation recovers from a persona change staged while gated', () => {
+describe('the staged marker governs snarky recovery', () => {
   let llm: MockLLMService
   let assets: MockAssetResolver
   let stateService: MockStateService
@@ -659,66 +655,95 @@ describe('snarky generation recovers from a persona change staged while gated', 
   const snarkyCalls = (): unknown[] => llm.recordedRequests.filter((r) => r.messages[0].content.startsWith('Snark:'))
   const storedSnarky = async (): Promise<string> => (await summaryState.snarkyMessage.read(SESSION_ID)).data.message
 
-  it('regenerates on a later cycle even though the placeholder is non-empty, and only once', async () => {
-    // --- Cycle 1: statusline present. A real message from the outgoing persona. ---
-    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the outgoing persona'])
+  describe('a persona change staged while gated', () => {
+    it('regenerates on a later cycle even though the placeholder is non-empty, and only once', async () => {
+      // --- Cycle 1: statusline present. A real message from the outgoing persona. ---
+      await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the outgoing persona'])
 
-    expect(snarkyCalls()).toHaveLength(1)
-    expect(await storedSnarky()).toBe('Snark from the outgoing persona')
+      expect(snarkyCalls()).toHaveLength(1)
+      expect(await storedSnarky()).toBe('Snark from the outgoing persona')
 
-    // --- The user changes persona while GATED. ---
-    // The daemon retires the outgoing persona's artifacts before consulting the
-    // gate, then the gate suppresses regeneration, leaving exactly this on disk.
-    // Arranged through the SAME factory `stagePersonaTransition` writes, so this
-    // is the production payload rather than a hand-copied mirror of it; that the
-    // daemon actually calls it, and that `staged` reaches the file, is pinned in
-    // packages/sidekick-daemon/src/__tests__/persona-transition.test.ts.
-    await summaryState.snarkyMessage.write(SESSION_ID, stagedSnarkyMessage())
-    expect(await storedSnarky()).toBe(PERSONA_TRANSITION_PLACEHOLDER)
+      // --- The user changes persona while GATED. ---
+      // The daemon retires the outgoing persona's artifacts before consulting
+      // the gate, then the gate suppresses regeneration, leaving exactly this on
+      // disk. Arranged through the SAME factory `stagePersonaTransition` writes,
+      // so this is the production payload rather than a hand-copied mirror of
+      // it. That the daemon's own write produces an artifact this predicate
+      // rejects is pinned across the package boundary in
+      // packages/sidekick-daemon/src/__tests__/persona-transition.test.ts.
+      await summaryState.snarkyMessage.write(SESSION_ID, stagedSnarkyMessage())
+      expect(await storedSnarky()).toBe(PERSONA_TRANSITION_PLACEHOLDER)
 
-    // --- Cycle 2: statusline present, IDENTICAL title and intent. ---
-    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the incoming persona'])
+      // --- Cycle 2: statusline present, IDENTICAL title and intent. ---
+      await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the incoming persona'])
 
-    // Prove the crux rather than assume it: the stored summary carried the
-    // previous values forward on cycle 1, so previous_* now equals the current
-    // values and both change flags are false. currentSummary is non-null, so
-    // isInitialAnalysis is false too. Only the recovery arm can have fired —
-    // and it can only have fired because the placeholder does not count.
-    const afterCycle2 = await summaryState.sessionSummary.read(SESSION_ID)
-    expect(afterCycle2.data?.session_title).toBe('Refactoring auth')
-    expect(afterCycle2.data?.previous_title).toBe('Refactoring auth')
-    expect(afterCycle2.data?.latest_intent).toBe('Splitting the token module')
-    expect(afterCycle2.data?.previous_intent).toBe('Splitting the token module')
+      // Prove the crux rather than assume it: the stored summary carried the
+      // previous values forward on cycle 1, so previous_* now equals the current
+      // values and both change flags are false. currentSummary is non-null, so
+      // isInitialAnalysis is false too. Only the recovery arm can have fired.
+      const afterCycle2 = await summaryState.sessionSummary.read(SESSION_ID)
+      expect(afterCycle2.data?.session_title).toBe('Refactoring auth')
+      expect(afterCycle2.data?.previous_title).toBe('Refactoring auth')
+      expect(afterCycle2.data?.latest_intent).toBe('Splitting the token module')
+      expect(afterCycle2.data?.previous_intent).toBe('Splitting the token module')
 
-    expect(snarkyCalls()).toHaveLength(2)
-    expect(await storedSnarky()).toBe('Snark from the incoming persona')
+      expect(snarkyCalls()).toHaveLength(2)
+      expect(await storedSnarky()).toBe('Snark from the incoming persona')
 
-    // --- Cycle 3: negative control, identical in every input but one. ---
-    // Same probe, same verbatim response, same non-null previous summary. The
-    // ONLY difference from cycle 2 is that the stored artifact is a generated
-    // message instead of the staged placeholder. No third call, so cycle 2's
-    // generation is attributable to the placeholder alone — and recovery stays
-    // bounded rather than becoming a per-cycle LLM charge.
-    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Should never be requested'])
+      // --- Cycle 3: negative control, identical in every input but one. ---
+      // Same probe, same verbatim response, same non-null previous summary. The
+      // ONLY difference from cycle 2 is that the stored artifact is a generated
+      // message instead of the staged placeholder. No third call, so cycle 2's
+      // generation is attributable to the placeholder alone — and recovery stays
+      // bounded rather than becoming a per-cycle LLM charge.
+      await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Should never be requested'])
 
-    expect(snarkyCalls()).toHaveLength(2)
-    expect(await storedSnarky()).toBe('Snark from the incoming persona')
+      expect(snarkyCalls()).toHaveLength(2)
+      expect(await storedSnarky()).toBe('Snark from the incoming persona')
+    })
+
+    it('reports the skip while still gated, rather than silently dropping the placeholder', async () => {
+      // Recovery must reach the gate, not stop short of it. If the placeholder
+      // retired `wantSnarky`, orchestrateSideEffects would early-return before
+      // the gate is consulted and this event would never be emitted. Resume is
+      // off by default, so the skip event here can only be snarky's.
+      await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the outgoing persona'])
+      await summaryState.snarkyMessage.write(SESSION_ID, stagedSnarkyMessage())
+
+      await runCycle(noStatuslineProbe, [SUMMARY_RESPONSE])
+
+      expect(snarkyCalls()).toHaveLength(1)
+      expect(logger.recordedLogs.map((l) => l.meta?.type)).toContain('snarky-message:skipped')
+      // Still gated, so the bridge is still what a State-tab reader sees.
+      expect(await storedSnarky()).toBe(PERSONA_TRANSITION_PLACEHOLDER)
+    })
   })
 
-  it('reports the skip while still gated, rather than silently dropping the placeholder', async () => {
-    // Recovery must reach the gate, not stop short of it. If the placeholder
-    // retired `wantSnarky`, orchestrateSideEffects would early-return before the
-    // gate is consulted and this event would never be emitted — the same silence
-    // that made the defect invisible. Resume is off by default, so the skip
-    // event here can only be snarky's.
-    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Snark from the outgoing persona'])
-    await summaryState.snarkyMessage.write(SESSION_ID, stagedSnarkyMessage())
-
+  it('requests no generation for an artifact written before the marker existed', async () => {
+    // The other direction of the marker, and the one with the wider blast
+    // radius: every `snarky-message.json` already on disk lacks the field. What
+    // matters is the CONSEQUENCE, not that the schema default applies — reading
+    // `staged === false` back proves only the parse. If those artifacts read as
+    // staged, upgrading sweeps every existing session into a fresh LLM call.
+    //
+    // Cycle 1 is gated: it persists the summary without writing snark, so cycle
+    // 2 runs with isInitialAnalysis false and both change flags false. That is
+    // the only arrangement in which the recovery arm can fire at all, which is
+    // what makes the zero below meaningful.
     await runCycle(noStatuslineProbe, [SUMMARY_RESPONSE])
+    expect(snarkyCalls()).toHaveLength(0)
 
-    expect(snarkyCalls()).toHaveLength(1)
-    expect(logger.recordedLogs.map((l) => l.meta?.type)).toContain('snarky-message:skipped')
-    // Still gated, so the bridge is still what a State-tab reader sees.
-    expect(await storedSnarky()).toBe(PERSONA_TRANSITION_PLACEHOLDER)
+    // A pre-upgrade artifact: no `staged` key at all. Written past the accessor,
+    // so the schema cannot add one on the way in.
+    stateService.setStored(stateService.sessionStatePath(SESSION_ID, 'snarky-message.json'), {
+      message: 'Legacy snark',
+      timestamp: '2026-01-01T00:00:00.000Z',
+    })
+
+    // --- Cycle 2: ungated, so nothing but the artifact can suppress a call. ---
+    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Should never be requested'])
+
+    expect(snarkyCalls()).toHaveLength(0)
+    expect(await storedSnarky()).toBe('Legacy snark')
   })
 })
