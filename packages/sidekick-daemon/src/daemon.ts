@@ -126,8 +126,12 @@ export class Daemon {
   private sessionLogWriter: SessionLogWriter
   /**
    * Probe for whether a sidekick statusline is configured for this project.
-   * Surfaced on DaemonContext so the session-summary gate can suppress
-   * analysis/snarky/resume LLM work nothing would render. Fails open.
+   * Surfaced on DaemonContext so the session-summary gate can suppress the
+   * snarky/resume LLM work nothing would render. Fails open.
+   *
+   * Session ANALYSIS is deliberately NOT gated: the UI session picker,
+   * SummaryStrip and `sidekick sessions` all title from `session-summary.json`,
+   * so suppressing it would leave those consumers untitled.
    *
    * @see packages/feature-session-summary/src/statusline-gate.ts
    */
@@ -690,10 +694,33 @@ export class Daemon {
     this.logger.info('Regenerating messages after persona change', { sessionId })
 
     try {
+      // Retire the outgoing persona's artifacts FIRST: stage the placeholder
+      // snarky message and delete the stale resume message.
+      //
+      // This runs before the gate and before anything that can throw, and both
+      // orderings are load-bearing:
+      //
+      //  - Before the gate, because the gate's remit is LLM SPEND. These are two
+      //    local file writes. Suppressing them leaves the previous persona's
+      //    snark and resume text on disk indefinitely, which the web UI State
+      //    tab and timeline — precisely the consumers who have no statusline —
+      //    then render forever.
+      //  - Before `getContextForTask`, because that constructs an LLM provider
+      //    and rejects on a missing or invalid API key. Building the gate's
+      //    context first sent that rejection to the catch below with the old
+      //    persona's artifacts still on disk, and a persona change is a
+      //    one-shot event that is never retried.
+      await stagePersonaTransition(this.stateService, sessionId)
+
+      // Build the task context ONCE. It constructs an instrumented provider, a
+      // profile factory, a staging-service lookup and the runtime paths, so the
+      // gate and generation share it rather than each paying for their own.
+      const ctx = await this.getContextForTask(sessionId)
+
       // Statusline availability gate. Unlike performAnalysis this path
       // generates snarky + resume only, so both skips are reported. The gate
       // fails open — any detection error still regenerates.
-      const gate = await evaluateStatuslineGate(await this.getContextForTask(sessionId))
+      const gate = await evaluateStatuslineGate(ctx)
       if (gate.skip) {
         logEvent(this.logger, SessionSummaryEvents.snarkyMessageSkipped({ sessionId }, gate.reason))
         logEvent(this.logger, LogEvents.resumeSkipped({ sessionId }, {}, gate.reason))
@@ -704,18 +731,12 @@ export class Daemon {
         return
       }
 
-      // Stage placeholder snarky message and clear stale resume message immediately,
-      // so the statusline doesn't show the previous persona's messages during LLM regeneration
-      await stagePersonaTransition(this.stateService, sessionId)
-
       // Prepare transcript service for the session
       const transcriptPath = reconstructTranscriptPath(this.projectDir, sessionId)
       const transcriptService = await this.serviceFactory.prepareTranscriptService(sessionId, transcriptPath)
       await transcriptService.start()
       await transcriptService.catchUp()
 
-      // Get context for task execution
-      const ctx = await this.getContextForTask(sessionId)
       const ctxWithTranscript = { ...ctx, transcript: transcriptService }
 
       // Regenerate both message types in parallel

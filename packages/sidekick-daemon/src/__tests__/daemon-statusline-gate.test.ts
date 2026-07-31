@@ -2,27 +2,56 @@
  * Daemon statusline-gate wiring integration tests.
  *
  * `evaluateStatuslineGate` is unit-tested in feature-session-summary; what is
- * only verifiable here is that the daemon actually wires a probe onto the
- * DaemonContext it builds, and that `regenerateMessagesForSession` honours the
- * verdict before spending anything.
+ * only verifiable here is how `regenerateMessagesForSession` ORDERS the gate
+ * against everything else it does.
  *
  * Strategy mirrors daemon-session-type.test.ts: real `Daemon`, private members
- * reached via type-cast, observable outcomes (filesystem state) rather than
- * internal reads. The probe is injected in every test — the default probe reads
- * the developer's real ~/.claude/settings.json, which would make the
- * "generates" cases pass by accident on a machine that has a statusline.
+ * reached via type-cast, observable outcomes rather than internal reads. The
+ * probe is injected in every test — the default probe reads the developer's
+ * real `~/.claude/settings.json` and `~/.sidekick` heartbeat, which would make
+ * the "generates" cases pass by accident on a machine that has a statusline.
+ *
+ * ## Why the LLM generators are mocked
+ *
+ * The assertion these tests exist to make is "did LLM work happen", and file
+ * state cannot answer it. `stagePersonaTransition` writes `snarky-message.json`
+ * before any generation, so `existsSync(snarky)` is true on the gated path, the
+ * ungated path and the provider-failure path alike — an assertion that cannot
+ * distinguish the three. Counting calls on injected generator mocks can, and
+ * asserting on artifact CONTENT (staged placeholder vs. the outgoing persona's
+ * message) distinguishes a correctly retired artifact from a stale leftover.
  *
  * @see packages/feature-session-summary/src/statusline-gate.ts
+ * @see docs/design/FEATURE-STATUSLINE.md
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import type { HookEvent, HookName, PostToolUseHookEvent, ServiceFactory } from '@sidekick/types'
 import type { StatuslineAvailability, StatuslineAvailabilityProbe } from '@sidekick/types'
 import type { StateService } from '@sidekick/core'
+
+/**
+ * The two LLM entry points `regenerateMessagesForSession` guards. Hoisted so
+ * the `vi.mock` factory below can close over them; reset explicitly in
+ * `beforeEach` because `vi.restoreAllMocks()` does not clear a bare `vi.fn()`.
+ */
+const generators = vi.hoisted(() => ({
+  snarky: vi.fn(),
+  resume: vi.fn(),
+}))
+
+vi.mock('@sidekick/feature-session-summary', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@sidekick/feature-session-summary')>()
+  return {
+    ...actual,
+    generateSnarkyMessageOnDemand: generators.snarky,
+    generateResumeMessageOnDemand: generators.resume,
+  }
+})
 
 let tmpDir: string
 let daemons: Array<{ serviceFactory: ServiceFactory }> = []
@@ -41,6 +70,7 @@ interface DaemonSup {
   serviceFactory: ServiceFactory
   stateService: StateService
   statuslineAvailability: StatuslineAvailabilityProbe
+  llmManager: { getOrCreateInstrumentedProvider(sessionId: string, sessionDir: string): Promise<unknown> }
   handlerRegistry: { context?: { statuslineAvailability?: StatuslineAvailabilityProbe } }
   handleHookInvoke(params: { hook: HookName; event: HookEvent }): Promise<unknown>
   regenerateMessagesForSession(sessionId: string): Promise<void>
@@ -54,6 +84,11 @@ function probeReturning(value: StatuslineAvailability): StatuslineAvailabilityPr
 const NO_STATUSLINE: StatuslineAvailability = { available: false, scope: 'none', reason: 'not-configured' }
 const HAS_STATUSLINE: StatuslineAvailability = { available: true, scope: 'user', reason: 'configured' }
 
+/** What `stagePersonaTransition` writes. Retiring the outgoing persona means landing exactly this. */
+const STAGED_PLACEHOLDER = 'Persona changed.'
+const OUTGOING_SNARKY = 'The outgoing persona had opinions.'
+const OUTGOING_RESUME = 'The outgoing persona left a resume blurb.'
+
 async function createTestDaemon(projectDir: string, probe: StatuslineAvailabilityProbe): Promise<{ sup: DaemonSup }> {
   const { Daemon } = await import('../daemon.js')
   const daemon = new Daemon(projectDir)
@@ -64,9 +99,43 @@ async function createTestDaemon(projectDir: string, probe: StatuslineAvailabilit
   return { sup }
 }
 
+function snarkyPathFor(sup: DaemonSup, sessionId: string): string {
+  return sup.stateService.sessionStatePath(sessionId, 'snarky-message.json')
+}
+
+function resumePathFor(sup: DaemonSup, sessionId: string): string {
+  return sup.stateService.sessionStatePath(sessionId, 'resume-message.json')
+}
+
+/**
+ * Put the PREVIOUS persona's artifacts on disk, which is the real precondition
+ * of every persona change. Without them, "the artifact exists" and "the
+ * artifact was retired" look identical.
+ */
+async function seedOutgoingPersonaArtifacts(sup: DaemonSup, sessionId: string): Promise<void> {
+  const snarky = snarkyPathFor(sup, sessionId)
+  const resume = resumePathFor(sup, sessionId)
+  await fs.mkdir(dirname(snarky), { recursive: true })
+  const timestamp = new Date().toISOString()
+  await fs.writeFile(snarky, JSON.stringify({ message: OUTGOING_SNARKY, timestamp }), 'utf-8')
+  await fs.writeFile(resume, JSON.stringify({ message: OUTGOING_RESUME, timestamp }), 'utf-8')
+}
+
+/** Read straight from disk, bypassing any StateService cache. */
+async function readSnarkyMessage(sup: DaemonSup, sessionId: string): Promise<string | null> {
+  try {
+    const raw = await fs.readFile(snarkyPathFor(sup, sessionId), 'utf-8')
+    return (JSON.parse(raw) as { message?: string }).message ?? null
+  } catch {
+    return null
+  }
+}
+
 describe('Daemon statusline-gate wiring', () => {
   beforeEach(async () => {
     daemons = []
+    generators.snarky.mockReset().mockResolvedValue({ success: true })
+    generators.resume.mockReset().mockResolvedValue({ success: true })
     tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'statusline-gate-test-'))
     await fs.mkdir(join(tmpDir, '.sidekick'), { recursive: true })
   })
@@ -76,6 +145,7 @@ describe('Daemon statusline-gate wiring', () => {
       await daemon.serviceFactory.shutdownAllSessions()
     }
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
     await new Promise((r) => setImmediate(r))
     if (existsSync(tmpDir)) {
       rmSync(tmpDir, { recursive: true })
@@ -93,18 +163,6 @@ describe('Daemon statusline-gate wiring', () => {
     expect(sup.handlerRegistry.context?.statuslineAvailability).toBe(probe)
   })
 
-  it('skips message regeneration when no statusline is configured', async () => {
-    const { sup } = await createTestDaemon(tmpDir, probeReturning(NO_STATUSLINE))
-    const sessionId = 'sess-gated'
-
-    await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
-    await sup.regenerateMessagesForSession(sessionId)
-
-    // stagePersonaTransition (first step of regeneration) writes
-    // snarky-message.json. The gate returns before that, so it must not exist.
-    expect(existsSync(sup.stateService.sessionStatePath(sessionId, 'snarky-message.json'))).toBe(false)
-  })
-
   it('regenerates when a statusline is configured', async () => {
     const { sup } = await createTestDaemon(tmpDir, probeReturning(HAS_STATUSLINE))
     const sessionId = 'sess-ungated'
@@ -112,7 +170,75 @@ describe('Daemon statusline-gate wiring', () => {
     await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
     await sup.regenerateMessagesForSession(sessionId)
 
-    expect(existsSync(sup.stateService.sessionStatePath(sessionId, 'snarky-message.json'))).toBe(true)
+    expect(generators.snarky).toHaveBeenCalledTimes(1)
+    expect(generators.resume).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the gate suppresses LLM spend, not local cleanup', () => {
+    it('retires the outgoing persona artifacts even when it suppresses generation', async () => {
+      const { sup } = await createTestDaemon(tmpDir, probeReturning(NO_STATUSLINE))
+      const sessionId = 'sess-gated'
+
+      await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
+      await seedOutgoingPersonaArtifacts(sup, sessionId)
+
+      await sup.regenerateMessagesForSession(sessionId)
+
+      // The point of the gate is LLM spend. Zero calls — asserted on the mock,
+      // not inferred from file state.
+      expect(generators.snarky).not.toHaveBeenCalled()
+      expect(generators.resume).not.toHaveBeenCalled()
+
+      // `stagePersonaTransition` is two local file operations and must still
+      // run: the web UI State tab and the timeline read these files and are
+      // exactly the consumers who have no statusline. An existsSync check here
+      // would pass on the stale artifact too, so assert the CONTENT.
+      expect(await readSnarkyMessage(sup, sessionId)).toBe(STAGED_PLACEHOLDER)
+      expect(existsSync(resumePathFor(sup, sessionId))).toBe(false)
+    })
+  })
+
+  describe('ordering against provider construction', () => {
+    it('retires the outgoing persona artifacts even when provider construction rejects', async () => {
+      const { sup } = await createTestDaemon(tmpDir, probeReturning(HAS_STATUSLINE))
+      const sessionId = 'sess-provider-reject'
+
+      await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
+      await seedOutgoingPersonaArtifacts(sup, sessionId)
+
+      // A missing or invalid API key surfaces exactly here.
+      vi.spyOn(sup.llmManager, 'getOrCreateInstrumentedProvider').mockRejectedValue(new Error('no API key'))
+
+      await sup.regenerateMessagesForSession(sessionId)
+
+      // Staging is local file work with no provider dependency, so it must have
+      // already happened when the provider blew up. Otherwise the statusline
+      // keeps rendering the OUTGOING persona forever — a persona change is a
+      // one-shot event and is never retried.
+      expect(await readSnarkyMessage(sup, sessionId)).toBe(STAGED_PLACEHOLDER)
+      expect(existsSync(resumePathFor(sup, sessionId))).toBe(false)
+      expect(generators.snarky).not.toHaveBeenCalled()
+      expect(generators.resume).not.toHaveBeenCalled()
+    })
+
+    it('builds the task context exactly once per regeneration', async () => {
+      const { sup } = await createTestDaemon(tmpDir, probeReturning(HAS_STATUSLINE))
+      const sessionId = 'sess-one-context'
+
+      await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
+
+      // Spy AFTER the hook: setContextForHook legitimately builds one of its own.
+      const providerSpy = vi.spyOn(sup.llmManager, 'getOrCreateInstrumentedProvider')
+
+      await sup.regenerateMessagesForSession(sessionId)
+
+      // One `getContextForTask` per regeneration. Two means the gate and the
+      // generators each built their own — two provider constructions, two
+      // profile factories, two staging lookups, two runtime-path builds, so the
+      // gate can read three fields.
+      expect(providerSpy).toHaveBeenCalledTimes(1)
+      expect(generators.snarky).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('fail-open', () => {
@@ -127,7 +253,8 @@ describe('Daemon statusline-gate wiring', () => {
       await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
       await sup.regenerateMessagesForSession(sessionId)
 
-      expect(existsSync(sup.stateService.sessionStatePath(sessionId, 'snarky-message.json'))).toBe(true)
+      expect(generators.snarky).toHaveBeenCalledTimes(1)
+      expect(generators.resume).toHaveBeenCalledTimes(1)
     })
 
     it('regenerates when detection was indeterminate', async () => {
@@ -140,7 +267,8 @@ describe('Daemon statusline-gate wiring', () => {
       await sup.handleHookInvoke({ hook: 'PostToolUse', event: postToolUseEvent(sessionId) })
       await sup.regenerateMessagesForSession(sessionId)
 
-      expect(existsSync(sup.stateService.sessionStatePath(sessionId, 'snarky-message.json'))).toBe(true)
+      expect(generators.snarky).toHaveBeenCalledTimes(1)
+      expect(generators.resume).toHaveBeenCalledTimes(1)
     })
   })
 })
