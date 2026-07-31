@@ -1,15 +1,29 @@
 /**
  * Statusline Availability Probe
  *
- * Session analysis, snarky messages, and resume messages exist primarily to
- * feed the statusline. When no statusline is configured, generating them burns
- * LLM spend on output that is never rendered into the user's session chrome.
+ * Snarky messages and resume messages exist to feed the statusline. When no
+ * statusline is configured, generating them burns LLM spend on output that is
+ * never rendered into the user's session chrome.
  *
- * This module defines the *seam* — a single-method interface — so the
- * detection strategy can be swapped without touching any call site. Today the
- * only implementation reads Claude Code's `settings.json` / `settings.local.json`
- * (see `@sidekick/core` `ClaudeCodeStatuslineProbe`). A future harness supplies
- * its own implementation of this interface; call sites are unaffected.
+ * ## Session analysis is explicitly OUT of scope
+ *
+ * This probe gates snarky and resume generation and nothing else. The session
+ * summary is deliberately NOT gated, despite sharing their pipeline: the web UI
+ * session picker (`sidekick-ui/server/sessions-api.ts`), the SummaryStrip, and
+ * the `sidekick sessions` table all take their session titles from
+ * `session-summary.json`, so suppressing it would leave every session untitled
+ * to save one cheap `fast-lite` call. A second harness implementing this seam
+ * inherits that boundary — widening it to the summary is a regression, not an
+ * optimisation.
+ *
+ * This module defines the *seam* — {@link StatuslineAvailabilityProbe.check}
+ * plus {@link StatuslineAvailabilityProbe.invalidate} — so the detection
+ * strategy can be swapped without touching any call site. Today the only
+ * implementation is `@sidekick/core`'s `ClaudeCodeStatuslineProbe`, which
+ * combines two signals: Claude Code's three settings files (the definitive NO)
+ * and a render heartbeat (the definitive YES, and the only evidence a
+ * plugin-installed statusline leaves anywhere on disk). A future harness
+ * supplies its own implementation; call sites are unaffected.
  *
  * ## Fail-open contract
  *
@@ -23,6 +37,11 @@
  * `check()` must never reject: unreadable settings, malformed JSON, thrown
  * errors, and unexpected states all resolve to `available: true`.
  *
+ * A *missing* settings file is not one of those cases. ENOENT is real evidence
+ * that nothing is configured there, so it is the ordinary route to
+ * `available: false` — not a fail-open. What fails open is being unable to find
+ * out: a file that exists but cannot be read or parsed.
+ *
  * @see docs/design/FEATURE-STATUSLINE.md
  */
 
@@ -35,7 +54,17 @@ import type { StatuslineStatus } from '../setup-status.js'
 export type StatuslineAvailabilityReason =
   /** A sidekick statusline command was found in user and/or project settings. */
   | 'configured'
-  /** Detection completed and definitively found no sidekick statusline. */
+  /**
+   * Detection definitively found no sidekick statusline, and nothing has
+   * rendered recently enough to contradict that.
+   *
+   * A settings file naming a FOREIGN statusline command (`starship prompt`, a
+   * hand-rolled script) is definitive evidence just as a missing file is, and
+   * suppresses. That is safe only because the render heartbeat is the
+   * definitive-YES: a wrapper whose command string omits "sidekick" still
+   * *executes* `sidekick statusline`, so the misjudgement self-heals after one
+   * render.
+   */
   | 'not-configured'
   /**
    * Settings name no statusline, but one has rendered recently — so one exists.

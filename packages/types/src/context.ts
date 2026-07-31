@@ -88,10 +88,14 @@ export interface DaemonContext extends BaseContext {
   sessionType?: SessionType
   /**
    * Probe for whether a statusline is configured for this project.
-   * Gates session analysis / snarky / resume generation, whose primary
-   * consumer is the statusline. Absent ⇒ fail open (generate anyway).
    *
-   * @see StatuslineAvailabilityProbe for the fail-open contract
+   * Gates snarky and resume generation only — the statusline is their sole
+   * consumer. Session ANALYSIS is never gated on this: the UI session picker,
+   * the SummaryStrip and `sidekick sessions` all title from
+   * `session-summary.json`. Absent ⇒ fail open (generate anyway).
+   *
+   * @see StatuslineAvailabilityProbe for the fail-open contract and the
+   *   summary's out-of-scope boundary
    */
   statuslineAvailability?: StatuslineAvailabilityProbe
 }
