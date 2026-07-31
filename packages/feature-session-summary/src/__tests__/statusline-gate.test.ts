@@ -434,3 +434,122 @@ describe('performAnalysis is NOT gated by statusline availability', () => {
     expect(types).not.toContain('session-summary:skipped')
   })
 })
+
+// ============================================================================
+// A gated cycle must not permanently consume the snarky trigger
+// ============================================================================
+
+describe('snarky generation recovers from a gated cycle', () => {
+  let llm: MockLLMService
+  let assets: MockAssetResolver
+  let stateService: MockStateService
+  let transcript: MockTranscriptService
+  let logger: MockLogger
+  let summaryState: SessionSummaryStateAccessors
+
+  /**
+   * Deliberately reused verbatim by every cycle. orchestrateSideEffects runs
+   * AFTER updateSummaryState() has persisted the title and intent, so a gated
+   * cycle consumes the only change that would ever have produced snark: from
+   * the next cycle on, both change flags read false and the early return in
+   * orchestrateSideEffects fires before the gate is even consulted. Resume
+   * survives this because of its `!hasResume` disjunct; snarky needs the
+   * matching one. Varying the title between cycles would let the test pass
+   * through `changes.titleChanged` and prove nothing about recovery.
+   */
+  const SUMMARY_RESPONSE = JSON.stringify({
+    session_title: 'Refactoring auth',
+    session_title_confidence: 0.9,
+    latest_intent: 'Splitting the token module',
+    latest_intent_confidence: 0.9,
+    pivot_detected: false,
+  })
+
+  beforeEach(() => {
+    resetAnalysisGuard()
+    llm = new MockLLMService()
+    assets = new MockAssetResolver()
+    stateService = new MockStateService()
+    transcript = new MockTranscriptService()
+    logger = new MockLogger()
+    summaryState = createSessionSummaryState(stateService)
+
+    assets.register('prompts/session-summary.prompt.txt', 'Analyze: {{transcript}}')
+    assets.register(SNARKY_PROMPT_FILE, 'Snark: {{session_title}}')
+    assets.register(RESUME_PROMPT_FILE, 'Resume: {{sessionTitle}}')
+    transcript.setMockExcerptContent('User: refactor auth')
+    transcript.setMetrics({ turnCount: 5, toolCount: 10, lastProcessedLine: 100 })
+  })
+
+  const analysisEvent = (): TranscriptEvent =>
+    ({
+      kind: 'transcript',
+      eventType: 'UserPrompt',
+      context: { sessionId: SESSION_ID, timestamp: Date.now() },
+      payload: { lineNumber: 100, content: 'refactor auth' },
+      metadata: {},
+    }) as TranscriptEvent
+
+  const runCycle = async (probe: StatuslineAvailabilityProbe, responses: string[]): Promise<void> => {
+    const ctx = createCtx({ statuslineAvailability: probe, llm, assets, stateService, transcript, logger })
+    llm.queueResponses(responses)
+    await performAnalysis(analysisEvent(), ctx, summaryState, 'user_prompt_forced')
+  }
+
+  /**
+   * The registered prompts start with distinct literals, so the prefix says
+   * which pipeline made the call. A total request count could not tell a
+   * snarky call from a second analysis call.
+   */
+  const snarkyCalls = (): unknown[] => llm.recordedRequests.filter((r) => r.messages[0].content.startsWith('Snark:'))
+  const storedSnarky = async (): Promise<string> => (await summaryState.snarkyMessage.read(SESSION_ID)).data.message
+
+  it('generates on a later cycle even though nothing changed, and only once', async () => {
+    // --- Cycle 1: gated. Analysis still runs; snarky is suppressed. ---
+    await runCycle(noStatuslineProbe, [SUMMARY_RESPONSE])
+
+    expect(snarkyCalls()).toHaveLength(0)
+    expect(logger.recordedLogs.map((l) => l.meta?.type)).toContain('snarky-message:skipped')
+    // The summary is never gated — and it has now consumed the change.
+    // This read happens BEFORE cycle 2 runs, so it is also the proof that
+    // cycle 2 sees a non-null currentSummary: `isInitialAnalysis` is false
+    // going into cycle 2, closing the third of the four disjuncts.
+    const afterCycle1 = await summaryState.sessionSummary.read(SESSION_ID)
+    expect(afterCycle1.data).not.toBeNull()
+    expect(afterCycle1.data?.session_title).toBe('Refactoring auth')
+    expect(await storedSnarky()).toBe('')
+
+    // --- Cycle 2: statusline present, IDENTICAL title and intent. ---
+    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Recovered snark'])
+
+    // Prove the crux instead of assuming it: the stored summary carries the
+    // previous values forward, so previous_* now equals the current values,
+    // which are still cycle 1's. Both change flags are therefore false and
+    // only the recovery arm can have fired.
+    const afterCycle2 = await summaryState.sessionSummary.read(SESSION_ID)
+    expect(afterCycle2.data?.session_title).toBe('Refactoring auth')
+    expect(afterCycle2.data?.previous_title).toBe('Refactoring auth')
+    expect(afterCycle2.data?.latest_intent).toBe('Splitting the token module')
+    expect(afterCycle2.data?.previous_intent).toBe('Splitting the token module')
+
+    expect(snarkyCalls()).toHaveLength(1)
+    expect(await storedSnarky()).toBe('Recovered snark')
+
+    // --- Cycle 3: artifact present now, still nothing changed. ---
+    // Two jobs. First, boundedness: recovery is once per missing artifact, not
+    // once per cycle forever, or a missing file becomes a recurring LLM charge.
+    //
+    // Second, cycle 3 is the negative control that makes cycle 2 a proof rather
+    // than a coincidence. Its arrangement is identical to cycle 2's — same
+    // probe, same verbatim response, same non-null previous summary — and the
+    // ONLY input that differs is that the snarky artifact is now non-empty.
+    // Cycle 2 generated and cycle 3 does not, so the generation in cycle 2 is
+    // attributable to `!hasSnarky` alone. Had `isInitialAnalysis` or either
+    // change flag been true, cycle 3 would have generated too and this
+    // assertion would read 2.
+    await runCycle(configuredProbe('user'), [SUMMARY_RESPONSE, 'Should never be requested'])
+
+    expect(snarkyCalls()).toHaveLength(1)
+    expect(await storedSnarky()).toBe('Recovered snark')
+  })
+})

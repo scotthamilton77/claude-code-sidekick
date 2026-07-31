@@ -208,6 +208,26 @@ async function resumeMessageExists(summaryState: SessionSummaryStateAccessors, s
   return result.data !== null
 }
 
+/**
+ * Check whether a renderable snarky message already exists for this session.
+ *
+ * Answers on CONTENT, not file presence. Unlike the resume descriptor (default
+ * `null`), the snarky descriptor's default is the sentinel
+ * `{ message: '', timestamp: '' }`, so a missing — or corrupt — file reads back
+ * as an empty message rather than null. An empty message is exactly what the
+ * statusline renders as nothing, so it is indistinguishable from "no artifact"
+ * to every consumer; `result.source` would call a corrupt file 'recovered' and
+ * claim an artifact the user cannot see.
+ *
+ * This is the recovery arm's only bound: a successful generation writes a
+ * non-empty message, which flips this to `true` and stops the retry. It fires
+ * at most once per genuinely missing artifact, not once per analysis cycle.
+ */
+async function snarkyMessageExists(summaryState: SessionSummaryStateAccessors, sessionId: string): Promise<boolean> {
+  const result = await summaryState.snarkyMessage.read(sessionId)
+  return result.data.message.trim().length > 0
+}
+
 async function saveCountdownState(
   summaryState: SessionSummaryStateAccessors,
   sessionId: string,
@@ -498,11 +518,23 @@ export async function orchestrateSideEffects(
   currentSummary: SessionSummaryState | null,
   updatedSummary: SessionSummaryState
 ): Promise<void> {
-  // Snarky message: generate when title or intent changed significantly
-  // OR when this is the first summary (no previous state exists)
+  // Snarky message: generate when title or intent changed significantly, when
+  // this is the first summary (no previous state exists), OR when no snarky
+  // artifact exists yet.
+  //
+  // That last disjunct is the recovery arm, symmetric with resume's
+  // `!hasResume`. Without it a suppressed cycle is unrecoverable: this function
+  // runs AFTER updateSummaryState() has persisted the new title and intent, so
+  // the skip consumes the very change that produced it. Every later cycle
+  // compares against the already-stored values, both change flags read false,
+  // and the early return below fires before the gate is even consulted — a
+  // statusline appearing later would never bring snark back. Resume self-heals
+  // for exactly this reason; snarky now does too.
   const changes = hasSignificantChange(updatedSummary, currentSummary)
   const isInitialAnalysis = !currentSummary
-  const wantSnarky = config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged)
+  const hasSnarky = await snarkyMessageExists(summaryState, sessionId)
+  const wantSnarky =
+    config.snarkyMessages && (isInitialAnalysis || changes.titleChanged || changes.intentChanged || !hasSnarky)
 
   // Resume message: generate when pivot detected OR when no resume exists yet,
   // and only when resume generation is enabled.
