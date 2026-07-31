@@ -277,11 +277,18 @@ describe('Session Summary Side-Effects', () => {
       })
 
       // Queue LLM responses: 1) summary, 2) snarky message
+      //
+      // The intent is returned UNCHANGED, deliberately. Seeding the stale
+      // artifact above retires `!hasSnarky`, but the response used to move the
+      // intent as well, so `changes.intentChanged` still covered for
+      // `changes.titleChanged` and the title arm could be deleted outright
+      // without failing anything. Holding the intent constant leaves the title
+      // change as the sole trigger, which is what this test's name claims.
       llm.queueResponses([
         JSON.stringify({
           session_title: 'New Title',
           session_title_confidence: 0.9,
-          latest_intent: 'New intent',
+          latest_intent: 'Old intent',
           latest_intent_confidence: 0.9,
           pivot_detected: false,
         }),

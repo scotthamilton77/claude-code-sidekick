@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { MockedLogger } from '@sidekick/testing-fixtures'
 import { projectStateDir } from '@sidekick/core'
+import { DEFAULT_SESSION_SUMMARY_CONFIG } from '@sidekick/feature-session-summary'
 
 // ============================================================================
 // Hoisted mocks — vi.hoisted() ensures these are available when vi.mock()
@@ -1054,6 +1055,30 @@ describe('runDoctor', () => {
       const output = getOutput()
       expect(output).toContain('SUPPRESSED')
       expect(output).toContain('resume message enabled')
+    })
+
+    it('resolves an unset toggle against the feature defaults, for the mark line and the warning alike', async () => {
+      // Every other fixture in this block sets both toggles explicitly, which
+      // leaves the `?? DEFAULT_SESSION_SUMMARY_CONFIG.*` fallbacks — the whole
+      // reason doctor imports the feature's defaults instead of hardcoding its
+      // own — never executed. Deleting the snarky fallback failed nothing.
+      //
+      // The expectations below are written against the defaults symbolically,
+      // not against today's values, so this stays honest if a default flips.
+      mockConfigGet.mockReturnValue({ value: { enabled: true, settings: {} } })
+
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(tmpProject, logger, stdout, { homeDir: tmpHome, only: 'session-summary' })
+
+      const output = getOutput()
+      const mark = (b: boolean): string => (b ? '✓' : '✗')
+      expect(output).toContain(`snarky ${mark(DEFAULT_SESSION_SUMMARY_CONFIG.snarkyMessages)}`)
+      expect(output).toContain(`resume ${mark(DEFAULT_SESSION_SUMMARY_CONFIG.resumeMessages)}`)
+
+      // The SAME resolution feeds the suppression correlation, so the warning
+      // must name exactly the toggles that defaulted on — snarky only, today.
+      expect(output).toContain('snarky message enabled but SUPPRESSED')
+      expect(output).not.toContain('snarky and resume')
     })
 
     it('does not change the exit code — a missing statusline is a legitimate configuration', async () => {

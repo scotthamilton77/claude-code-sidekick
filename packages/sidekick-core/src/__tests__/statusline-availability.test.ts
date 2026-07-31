@@ -334,6 +334,43 @@ describe('ClaudeCodeStatuslineProbe', () => {
       expect((await after).available).toBe(true)
     })
 
+    it('does not let a probe disowned by invalidate() retire its successor when it settles late', async () => {
+      // The OTHER half of `check()`'s finally: it must retire only its own
+      // handle. The two tests above both let the disowned probe settle before
+      // the successor starts, so `this.inFlight === inFlight` was never false
+      // when the finally ran, and deleting the condition changed nothing. Here
+      // the disowned probe settles LAST — clearing `inFlight` unconditionally
+      // then drops the live successor, and the next caller opens a THIRD read
+      // instead of joining it. Every verdict is identical either way, so only
+      // the detection count can see this.
+      const first = deferred<StatuslineDetection>()
+      const second = deferred<StatuslineDetection>()
+      const configured: StatuslineDetection = { status: 'user', indeterminate: false, errors: [] }
+      const detect = vi
+        .fn<StatuslineDetector>()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockResolvedValue(configured)
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      const outstanding = probe.check()
+      probe.invalidate() // disowns the first probe
+      const successor = probe.check() // the live probe, still outstanding
+      expect(detect).toHaveBeenCalledTimes(2)
+
+      // Only now does the disowned probe settle.
+      first.resolve(definitiveNone)
+      expect((await outstanding).available).toBe(false)
+
+      // A caller arriving after that must join the successor, not start again.
+      const joined = probe.check()
+      expect(detect).toHaveBeenCalledTimes(2)
+
+      second.resolve(configured)
+      expect((await successor).available).toBe(true)
+      expect((await joined).available).toBe(true)
+    })
+
     it('does not cache a rejected detection as permanent', async () => {
       const detect = vi
         .fn<StatuslineDetector>()

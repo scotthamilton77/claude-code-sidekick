@@ -212,11 +212,21 @@ describe('evaluateStatuslineGate', () => {
       expect(decision.skip).toBe(true)
     })
 
-    it('ignores a non-boolean override and keeps the default', async () => {
+    // A TRUTHY non-boolean cannot tell the `typeof value === 'boolean'` guard
+    // apart from a bare presence check: both leave the gate on. Only a FALSY
+    // non-boolean does, and it is the dangerous case — a bare presence check
+    // hands `null` back as the setting and silently disables the gate for a
+    // config key someone wrote with no value under it.
+    it.each([
+      ['a string', 'nope'],
+      ['null — a YAML key written with no value', null],
+      ['zero', 0],
+      ['an empty string', ''],
+    ])('ignores a non-boolean override (%s) and keeps the default', async (_label, value) => {
       const config = new MockConfigService()
       config.set({
         features: {
-          'session-summary': { enabled: true, settings: { gateMessagesOnStatusline: 'nope' } },
+          'session-summary': { enabled: true, settings: { gateMessagesOnStatusline: value } },
         },
       })
       const ctx = createMockDaemonContext({ config, statuslineAvailability: noStatuslineProbe })
@@ -316,6 +326,26 @@ describe('orchestrateSideEffects honours the gate', () => {
 
     expect(loggedEventTypes()).toContain('resume-message:skipped')
     expect(loggedEventTypes()).not.toContain('snarky-message:skipped')
+  })
+
+  it('does not emit a resume skip event for a resume that was disabled anyway', async () => {
+    // The mirror of the case above, and it was missing: with only the snarky
+    // direction covered, the `if (wantResume)` guard could be deleted and every
+    // test still passed, because the one arrangement that reaches the gate with
+    // `wantResume` false was never exercised.
+    const ctx = createCtx({ statuslineAvailability: noStatuslineProbe, llm, assets, stateService, transcript, logger })
+    await orchestrateSideEffects(
+      ctx,
+      eventContext(),
+      SESSION_ID,
+      summaryState,
+      { ...config, resumeMessages: false },
+      null,
+      createSummary()
+    )
+
+    expect(loggedEventTypes()).toContain('snarky-message:skipped')
+    expect(loggedEventTypes()).not.toContain('resume-message:skipped')
   })
 
   it('does not consult the gate when neither message would be generated', async () => {
