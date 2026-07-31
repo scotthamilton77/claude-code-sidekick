@@ -352,20 +352,30 @@ describe('ClaudeCodeStatuslineProbe — default detector wiring (no injected det
   // `this.detect = options.detect ?? detectStatuslineConfiguration` (the ONLY
   // path any real user takes) or the order in which the probe forwards its own
   // `projectDir`/`homeDir` to that detector. `detectStatuslineConfiguration`
-  // reads `<homeDir>/.claude/settings.json` for the user scope and
-  // `<projectDir>/.claude/settings.local.json` for the project scope — two
-  // adjacent same-typed string parameters, so a transposition of the call at
+  // reads THREE settings files: `<homeDir>/.claude/settings.json` for the user
+  // scope, and BOTH `<projectDir>/.claude/settings.json` (shared, checked into
+  // the repo) and `<projectDir>/.claude/settings.local.json` (private) for the
+  // project scope. `projectDir` and `homeDir` are adjacent same-typed string
+  // parameters, so a transposition of the call at
   // `this.detect(this.projectDir, this.homeDir)` would silently swap which
   // directory is searched for which file, and nothing in the type system would
   // catch it. These tests construct the probe with NO `detect` override and
   // use deliberately distinct, asymmetrically-populated temp directories, so a
   // transposition produces a different (wrong) answer rather than coincidentally
-  // matching.
+  // matching. Each of the three files gets its own case, so deleting any one of
+  // the three reads fails a test.
   let tmpDir: string
   let projectDir: string
   let homeDir: string
 
   beforeEach(async () => {
+    // Neutralize any ambient CLAUDE_CONFIG_DIR. `claudeConfigDir(homeDir)`
+    // short-circuits to that variable when it is set, so on a developer machine
+    // that exports it, every user-scope fixture below would be written to a
+    // tmpdir the code never reads while the "definitive none" cases silently
+    // read the developer's REAL ~/.claude — passing or failing on the state of
+    // someone's laptop. Same idiom as plugin-detector.test.ts.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-statusline-default-wiring-'))
     // Deliberately dissimilar names/structure - not "dir-a"/"dir-b" - so a
     // reader (or a diff) can immediately tell which is which, and so a swap
@@ -377,10 +387,12 @@ describe('ClaudeCodeStatuslineProbe — default detector wiring (no injected det
   })
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await fs.rm(tmpDir, { recursive: true, force: true })
   })
 
   const userSettingsPath = (): string => path.join(homeDir, '.claude', 'settings.json')
+  const projectSharedSettingsPath = (): string => path.join(projectDir, '.claude', 'settings.json')
   const projectSettingsPath = (): string => path.join(projectDir, '.claude', 'settings.local.json')
   const sidekickStatusLine = (): string =>
     JSON.stringify({ statusLine: { command: 'npx @scotthamilton77/sidekick statusline' } })
@@ -396,6 +408,25 @@ describe('ClaudeCodeStatuslineProbe — default detector wiring (no injected det
 
   it('reports available/scope "project" for a real statusline at <projectDir>/.claude/settings.local.json', async () => {
     await fs.writeFile(projectSettingsPath(), sidekickStatusLine())
+
+    const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
+    const result = await probe.check()
+
+    expect(result).toEqual({ available: true, scope: 'project', reason: 'configured' })
+  })
+
+  it('reports available/scope "project" for a real statusline at <projectDir>/.claude/settings.json (the SHARED, checked-in project file)', async () => {
+    // The THIRD settings file, and the only one with no other coverage anywhere
+    // in the repo: every other project-scope fixture in this file and in
+    // plugin-detector.test.ts writes `settings.local.json`. `settings.json`
+    // inside the project is the one a team commits, and it was previously not
+    // read at all — so a team that shares its statusline configuration
+    // registered a confident, DEFINITIVE 'none' derived from a file nobody
+    // opened, and the gate suppressed their snark and resume messages.
+    //
+    // This test is the sole thing standing between that read and a silent
+    // regression: deleting it from detectStatuslineConfiguration must fail HERE.
+    await fs.writeFile(projectSharedSettingsPath(), sidekickStatusLine())
 
     const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir })
     const result = await probe.check()
@@ -501,6 +532,11 @@ describe('detectStatuslineConfiguration (definitive vs indeterminate)', () => {
   let homeDir: string
 
   beforeEach(async () => {
+    // See the wiring block above: without this, `claudeConfigDir(homeDir)`
+    // resolves to an ambient CLAUDE_CONFIG_DIR and these user-scope fixtures
+    // are written somewhere the detector never looks, while the 'none' cases
+    // read the developer's real config instead.
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '')
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sk-statusline-'))
     projectDir = path.join(tmpDir, 'project')
     homeDir = path.join(tmpDir, 'home')
@@ -509,6 +545,7 @@ describe('detectStatuslineConfiguration (definitive vs indeterminate)', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await fs.rm(tmpDir, { recursive: true, force: true })
   })
 
