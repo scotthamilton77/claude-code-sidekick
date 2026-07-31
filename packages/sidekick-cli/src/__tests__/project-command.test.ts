@@ -20,7 +20,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, test, beforeEach, afterEach } from 'vitest'
-import { hiddenProjectsFilePath, isProjectHidden, readHiddenProjectPaths } from '@sidekick/core'
+import {
+  getPidPath,
+  getSocketPath,
+  hiddenProjectsFilePath,
+  isProjectHidden,
+  readHiddenProjectPaths,
+} from '@sidekick/core'
 
 import { runCli } from '../cli'
 
@@ -256,6 +262,101 @@ describe('sidekick project hide/unhide (end to end)', () => {
 
       expect(json.redirected).toBe(false)
       expect(storedPaths()).toEqual([mainRepo])
+    })
+  })
+
+  // ==========================================================================
+  // F8 — hiding must actually stop the daemon that is running there
+  // ==========================================================================
+
+  describe('a daemon running in the project being hidden', () => {
+    const spawned: number[] = []
+
+    afterEach(() => {
+      for (const pid of spawned) {
+        try {
+          process.kill(pid, 'SIGKILL')
+        } catch {
+          // Already gone — which is the point of most of these tests.
+        }
+      }
+      spawned.length = 0
+    })
+
+    /**
+     * Stand in for a live daemon: a real long-lived process with a real PID file
+     * and a real socket file where the daemon would put them. Nothing here needs
+     * the daemon's behaviour — only that `project hide` finds the PID it
+     * advertises, signals it, and leaves no trace claiming it is still up.
+     *
+     * Spawned as a GRANDCHILD, via a shell that exits immediately, so it is
+     * reparented to init. A direct child would linger as an unreaped zombie for
+     * as long as the CLI blocks — `kill(pid, 0)` succeeds on a zombie — which is
+     * an artefact of running the CLI in-process, not of the code under test: a
+     * real daemon is never a child of the process that hides its project.
+     */
+    function fakeRunningDaemon(dir: string): { pid: number; pidPath: string; socketPath: string } {
+      const printed = execFileSync(
+        '/bin/sh',
+        ['-c', `${process.execPath} -e 'setInterval(() => {}, 1000)' >/dev/null 2>&1 & echo $!`],
+        { encoding: 'utf8' }
+      )
+      const pid = Number.parseInt(printed.trim(), 10)
+      expect(Number.isInteger(pid)).toBe(true)
+      spawned.push(pid)
+
+      const pidPath = getPidPath(dir, homeDir)
+      fs.mkdirSync(path.dirname(pidPath), { recursive: true })
+      fs.writeFileSync(pidPath, String(pid), 'utf8')
+
+      const socketPath = getSocketPath(dir)
+      fs.writeFileSync(socketPath, '', 'utf8')
+
+      return { pid, pidPath, socketPath }
+    }
+
+    function isAlive(pid: number): boolean {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    test('is stopped, and stops advertising itself, before the command returns', async () => {
+      const daemon = fakeRunningDaemon(projectDir)
+      expect(isAlive(daemon.pid)).toBe(true)
+
+      const { json } = await cli(['project', 'hide'])
+
+      // The process itself, not just the message about it.
+      expect(isAlive(daemon.pid)).toBe(false)
+      expect(fs.existsSync(daemon.pidPath)).toBe(false)
+      expect(fs.existsSync(daemon.socketPath)).toBe(false)
+      expect(json.daemonsStopped).toEqual([{ path: projectDir, pid: daemon.pid, outcome: 'stopped' }])
+    })
+
+    test('says so in the human-readable output', async () => {
+      const daemon = fakeRunningDaemon(projectDir)
+
+      await runCli({
+        argv: ['project', 'hide', `--project-dir=${projectDir}`],
+        stdout,
+        stderr,
+        cwd: projectDir,
+        homeDir,
+        enableFileLogging: false,
+      })
+
+      expect(stdout.data).toContain(`Stopped the daemon that was running for ${projectDir}`)
+      expect(stdout.data).toContain(String(daemon.pid))
+      expect(isAlive(daemon.pid)).toBe(false)
+    })
+
+    test('reports nothing when no daemon was running', async () => {
+      const { json } = await cli(['project', 'hide'])
+      expect(json.daemonsStopped).toEqual([])
     })
   })
 

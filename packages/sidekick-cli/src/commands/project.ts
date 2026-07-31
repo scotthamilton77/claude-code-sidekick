@@ -16,10 +16,16 @@
  * @see docs/design/HIDDEN-PROJECTS.md
  */
 
+import { readFileSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import type { Writable } from 'node:stream'
 import type { AssetResolver, Logger } from '@sidekick/core'
 import {
+  getLockPath,
+  getPidPath,
+  getSocketPath,
+  getTokenPath,
+  getUserPidPath,
   hideProject,
   isProjectHidden,
   readHiddenProjectPaths,
@@ -168,6 +174,183 @@ function worktreeRedirectNote(resolved: TargetResolution): string[] {
 }
 
 // =============================================================================
+// Daemon teardown
+// =============================================================================
+
+/**
+ * What happened to the daemon that was running in a project we just hid.
+ *
+ * Hiding used to write the list and stop there, so a daemon already running for
+ * that project kept its heartbeat, kept re-registering the project in the
+ * user-level registry, and kept servicing the session until its idle timeout —
+ * while the command printed "no daemon is started or contacted".
+ */
+type DaemonStopOutcome =
+  /** No live daemon was found for this path. */
+  | { kind: 'none'; path: string }
+  /** Shut down gracefully after SIGTERM. */
+  | { kind: 'stopped'; path: string; pid: number }
+  /** Ignored SIGTERM and had to be killed. */
+  | { kind: 'killed'; path: string; pid: number }
+  /** Could not be signalled (permissions, or it vanished mid-flight). */
+  | { kind: 'failed'; path: string; pid: number; error: string }
+
+/** How long a graceful shutdown may take before we escalate. */
+const DAEMON_STOP_GRACE_MS = 3000
+/** How long to confirm the kill landed. */
+const DAEMON_KILL_GRACE_MS = 1000
+const DAEMON_POLL_INTERVAL_MS = 50
+
+/**
+ * Sleep without yielding to the event loop.
+ *
+ * This whole path has to be synchronous: `cli.ts` calls `handleProjectCommand`
+ * without awaiting it, so returning a promise here would hand the router an
+ * object with an `undefined` exit code. `Atomics.wait` on a throwaway
+ * SharedArrayBuffer is the supported way to block a Node main thread; a
+ * `Date.now()` spin would burn a core for the same three seconds.
+ */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function waitForExit(pid: number, timeoutMs: number): boolean {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true
+    sleepSync(DAEMON_POLL_INTERVAL_MS)
+  }
+  return !isProcessAlive(pid)
+}
+
+/**
+ * Remove the files that advertise a daemon for `projectDir`.
+ *
+ * Best effort and idempotent. A daemon that shuts down gracefully removes these
+ * itself; one that had to be SIGKILLed runs no handlers, and a surviving PID
+ * file is exactly what `daemon kill-all` and the zombie detector go looking for.
+ *
+ * `getUserPidPath` takes no home override — it resolves under the real
+ * `os.homedir()`. That is upstream in `@sidekick/core`; here it just means the
+ * user-level entry is only reachable when the CLI is not running against an
+ * injected home.
+ */
+function removeDaemonFiles(projectDir: string, homeDir: string | undefined): void {
+  const files = [
+    getPidPath(projectDir, homeDir),
+    getTokenPath(projectDir, homeDir),
+    getLockPath(projectDir, homeDir),
+    getSocketPath(projectDir),
+    getUserPidPath(projectDir),
+  ]
+  for (const file of files) {
+    try {
+      unlinkSync(file)
+    } catch {
+      // Never existed, or already gone.
+    }
+  }
+}
+
+/**
+ * Stop the daemon running for `projectDir`, if any.
+ *
+ * SIGTERM first: the daemon's entrypoint installs a handler that runs the full
+ * shutdown sequence (sessions, IPC, task engine) and removes its own files.
+ * Escalates only if that does not complete — a hidden project keeping a live
+ * daemon is the failure this exists to prevent, so "it did not go quietly" must
+ * not mean "so we left it running".
+ *
+ * This reaches exactly one project root. Daemons are keyed per project root, so
+ * a hidden main repository can still have a live daemon in each of its
+ * worktrees; those are covered by the daemon's own periodic self-check.
+ */
+function stopDaemonFor(projectDir: string, options: ProjectCommandOptions, logger: Logger): DaemonStopOutcome {
+  let pid: number
+  try {
+    pid = Number.parseInt(readFileSync(getPidPath(projectDir, options.homeDir), 'utf8').trim(), 10)
+  } catch {
+    return { kind: 'none', path: projectDir }
+  }
+
+  if (!Number.isInteger(pid) || pid <= 0 || !isProcessAlive(pid)) {
+    removeDaemonFiles(projectDir, options.homeDir)
+    return { kind: 'none', path: projectDir }
+  }
+
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch (err) {
+    logger.warn('Could not signal the daemon of a newly hidden project', {
+      projectDir,
+      pid,
+      error: toErrorMessage(err),
+    })
+    return { kind: 'failed', path: projectDir, pid, error: toErrorMessage(err) }
+  }
+
+  if (waitForExit(pid, DAEMON_STOP_GRACE_MS)) {
+    removeDaemonFiles(projectDir, options.homeDir)
+    logger.info('Stopped the daemon of a newly hidden project', { projectDir, pid })
+    return { kind: 'stopped', path: projectDir, pid }
+  }
+
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // Raced with its own shutdown.
+  }
+  const gone = waitForExit(pid, DAEMON_KILL_GRACE_MS)
+  removeDaemonFiles(projectDir, options.homeDir)
+
+  if (!gone) {
+    logger.warn('Daemon of a newly hidden project survived SIGKILL', { projectDir, pid })
+    return { kind: 'failed', path: projectDir, pid, error: 'process did not exit after SIGKILL' }
+  }
+  logger.info('Killed the unresponsive daemon of a newly hidden project', { projectDir, pid })
+  return { kind: 'killed', path: projectDir, pid }
+}
+
+/**
+ * Stop daemons for every root this hide covers directly: the recorded path, and
+ * the directory the user was standing in when it differs (hiding from inside a
+ * worktree records the main repository, but the live daemon is the worktree's).
+ */
+function stopDaemonsForHide(
+  target: string,
+  requested: string,
+  options: ProjectCommandOptions,
+  logger: Logger
+): DaemonStopOutcome[] {
+  const roots = target === requested ? [target] : [target, requested]
+  return roots.map((root) => stopDaemonFor(root, options, logger))
+}
+
+/** The lines reporting daemon teardown, for text output. Empty when nothing ran. */
+function daemonStopLines(outcomes: DaemonStopOutcome[]): string[] {
+  const lines: string[] = []
+  for (const outcome of outcomes) {
+    if (outcome.kind === 'stopped' || outcome.kind === 'killed') {
+      const how = outcome.kind === 'killed' ? 'Killed the unresponsive daemon' : 'Stopped the daemon'
+      lines.push(`${how} that was running for ${outcome.path} (PID ${outcome.pid}).`)
+    } else if (outcome.kind === 'failed') {
+      lines.push(`⚠ Could not stop the daemon for ${outcome.path} (PID ${outcome.pid}): ${outcome.error}`)
+    }
+  }
+  if (lines.length > 0) lines.push('')
+  return lines
+}
+
+// =============================================================================
 // hide / unhide
 // =============================================================================
 
@@ -189,14 +372,24 @@ function handleHide(
     if (resolved.warning) preamble.push(`⚠ ${resolved.warning}`, '')
     if (resolved.redirected) preamble.push(...worktreeRedirectNote(resolved))
 
+    // Run whether or not the list changed: "hidden" must mean "no daemon is
+    // running here" by the time this command returns, and an already-listed
+    // project with a live daemon is exactly the state that needs correcting.
+    const daemons = stopDaemonsForHide(target, requested, options, logger)
+    const daemonLines = daemonStopLines(daemons)
+    const daemonsStopped = daemons
+      .filter((d) => d.kind !== 'none')
+      .map((d) => ({ path: d.path, pid: 'pid' in d ? d.pid : undefined, outcome: d.kind }))
+
     if (!result.changed) {
-      return emit(stdout, options, [...preamble, `Already hidden: ${target}`].join('\n'), {
+      return emit(stdout, options, [...preamble, ...daemonLines, `Already hidden: ${target}`].join('\n'), {
         hidden: true,
         changed: false,
         path: target,
         requestedPath: requested,
         redirected: resolved.redirected,
         warning: resolved.warning,
+        daemonsStopped,
       })
     }
 
@@ -208,11 +401,13 @@ function handleHide(
         ...preamble,
         `Hidden: ${target}`,
         '',
+        ...daemonLines,
         'Sidekick is now disabled here: no daemon is started or contacted, hooks',
         'no-op, and the statusline drops its title, summary, persona and log tokens',
         '(everything it can compute locally still renders).',
         '',
-        'Subdirectories and git worktrees of this path are hidden too.',
+        'Subdirectories and git worktrees of this path are hidden too. A daemon',
+        'already running in one of those notices within a minute and stops itself.',
         `Undo with: sidekick project unhide ${target}`,
       ].join('\n'),
       {
@@ -224,6 +419,7 @@ function handleHide(
         warning: resolved.warning,
         hiddenPaths: result.paths,
         filePath: result.filePath,
+        daemonsStopped,
       }
     )
   } catch (err) {
