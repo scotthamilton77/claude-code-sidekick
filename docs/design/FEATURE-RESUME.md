@@ -176,3 +176,37 @@ The Resume feature emits `SidekickEvent` records (see `docs/design/flow.md` §3.
 
 2. **Multi-Session Handling**: If the user has multiple active sessions, which one do we resume from?
    - _Decision_: Always the _most recently updated_ session that isn't the current one. This aligns with the "I just switched terminals" or "I'm coming back the next day" use cases.
+
+## 7. Statusline Availability Gate
+
+Resume generation is skipped when nothing would display the resume message: no
+sidekick statusline in any settings file **and** no statusline render in the
+last 7 days. The same gate covers snarky messages; the session summary that
+feeds both is never gated.
+
+The 7-day window matters most here. Resume fires at session start — precisely
+when a returning user's render heartbeat is stalest — so a liveness-length
+window would suppress resume for every plugin-installed user coming back from
+any break, which is nearly every new session.
+
+The gate **fails open**. A definitive "no statusline configured" is the only
+input that suppresses generation — detection errors, a `.claude/settings*.json`
+that exists but is unreadable or malformed, and a missing probe all generate.
+A resume message the user never sees costs one LLM call; a missing one they were
+expecting costs their trust.
+
+This sits alongside the existing confidence gate (§3.2): a resume can be skipped
+for `confidence_below_threshold` or, now, `no_statusline_configured`. Both
+emit `resume-message:skipped` with the reason in the payload.
+
+Configuring a statusline mid-session restores resume generation without a
+restart, but not instantly: the cached verdict flips within 30 seconds, then the
+message is regenerated on the **next analysis cycle**. Resume's own
+`!resumeMessageExists` trigger (§3.2) is what carries that recovery — a session
+gated earlier has no resume artifact, so the first ungated cycle writes one even
+without a pivot.
+
+Override with `features.session-summary.settings.gateMessagesOnStatusline: false`
+(default `true`).
+
+Full design: **docs/design/FEATURE-STATUSLINE.md §11**.

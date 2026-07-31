@@ -14,7 +14,14 @@
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 import type { Logger, ConfigService, AssetResolver } from '@sidekick/core'
-import { LogEvents, logEvent, StateService, toErrorMessage, type EventLogContext } from '@sidekick/core'
+import {
+  LogEvents,
+  logEvent,
+  StateService,
+  toErrorMessage,
+  touchStatuslineHeartbeat,
+  type EventLogContext,
+} from '@sidekick/core'
 import { checkDevModeConflict } from '../utils/dev-mode-guard.js'
 // Re-export for use by CLI
 export type { ClaudeCodeStatusInput } from '@sidekick/feature-statusline'
@@ -235,6 +242,15 @@ export async function handleStatuslineCommand(
   // the injected home (production: $HOME via runtime; tests: a programmatic
   // override), falling back to the ambient $HOME.
   const homeDir = options.homeDir ?? process.env.HOME
+
+  // Record that SOMETHING asked sidekick for a statusline, before any render logic
+  // and before the dev-mode bail below. This is the availability gate's only
+  // evidence for plugin-installed users, who have a live statusline and no
+  // settings-file footprint for config detection to find. Invocation is the honest
+  // proof: the error path at the bottom of this function still returns exitCode 0
+  // and still renders, so success would be the wrong thing to record.
+  // Fire-and-forget: never block the prompt, never fail it. See statusline-heartbeat.ts.
+  void touchStatuslineHeartbeat(projectDir, homeDir, logger)
 
   // Dev-mode conflict detection
   const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)

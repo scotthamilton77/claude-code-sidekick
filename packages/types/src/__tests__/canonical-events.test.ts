@@ -31,6 +31,7 @@ import type {
   SessionEvictionStartedPayload,
   SessionSummarySkippedPayload,
   ResumeMessageSkippedPayload,
+  ResumeSkipMetadata,
   StatuslineErrorPayload,
   TranscriptEmittedPayload,
   TranscriptPreCompactPayload,
@@ -68,6 +69,7 @@ const EXPECTED_EVENT_TYPES = [
   'config:watcher-started',
   'session:eviction-started',
   'session-summary:skipped',
+  'snarky-message:skipped',
   'resume-message:skipped',
   'statusline:error',
   'transcript:emitted',
@@ -78,8 +80,8 @@ const EXPECTED_EVENT_TYPES = [
 ] as const
 
 describe('UIEventType', () => {
-  it('contains exactly 34 event types', () => {
-    expect(UI_EVENT_TYPES).toHaveLength(34)
+  it('contains exactly 35 event types', () => {
+    expect(UI_EVENT_TYPES).toHaveLength(35)
   })
 
   it('contains all expected event type names', () => {
@@ -156,6 +158,7 @@ describe('UI_EVENT_VISIBILITY', () => {
     expect(UI_EVENT_VISIBILITY['config:watcher-started']).toBe('log')
     expect(UI_EVENT_VISIBILITY['session:eviction-started']).toBe('log')
     expect(UI_EVENT_VISIBILITY['session-summary:skipped']).toBe('log')
+    expect(UI_EVENT_VISIBILITY['snarky-message:skipped']).toBe('log')
     expect(UI_EVENT_VISIBILITY['resume-message:skipped']).toBe('log')
     expect(UI_EVENT_VISIBILITY['transcript:emitted']).toBe('log')
     expect(UI_EVENT_VISIBILITY['transcript:pre-compact']).toBe('log')
@@ -320,6 +323,62 @@ describe('Per-event payload interfaces', () => {
     expectTypeOf<ResumeMessageSkippedPayload>().toHaveProperty('intent_confidence')
     expectTypeOf<ResumeMessageSkippedPayload>().toHaveProperty('min_confidence')
     expectTypeOf<ResumeMessageSkippedPayload>().toHaveProperty('reason')
+  })
+
+  // The `has correct fields` case above cannot distinguish a required number
+  // from an optional one — `toHaveProperty` only asks whether the key exists,
+  // so it passed just as happily when all three numbers were optional. The two
+  // cases below pin the discrimination itself. The `@ts-expect-error` lines ARE
+  // the assertions: widen the payload back to three optional numbers and the
+  // directives go unused, which fails `pnpm typecheck`.
+
+  it('ResumeMessageSkippedPayload requires the confidence numbers for a threshold skip', () => {
+    const thresholdSkip: ResumeMessageSkippedPayload = {
+      reason: 'confidence_below_threshold',
+      title_confidence: 0.3,
+      intent_confidence: 0.4,
+      min_confidence: 0.7,
+    }
+    expect(thresholdSkip.title_confidence).toBe(0.3)
+    expect(thresholdSkip.intent_confidence).toBe(0.4)
+    expect(thresholdSkip.min_confidence).toBe(0.7)
+
+    // @ts-expect-error a confidence-threshold skip may not omit the numbers it skipped on
+    const numberless: ResumeMessageSkippedPayload = { reason: 'confidence_below_threshold' }
+    expect(numberless.reason).toBe('confidence_below_threshold')
+  })
+
+  it('ResumeMessageSkippedPayload forbids the confidence numbers for a pre-summary skip', () => {
+    const gateSkip: ResumeMessageSkippedPayload = { reason: 'no_statusline_configured' }
+    expect(gateSkip.title_confidence).toBeUndefined()
+
+    // @ts-expect-error a skip decided before the summary is read has no confidence numbers to report
+    const fabricated: ResumeMessageSkippedPayload = { reason: 'no_statusline_configured', title_confidence: 0.3 }
+    expect(fabricated.reason).toBe('no_statusline_configured')
+  })
+
+  // `ResumeSkipMetadata` is what the event factories take as their `metadata`
+  // parameter, and it is the half of the contract the payload cases above do
+  // NOT reach: flipping its conditional would let a confidence skip be emitted
+  // with no numbers while `ResumeMessageSkippedPayload` still looked correct.
+  it('ResumeSkipMetadata keys the confidence numbers off the reason literal', () => {
+    const threshold: ResumeSkipMetadata<'confidence_below_threshold'> = {
+      title_confidence: 0.3,
+      intent_confidence: 0.4,
+      min_confidence: 0.7,
+    }
+    expect(threshold.min_confidence).toBe(0.7)
+
+    const gate: ResumeSkipMetadata<'no_statusline_configured'> = {}
+    expect(gate).toEqual({})
+
+    // @ts-expect-error metadata for a confidence-threshold skip may not be empty
+    const emptyThreshold: ResumeSkipMetadata<'confidence_below_threshold'> = {}
+    expect(emptyThreshold).toEqual({})
+
+    // @ts-expect-error metadata for a pre-summary skip may not carry confidence numbers
+    const numberedGate: ResumeSkipMetadata<'no_pivot_detected'> = { title_confidence: 0.3 }
+    expect(numberedGate.title_confidence).toBe(0.3)
   })
 
   it('StatuslineErrorPayload has correct fields', () => {

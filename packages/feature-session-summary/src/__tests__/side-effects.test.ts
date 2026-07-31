@@ -265,12 +265,30 @@ describe('Session Summary Side-Effects', () => {
         timestamp: new Date().toISOString(),
       })
 
+      // Seed a stale snarky artifact so `!hasSnarky` is FALSE. Without this the
+      // test passes for two reasons — the title change and the missing artifact
+      // — and would keep passing even if the titleChanged arm regressed away
+      // entirely. Seeding it leaves the change flag as the only live trigger,
+      // which is what this test's name claims to cover. The assertion below
+      // still proves regeneration, since the stale value must be overwritten.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Stale snark',
+        timestamp: new Date().toISOString(),
+      })
+
       // Queue LLM responses: 1) summary, 2) snarky message
+      //
+      // The intent is returned UNCHANGED, deliberately. Seeding the stale
+      // artifact above retires `!hasSnarky`, but the response used to move the
+      // intent as well, so `changes.intentChanged` still covered for
+      // `changes.titleChanged` and the title arm could be deleted outright
+      // without failing anything. Holding the intent constant leaves the title
+      // change as the sole trigger, which is what this test's name claims.
       llm.queueResponses([
         JSON.stringify({
           session_title: 'New Title',
           session_title_confidence: 0.9,
-          latest_intent: 'New intent',
+          latest_intent: 'Old intent',
           latest_intent_confidence: 0.9,
           pivot_detected: false,
         }),
@@ -398,6 +416,13 @@ describe('Session Summary Side-Effects', () => {
         timestamp: new Date().toISOString(),
       })
 
+      // Seed a stale snarky artifact so `!hasSnarky` is FALSE, leaving the
+      // intent change as the only live trigger. See the title-change test above.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Stale snark',
+        timestamp: new Date().toISOString(),
+      })
+
       llm.queueResponses([
         JSON.stringify({
           session_title: 'Bug Fixing',
@@ -435,6 +460,22 @@ describe('Session Summary Side-Effects', () => {
         last_task_id: null,
         session_title: 'Same Title',
         snarky_comment: 'Existing snarky',
+        timestamp: new Date().toISOString(),
+      })
+
+      // Pre-create the snarky artifact too. "Nothing changed" is only one of the
+      // snarky triggers — a missing artifact is the other (the recovery arm that
+      // lets a statusline-gated cycle self-heal).
+      //
+      // Seeding it is what makes this arrangement REACHABLE, not merely green.
+      // A first analysis always generates snark (isInitialAnalysis), so the only
+      // way production reaches "summary exists but no snarky artifact" is a
+      // prior cycle that was prevented from generating one — gated, errored, or
+      // snarky-disabled-then-enabled — and in every one of those cases
+      // regenerating is the wanted behaviour. A session with a stored summary
+      // and no snark is a world the code cannot get into.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Existing snark',
         timestamp: new Date().toISOString(),
       })
 
@@ -529,6 +570,13 @@ describe('Session Summary Side-Effects', () => {
         timestamp: new Date().toISOString(),
       })
 
+      // ...and the snarky artifact, since a missing one is itself a snarky
+      // trigger (the recovery arm). Unchanged values alone no longer suppress it.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Existing snark',
+        timestamp: new Date().toISOString(),
+      })
+
       // Queue LLM responses: 1) summary without pivot (same values), 2) resume message (plain text)
       llm.queueResponses([
         JSON.stringify({
@@ -570,6 +618,13 @@ describe('Session Summary Side-Effects', () => {
         last_task_id: null,
         session_title: 'Continuing work',
         snarky_comment: 'Original snarky',
+        timestamp: new Date().toISOString(),
+      })
+
+      // ...and the snarky artifact, since a missing one is itself a snarky
+      // trigger (the recovery arm). Unchanged values alone no longer suppress it.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Existing snark',
         timestamp: new Date().toISOString(),
       })
 
@@ -686,6 +741,13 @@ describe('Session Summary Side-Effects', () => {
         session_title_confidence: 0.5,
         latest_intent: 'Exploring options',
         latest_intent_confidence: 0.5,
+        timestamp: new Date().toISOString(),
+      })
+
+      // ...and the snarky artifact, since a missing one is itself a snarky
+      // trigger (the recovery arm). Unchanged values alone no longer suppress it.
+      stateService.setStored(stateService.sessionStatePath(sessionId, 'snarky-message.json'), {
+        message: 'Existing snark',
         timestamp: new Date().toISOString(),
       })
 

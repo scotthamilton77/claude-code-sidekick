@@ -18,6 +18,7 @@ import type { DaemonClient } from './services/daemon-client.js'
 import type { TranscriptService } from './services/transcript.js'
 import type { MinimalStateService } from './services/state.js'
 import type { ReminderCoordinator } from './services/reminder-coordinator.js'
+import type { StatuslineAvailabilityProbe } from './services/statusline-availability.js'
 
 // ============================================================================
 // Runtime Context (Discriminated Union)
@@ -85,6 +86,18 @@ export interface DaemonContext extends BaseContext {
    * human reads. Absent ⇒ treated as interactive.
    */
   sessionType?: SessionType
+  /**
+   * Probe for whether a statusline is configured for this project.
+   *
+   * Gates snarky and resume generation only — the statusline is their sole
+   * consumer. Session ANALYSIS is never gated on this: the UI session picker,
+   * the SummaryStrip and `sidekick sessions` all title from
+   * `session-summary.json`. Absent ⇒ fail open (generate anyway).
+   *
+   * @see StatuslineAvailabilityProbe for the fail-open contract and the
+   *   summary's out-of-scope boundary
+   */
+  statuslineAvailability?: StatuslineAvailabilityProbe
 }
 
 /**

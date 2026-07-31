@@ -37,6 +37,7 @@ import type {
   ConfigWatcherStartedPayload,
   SessionEvictionStartedPayload,
   SessionSummarySkippedPayload,
+  SnarkyMessageSkippedPayload,
   ResumeMessageSkippedPayload,
   StatuslineErrorPayload,
   TranscriptEmittedPayload,
@@ -107,6 +108,7 @@ export const UI_EVENT_TYPES = [
   'session:eviction-started',
   // Skipped operation events
   'session-summary:skipped',
+  'snarky-message:skipped',
   'resume-message:skipped',
   // Error events
   'statusline:error',
@@ -161,6 +163,7 @@ export interface UIEventPayloadMap {
   'config:watcher-started': ConfigWatcherStartedPayload
   'session:eviction-started': SessionEvictionStartedPayload
   'session-summary:skipped': SessionSummarySkippedPayload
+  'snarky-message:skipped': SnarkyMessageSkippedPayload
   'resume-message:skipped': ResumeMessageSkippedPayload
   'statusline:error': StatuslineErrorPayload
   'transcript:emitted': TranscriptEmittedPayload
@@ -246,6 +249,7 @@ export const UI_EVENT_VISIBILITY = {
   'config:watcher-started': 'log',
   'session:eviction-started': 'log',
   'session-summary:skipped': 'log',
+  'snarky-message:skipped': 'log',
   'resume-message:skipped': 'log',
   'transcript:emitted': 'log',
   'transcript:pre-compact': 'log',

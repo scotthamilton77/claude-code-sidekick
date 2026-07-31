@@ -25,6 +25,8 @@ import type {
   ProfileProviderFactory,
   LLMProvider,
   ReminderCoordinator,
+  SessionType,
+  StatuslineAvailabilityProbe,
 } from '@sidekick/types'
 import { MockConfigService } from '../mocks/MockConfigService'
 import { MockLogger } from '../mocks/MockLogger'
@@ -122,6 +124,8 @@ export interface MockDaemonContextOptions {
   stateService?: MockStateService
   orchestrator?: ReminderCoordinator
   personaClearCache?: { consume(): string | null }
+  sessionType?: SessionType
+  statuslineAvailability?: StatuslineAvailabilityProbe
 }
 
 /**
@@ -156,6 +160,8 @@ export function createMockDaemonContext(overrides?: MockDaemonContextOptions): D
     stateService: overrides?.stateService ?? new MockStateService(),
     ...(overrides?.orchestrator ? { orchestrator: overrides.orchestrator } : {}),
     ...(overrides?.personaClearCache ? { personaClearCache: overrides.personaClearCache } : {}),
+    ...(overrides?.sessionType ? { sessionType: overrides.sessionType } : {}),
+    ...(overrides?.statuslineAvailability ? { statuslineAvailability: overrides.statuslineAvailability } : {}),
   }
 }
 
