@@ -1,0 +1,336 @@
+/**
+ * End-to-end tests for `sidekick project hide|unhide`.
+ *
+ * These drive `runCli` rather than `handleProjectCommand`, on purpose. Two of
+ * the defects covered here are invisible below that line:
+ *
+ * - `sidekick project hide 0` only produces the number `0` because yargs-parser
+ *   coerces numeric positionals. A test that hands the handler the string `'0'`
+ *   passes against the broken code.
+ * - `~/src/client` only stays a literal tilde because nothing upstream expands
+ *   it; a test that pre-expands the argument proves nothing.
+ *
+ * Real git repositories and real worktrees are used for the same reason the
+ * core tests use them: worktree resolution asks git, so a fabricated `.git`
+ * file would test a shape git never writes.
+ */
+import { Writable } from 'node:stream'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, expect, test, beforeEach, afterEach } from 'vitest'
+import { hiddenProjectsFilePath, isProjectHidden, readHiddenProjectPaths } from '@sidekick/core'
+
+import { runCli } from '../cli'
+
+class CollectingWritable extends Writable {
+  data = ''
+
+  _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
+    this.data += chunk.toString()
+    callback()
+  }
+}
+
+/** Run git hermetically — fixtures must not depend on the developer's ~/.gitconfig. */
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  })
+}
+
+describe('sidekick project hide/unhide (end to end)', () => {
+  let tmpRoot: string
+  let homeDir: string
+  let projectDir: string
+  let stdout: CollectingWritable
+  let stderr: CollectingWritable
+
+  beforeEach(() => {
+    // realpath: on macOS /var is a symlink to /private/var and the matcher
+    // canonicalises, so an un-resolved root would make every assertion
+    // accidentally exercise symlink resolution instead of what it claims to.
+    tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sk-project-cmd-')))
+    homeDir = path.join(tmpRoot, 'home')
+    projectDir = path.join(tmpRoot, 'proj')
+    fs.mkdirSync(homeDir, { recursive: true })
+    fs.mkdirSync(projectDir, { recursive: true })
+    stdout = new CollectingWritable()
+    stderr = new CollectingWritable()
+  })
+
+  afterEach(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true })
+  })
+
+  /** Invoke the real CLI, returning the parsed --format=json payload. */
+  async function cli(
+    argv: string[],
+    cwd = projectDir
+  ): Promise<{ exitCode: number; json: Record<string, unknown>; text: string }> {
+    const result = await runCli({
+      argv: [...argv, `--project-dir=${cwd}`, '--format=json'],
+      stdout,
+      stderr,
+      cwd,
+      homeDir,
+      enableFileLogging: false,
+    })
+    return {
+      exitCode: result.exitCode,
+      json: JSON.parse(result.stdout) as Record<string, unknown>,
+      text: stdout.data,
+    }
+  }
+
+  /** The entries actually on disk, as stored. */
+  function storedPaths(): string[] {
+    return readHiddenProjectPaths({ homeDir }).paths
+  }
+
+  function writeHiddenList(entries: string[]): void {
+    const file = hiddenProjectsFilePath(homeDir)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `hidden:\n${entries.map((e) => `  - "${e}"`).join('\n')}\n`, 'utf8')
+  }
+
+  // ==========================================================================
+  // F4 — '~' is advertised in the help text, so it has to survive the write
+  // ==========================================================================
+
+  describe("a literal '~' argument", () => {
+    test('is expanded before it is stored, and the expanded path is then hidden', async () => {
+      const clientRepo = path.join(homeDir, 'src', 'client')
+      fs.mkdirSync(clientRepo, { recursive: true })
+
+      // A LITERAL tilde: no shell has expanded this. Asserting on exit code or
+      // stdout here reproduces the bug — both said "success" while the stored
+      // entry was <projectDir>/~/src/client.
+      const { exitCode, json } = await cli(['project', 'hide', '~/src/client'])
+
+      expect(exitCode).toBe(0)
+      expect(storedPaths()).toEqual([clientRepo])
+      expect(json.path).toBe(clientRepo)
+      expect(isProjectHidden(clientRepo, { homeDir }).hidden).toBe(true)
+    })
+
+    test('a bare ~ resolves to the home directory itself', async () => {
+      const { json } = await cli(['project', 'hide', '~'])
+
+      expect(storedPaths()).toEqual([homeDir])
+      expect(json.path).toBe(homeDir)
+    })
+
+    test('unhide expands it too, so the entry hide created is removable', async () => {
+      const clientRepo = path.join(homeDir, 'src', 'client')
+      fs.mkdirSync(clientRepo, { recursive: true })
+
+      await cli(['project', 'hide', '~/src/client'])
+      expect(storedPaths()).toEqual([clientRepo])
+
+      const { json } = await cli(['project', 'unhide', '~/src/client'])
+      expect(json.changed).toBe(true)
+      expect(storedPaths()).toEqual([])
+    })
+  })
+
+  // ==========================================================================
+  // F5 — yargs-parser hands numeric positionals over as numbers
+  // ==========================================================================
+
+  describe('a numeric path argument', () => {
+    test("'0' does not fall through to the current repository", async () => {
+      const { exitCode, json } = await cli(['project', 'hide', '0'])
+
+      expect(exitCode).toBe(0)
+      // The argument was given, so the current repo must NOT be what got hidden.
+      expect(json.path).toBe(path.join(projectDir, '0'))
+      expect(storedPaths()).toEqual([path.join(projectDir, '0')])
+      expect(isProjectHidden(projectDir, { homeDir }).hidden).toBe(false)
+    })
+
+    test("'123' is converted, not asserted, so it does not throw", async () => {
+      const { exitCode, json } = await cli(['project', 'hide', '123'])
+
+      expect(exitCode).toBe(0)
+      expect(json.path).toBe(path.join(projectDir, '123'))
+      expect(storedPaths()).toEqual([path.join(projectDir, '123')])
+    })
+
+    test('no argument at all still means "this project"', async () => {
+      const { json } = await cli(['project', 'hide'])
+
+      expect(json.path).toBe(projectDir)
+      expect(storedPaths()).toEqual([projectDir])
+    })
+  })
+
+  // ==========================================================================
+  // F7 — hiding from inside a linked worktree
+  // ==========================================================================
+
+  describe('inside a linked git worktree', () => {
+    let mainRepo: string
+    let worktreeA: string
+    let worktreeB: string
+
+    beforeEach(() => {
+      mainRepo = path.join(tmpRoot, 'main')
+      fs.mkdirSync(mainRepo, { recursive: true })
+      git(mainRepo, 'init', '-q', '-b', 'main')
+      git(mainRepo, 'commit', '-q', '--allow-empty', '-m', 'init')
+
+      worktreeA = path.join(tmpRoot, 'wt-a')
+      worktreeB = path.join(tmpRoot, 'wt-b')
+      git(mainRepo, 'worktree', 'add', '-q', '-b', 'a', worktreeA)
+      git(mainRepo, 'worktree', 'add', '-q', '-b', 'b', worktreeB)
+    })
+
+    test('stores the MAIN repository, and a sibling worktree is then hidden', async () => {
+      const { json } = await cli(['project', 'hide'], worktreeA)
+
+      // What got stored — not what the user was standing in.
+      expect(storedPaths()).toEqual([mainRepo])
+      expect(json.path).toBe(mainRepo)
+      expect(json.requestedPath).toBe(worktreeA)
+      expect(json.redirected).toBe(true)
+
+      // The coverage the success message promises is now real.
+      expect(isProjectHidden(worktreeA, { homeDir }).hidden).toBe(true)
+      expect(isProjectHidden(mainRepo, { homeDir }).hidden).toBe(true)
+      const sibling = isProjectHidden(worktreeB, { homeDir })
+      expect(sibling.hidden).toBe(true)
+      expect(sibling.match).toBe('worktree')
+    })
+
+    test('says out loud that it stored something other than what was asked for', async () => {
+      const result = await runCli({
+        argv: ['project', 'hide', `--project-dir=${worktreeA}`],
+        stdout,
+        stderr,
+        cwd: worktreeA,
+        homeDir,
+        enableFileLogging: false,
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('linked git worktree')
+      expect(result.stdout).toContain(mainRepo)
+    })
+
+    test('unhide run from the same worktree removes the entry hide created', async () => {
+      await cli(['project', 'hide'], worktreeA)
+      expect(storedPaths()).toEqual([mainRepo])
+
+      const { json } = await cli(['project', 'unhide'], worktreeA)
+
+      expect(json.changed).toBe(true)
+      expect(json.hidden).toBe(false)
+      expect(storedPaths()).toEqual([])
+    })
+
+    test('an entry naming the worktree itself is still removable by name', async () => {
+      writeHiddenList([worktreeA])
+
+      const { json } = await cli(['project', 'unhide', worktreeA], worktreeA)
+
+      expect(json.changed).toBe(true)
+      expect(json.path).toBe(worktreeA)
+      expect(storedPaths()).toEqual([])
+    })
+
+    test('the main repository is left alone when it is not a worktree', async () => {
+      const { json } = await cli(['project', 'hide'], mainRepo)
+
+      expect(json.redirected).toBe(false)
+      expect(storedPaths()).toEqual([mainRepo])
+    })
+  })
+
+  // ==========================================================================
+  // F11 — unhide reporting a verdict it did not check
+  // ==========================================================================
+
+  describe('unhiding a descendant of a hidden ancestor', () => {
+    test('reports that the project is STILL hidden, and names the ancestor', async () => {
+      const ancestor = path.join(tmpRoot, 'work')
+      const descendant = path.join(ancestor, 'repo')
+      fs.mkdirSync(descendant, { recursive: true })
+      writeHiddenList([ancestor, descendant])
+
+      const { json } = await cli(['project', 'unhide', descendant])
+
+      // The exact entry did come out...
+      expect(json.changed).toBe(true)
+      expect(storedPaths()).toEqual([ancestor])
+
+      // ...but `hidden` is the field a script trusts, and the project is still
+      // hidden by the surviving ancestor.
+      expect(json.hidden).toBe(true)
+      expect(json.matchedPath).toBe(ancestor)
+      expect(json.match).toBe('ancestor')
+    })
+
+    test('the human-readable output says so too, and names what to unhide next', async () => {
+      const ancestor = path.join(tmpRoot, 'work')
+      const descendant = path.join(ancestor, 'repo')
+      fs.mkdirSync(descendant, { recursive: true })
+      writeHiddenList([ancestor, descendant])
+
+      await runCli({
+        argv: ['project', 'unhide', descendant, `--project-dir=${projectDir}`],
+        stdout,
+        stderr,
+        cwd: projectDir,
+        homeDir,
+        enableFileLogging: false,
+      })
+
+      expect(stdout.data).toContain('Still hidden')
+      expect(stdout.data).toContain(ancestor)
+    })
+
+    test('reports hidden: false when nothing is left covering the project', async () => {
+      const repo = path.join(tmpRoot, 'solo')
+      fs.mkdirSync(repo, { recursive: true })
+      writeHiddenList([repo])
+
+      const { json } = await cli(['project', 'unhide', repo])
+
+      expect(json.changed).toBe(true)
+      expect(json.hidden).toBe(false)
+      expect(json.matchedPath).toBeUndefined()
+    })
+  })
+
+  // ==========================================================================
+  // The help text documents the storage location; it must be the real one
+  // ==========================================================================
+
+  test('help names the file the list actually lives in', async () => {
+    const result = await runCli({
+      argv: ['project', 'help', `--project-dir=${projectDir}`],
+      stdout,
+      stderr,
+      cwd: projectDir,
+      homeDir,
+      enableFileLogging: false,
+    })
+
+    expect(stdout.data).toContain('~/.sidekick/hidden-projects.yaml')
+    expect(stdout.data).not.toContain("projects.hidden'")
+    expect(result.exitCode).toBe(0)
+  })
+})
