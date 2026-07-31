@@ -1,14 +1,27 @@
 /**
  * Claude Code statusline availability probe.
  *
- * Wraps {@link detectStatuslineConfiguration} (which reads `statusLine.command`
- * from `~/.claude/settings.json` and `<project>/.claude/settings.local.json`)
- * behind the harness-agnostic {@link StatuslineAvailabilityProbe} seam, adds a
- * short TTL cache, and enforces the fail-open contract.
+ * Combines two signals behind the harness-agnostic
+ * {@link StatuslineAvailabilityProbe} seam, adds a short TTL cache, and
+ * enforces the fail-open contract.
+ *
+ * 1. **Configuration** — {@link detectStatuslineConfiguration} reads
+ *    `statusLine.command` from all THREE settings files Claude Code honours:
+ *    the user-scope `settings.json` (under `CLAUDE_CONFIG_DIR` when that is
+ *    set, otherwise `<home>/.claude`), the shared, checked-in
+ *    `<project>/.claude/settings.json`, and the private
+ *    `<project>/.claude/settings.local.json`. This signal supplies the
+ *    definitive NO.
+ * 2. **Render heartbeat** — {@link hasRecentStatuslineRender}. This supplies
+ *    the definitive YES, and it is the ONLY signal a plugin-channel user
+ *    produces: the plugin ships its own `statusLine` command inside
+ *    `hooks.json`, so no settings file names it and configuration inspection
+ *    alone would suppress those users permanently.
  *
  * ## Fail-open
  *
- * `check()` never rejects. A DEFINITIVE `'none'` is the ONLY input that yields
+ * `check()` never rejects. A DEFINITIVE `'none'` from configuration, with no
+ * recent render to contradict it, is the ONLY input that yields
  * `available: false`. A thrown error, an unreadable or malformed settings
  * file, or an unrecognised status value all resolve to `available: true` with
  * `reason: 'detection-error'`.
@@ -25,7 +38,7 @@
  * A verdict is cached for {@link DEFAULT_STATUSLINE_TTL_MS}. The daemon's
  * existing `ConfigWatcher` is NOT a viable invalidation source: it watches
  * `.sidekick/` config dirs and the assets dir, never `.claude/settings*.json`.
- * Rather than add a second chokidar watcher for two files, we bound staleness
+ * Rather than add a second chokidar watcher for those files, we bound staleness
  * with a short TTL — a user who configures a statusline mid-session waits at
  * most the TTL before generation resumes, and `invalidate()` is available for
  * callers that learn of a change out of band.
@@ -41,7 +54,7 @@ import { toErrorMessage } from './error-utils.js'
 /**
  * How long a verdict is reused before re-reading the settings files.
  *
- * 30s bounds the cost of the two file reads on hot paths while keeping the
+ * 30s bounds the cost of the settings reads on hot paths while keeping the
  * mid-session "I just added a statusline" window short enough not to strand
  * anyone. Skipping is the only outcome the cache can get wrong for longer than
  * a moment, and the skip is logged with its reason.
@@ -54,8 +67,26 @@ export const DEFAULT_STATUSLINE_TTL_MS = 30_000
  */
 export type StatuslineDetector = (projectDir: string, homeDir: string) => Promise<StatuslineDetection>
 
-/** Statuses that mean "a sidekick statusline is configured somewhere". */
-const CONFIGURED_STATUSES: ReadonlySet<string> = new Set<StatuslineStatus>(['both', 'project', 'user'])
+/**
+ * Every {@link StatuslineStatus}, classified as "a sidekick statusline is
+ * configured somewhere" or not.
+ *
+ * A `Record` and not a `Set`, deliberately. A record keyed by the union is
+ * exhaustive: adding a member to `StatuslineStatus` stops THIS FILE compiling
+ * until someone classifies it. A `Set` annotated as `ReadonlySet<string>` — the
+ * previous shape — silently omits new members instead, and an omitted member
+ * falls through to the unrecognised-status branch in {@link
+ * ClaudeCodeStatuslineProbe.probe}, which warn-logs and reports
+ * `detection-error` for a perfectly healthy statusline. That is precisely how
+ * `'local'` (`<project>/.claude/settings.local.json`) came to be missing here.
+ */
+const STATUS_IS_CONFIGURED: Readonly<Record<StatuslineStatus, boolean>> = {
+  user: true,
+  project: true,
+  local: true,
+  both: true,
+  none: false,
+}
 
 export interface ClaudeCodeStatuslineProbeOptions {
   projectDir: string
@@ -175,7 +206,7 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
     try {
       const detection = await this.detect(this.projectDir, this.homeDir)
       const status = detection?.status
-      if (CONFIGURED_STATUSES.has(status)) {
+      if (STATUS_IS_CONFIGURED[status]) {
         value = { available: true, scope: status, reason: 'configured' }
       } else if (detection?.indeterminate) {
         // A settings file existed but could not be read or parsed. 'none' here

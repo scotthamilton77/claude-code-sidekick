@@ -22,6 +22,7 @@ import {
 import { detectStatuslineConfiguration, detectActualStatusline } from '../plugin-detector.js'
 import type { StatuslineDetection } from '../plugin-detector.js'
 import type { StatuslineAvailabilityProbe } from '@sidekick/types'
+import { createFakeLogger } from '@sidekick/testing-fixtures'
 
 /** Detector stub returning a fixed detection. */
 function detectorReturning(detection: StatuslineDetection): StatuslineDetector {
@@ -58,18 +59,29 @@ describe('ClaudeCodeStatuslineProbe', () => {
   })
 
   describe('generates when a statusline is configured', () => {
-    it.each(['user', 'project', 'both'] as const)('reports available for scope %s', async (status) => {
+    // Every member of StatuslineStatus that means "configured somewhere" — and
+    // that INCLUDES 'local' (a statusline in <project>/.claude/settings.local.json),
+    // which was once absent from the probe's configured-status table. An absent
+    // member does not merely fail to be recognised: it falls through to the
+    // terminal "unrecognised shape" branch, which warn-logs and reports
+    // `reason: 'detection-error'` for a completely healthy statusline.
+    //
+    // Hence the warn assertion. `available: true` on its own CANNOT distinguish
+    // "recognised as configured" from "unrecognised, so failed open" — both
+    // generate. Only the reason and the silence of the log tell them apart.
+    it.each(['user', 'project', 'local', 'both'] as const)('reports available for scope %s', async (status) => {
+      const logger = createFakeLogger()
       const probe = new ClaudeCodeStatuslineProbe({
         projectDir: '/p',
         homeDir: '/h',
+        logger,
         detect: detectorReturning({ status, indeterminate: false, errors: [] }),
       })
 
       const result = await probe.check()
 
-      expect(result.available).toBe(true)
-      expect(result.scope).toBe(status)
-      expect(result.reason).toBe('configured')
+      expect(result).toEqual({ available: true, scope: status, reason: 'configured' })
+      expect(logger.warn).not.toHaveBeenCalled()
     })
   })
 
