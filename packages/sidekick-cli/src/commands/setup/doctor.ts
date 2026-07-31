@@ -240,9 +240,36 @@ async function tryRemoveLegacySection(projectDir: string): Promise<boolean> {
 }
 
 /**
+ * The fixes that write inside the project directory, and what each would touch.
+ *
+ * In a hidden project these are the only ones that must not run: the whole point
+ * of hiding is often "keep Sidekick's files out of this repo", and `doctor --fix`
+ * creating `.sidekick/.gitignore` there breaks that promise as thoroughly as a
+ * daemon would. Every other fix targets user scope or the machine (zombies,
+ * shell alias, plugin, statusline at user scope, the user setup-status file) and
+ * runs normally — `--fix` is a command the user typed, and hiding governs
+ * Sidekick's automatic work, not the user's deliberate ones.
+ *
+ * Keyed by check name so the notice can name what was skipped: "no fixes ran"
+ * with no explanation is the failure mode this replaces.
+ */
+const PROJECT_WRITING_FIXES = {
+  gitignore: 'Gitignore — would write .sidekick/.gitignore inside this repository',
+  'legacy-state': 'Legacy State — would delete files under .sidekick/ inside this repository',
+  'legacy-config': 'Legacy Config Files — would ask you to hand-edit files inside this repository',
+} as const
+
+type ProjectWritingFix = keyof typeof PROJECT_WRITING_FIXES
+
+/**
  * Apply targeted fixes for unhealthy doctor items.
  * When filter is null (unfiltered), runs all fixes and reports unfixable items.
  * When filter is provided, only runs fixes for the specified checks.
+ *
+ * This is the single dispatcher for BOTH `--fix` and `--only=… --fix`, which is
+ * why the hidden-project policy lives here rather than at either call site: a
+ * guard placed above one of them leaves the other writing into the very
+ * repository the feature promises to leave alone.
  */
 async function runDoctorFixes(
   projectDir: string,
@@ -251,6 +278,8 @@ async function runDoctorFixes(
   context: {
     homeDir: string
     filter: Set<DoctorCheckName> | null
+    /** True when this project is hidden — project-writing fixes are skipped. */
+    hidden: boolean
     doctorResult: DoctorCheckResultType | null
     gitignore: string | null
     pluginStatus: PluginInstallationStatus | null
@@ -259,12 +288,28 @@ async function runDoctorFixes(
     legacyConfig: LegacyConfigFile[]
   }
 ): Promise<SetupCommandResult> {
-  const { homeDir, filter, doctorResult, gitignore, pluginStatus, liveness, legacyState, legacyConfig } = context
+  const { homeDir, filter, hidden, doctorResult, gitignore, pluginStatus, liveness, legacyState, legacyConfig } =
+    context
   const isFullMode = filter === null
   const shouldFix = (check: DoctorCheckName): boolean => isFullMode || filter.has(check)
 
-  logger.info('Starting doctor fix mode', { homeDir, isFullMode, gitignore, pluginStatus, liveness })
+  /**
+   * True when `check` writes inside a hidden project and must therefore be
+   * skipped — announcing it by name as it goes. Call it only once the fix has
+   * something to do, so the notice never claims to have skipped a no-op.
+   */
+  const skipInHiddenProject = (check: ProjectWritingFix): boolean => {
+    if (!hidden) return false
+    stdout.write(`Skipping: ${PROJECT_WRITING_FIXES[check]}\n`)
+    logger.info('Skipped project-writing fix in hidden project', { projectDir, check })
+    return true
+  }
+
+  logger.info('Starting doctor fix mode', { homeDir, isFullMode, hidden, gitignore, pluginStatus, liveness })
   stdout.write('\nFixing detected issues...\n\n')
+  if (hidden) {
+    stdout.write('This project is hidden. Global fixes run; fixes that write inside it are skipped.\n\n')
+  }
 
   let fixedCount = 0
   const unfixable: string[] = []
@@ -309,7 +354,14 @@ async function runDoctorFixes(
 
   // Fix: Missing/incomplete/legacy gitignore
   if (shouldFix('gitignore') && gitignore !== null) {
-    if (gitignore === 'legacy') {
+    // Detect first — reads are always allowed, hidden or not — so the skip
+    // notice below only fires when there was genuinely something to write.
+    const hasLegacy = gitignore === 'installed' ? await detectLegacyGitignoreSection(projectDir) : false
+    const needsWork = gitignore !== 'installed' || hasLegacy
+
+    if (needsWork && skipInHiddenProject('gitignore')) {
+      // Nothing written. The notice above named what was skipped.
+    } else if (gitignore === 'legacy') {
       stdout.write('Fixing: Gitignore (migrating legacy format)\n')
       const result = await installGitignoreSection(projectDir)
       if (result.status === 'error') {
@@ -324,7 +376,6 @@ async function runDoctorFixes(
         fixedCount++
       }
     } else if (gitignore === 'installed') {
-      const hasLegacy = await detectLegacyGitignoreSection(projectDir)
       if (hasLegacy) {
         stdout.write('Fixing: Gitignore (removing redundant legacy section)\n')
         const legacyRemoved = await tryRemoveLegacySection(projectDir)
@@ -388,7 +439,7 @@ async function runDoctorFixes(
   }
 
   // Fix: Legacy state cleanup (gated on no live legacy daemon)
-  if (shouldFix('legacy-state') && legacyState.length > 0) {
+  if (shouldFix('legacy-state') && legacyState.length > 0 && !skipInHiddenProject('legacy-state')) {
     const res = await cleanLegacyState(projectDir)
     if (res.refused) {
       stdout.write(`Fixing: Legacy State\n  ⚠ Skipped — ${res.reason}\n`)
@@ -431,7 +482,7 @@ async function runDoctorFixes(
 
   // Legacy config filenames: reported, never auto-renamed. Renaming would
   // activate settings the user has not reviewed since the file went inert.
-  if (shouldFix('legacy-config')) {
+  if (shouldFix('legacy-config') && legacyConfig.length > 0 && !skipInHiddenProject('legacy-config')) {
     for (const file of legacyConfig) {
       unfixable.push(`Legacy config file: ${file.path} is ignored (${file.scope} scope). ${file.remedy}.`)
     }
@@ -463,6 +514,10 @@ async function runDoctorFixes(
       stdout.write(`  → ${msg}\n`)
     }
   }
+
+  // Hidden is a chosen state, not a fault: the items it leaves unfixed are the
+  // setting working, so `doctor --fix` must not fail a script on account of it.
+  if (hidden) return { exitCode: 0 }
 
   return { exitCode: unfixable.length > 0 ? 1 : 0 }
 }
@@ -506,10 +561,21 @@ export async function runDoctor(
   const hiddenVerdict = isProjectHidden(projectDir, { homeDir, logger })
   if (hiddenVerdict.hidden) {
     stdout.write('⚠ THIS PROJECT IS HIDDEN — Sidekick is disabled here.\n')
-    stdout.write(`  Matched '${hiddenVerdict.matchedPath}' in core.projects.hidden (${hiddenVerdict.match} match).\n`)
+    if (hiddenVerdict.matchedPath) {
+      stdout.write(
+        `  Matched '${hiddenVerdict.matchedPath}' in ~/.sidekick/hidden-projects.yaml (${hiddenVerdict.match} match).\n`
+      )
+    } else {
+      // Fail-closed verdict: git could not say whether this is a worktree of
+      // something hidden, so there is no entry to name.
+      stdout.write(`  Treated as hidden because the check could not complete: ${hiddenVerdict.error}\n`)
+    }
     stdout.write('  No daemon is started or contacted, and hooks no-op. Checks below may\n')
     stdout.write('  report missing daemons or inactive hooks; that is expected, not a fault.\n')
-    stdout.write(`  Re-enable with: sidekick project unhide ${hiddenVerdict.matchedPath}\n\n`)
+    if (hiddenVerdict.matchedPath) {
+      stdout.write(`  Re-enable with: sidekick project unhide ${hiddenVerdict.matchedPath}\n`)
+    }
+    stdout.write('\n')
   } else if (hiddenVerdict.error) {
     // The list could not be read, so we are running un-hidden by fail-safe.
     // Surface it: silently ignoring a malformed hidden list is exactly how a
@@ -614,12 +680,22 @@ export async function runDoctor(
         }
 
         if (shouldRun('liveness') && isPluginPresent(status)) {
-          logger.info('Starting plugin liveness check')
-          liveness = await setupService.detectPluginLiveness()
-          const livenessIcon = getLivenessIcon(liveness)
-          const livenessLabel = getLivenessLabel(liveness)
-          stdout.write(`${livenessIcon} Plugin Liveness: ${livenessLabel}\n`)
-          logger.info('Plugin liveness check reported', { status: liveness })
+          if (hiddenVerdict.hidden) {
+            // The probe spawns a BILLED `claude -p` subprocess with cwd inside
+            // the hidden repository, and the hook it is probing for no-ops there
+            // by design — so the money and the 10–30s stall buy a guaranteed
+            // "inactive". Skipped, and said out loud: a silently missing line
+            // reads as a bug in the very report meant to explain the silence.
+            stdout.write('• Plugin Liveness: not probed — project hidden (the probe spawns a billed subprocess)\n')
+            logger.info('Skipped plugin liveness probe in hidden project', { projectDir })
+          } else {
+            logger.info('Starting plugin liveness check')
+            liveness = await setupService.detectPluginLiveness()
+            const livenessIcon = getLivenessIcon(liveness)
+            const livenessLabel = getLivenessLabel(liveness)
+            stdout.write(`${livenessIcon} Plugin Liveness: ${livenessLabel}\n`)
+            logger.info('Plugin liveness check reported', { status: liveness })
+          }
         }
       })
     )
@@ -662,6 +738,24 @@ export async function runDoctor(
   }
 
   await Promise.all(promises)
+
+  // --- Hidden-project check ---
+  // Distinct from the banner above, which is unconditional because it reframes
+  // every other line. This is the selectable check `--only=hidden` names: one
+  // status line, present whichever way the verdict fell, so `--only=hidden` is
+  // a usable "is Sidekick on here?" query instead of a filter that produces an
+  // empty report.
+  if (shouldRun('hidden')) {
+    if (hiddenVerdict.hidden && hiddenVerdict.matchedPath) {
+      stdout.write(`• Hidden: yes — ${hiddenVerdict.match} match on ${hiddenVerdict.matchedPath}\n`)
+    } else if (hiddenVerdict.hidden) {
+      stdout.write(`⚠ Hidden: treated as hidden — ${hiddenVerdict.error ?? 'reason unknown'}\n`)
+    } else if (hiddenVerdict.error) {
+      stdout.write(`⚠ Hidden: unknown — ${hiddenVerdict.error}\n`)
+    } else {
+      stdout.write('✓ Hidden: no — Sidekick is active in this project\n')
+    }
+  }
 
   // --- LLM config migration check (non-blocking WARN) ---
   if (shouldRun('llm-config')) {
@@ -757,16 +851,16 @@ export async function runDoctor(
         : 'needs attention'
     stdout.write(`${overallIcon} Overall: ${overallLabel}\n`)
 
-    if (hiddenVerdict.hidden) {
-      // Exit 0: hidden is a valid, chosen state, so `doctor` must not fail CI
-      // or scripts on account of it.
-      return { exitCode: 0 }
-    }
-
-    if (!isHealthy && options?.fix) {
+    // `--fix` is dispatched BEFORE the hidden early-return. Hiding suppresses
+    // Sidekick's automatic work, not a command the user typed: global fixes
+    // (zombies, shell alias, plugin) still run in a hidden project, and the
+    // per-fix notices inside name the ones that were skipped. Returning here
+    // instead ran ZERO fixes and never mentioned that `--fix` had been dropped.
+    if (options?.fix && (!isHealthy || hiddenVerdict.hidden)) {
       return runDoctorFixes(projectDir, logger, stdout, {
         homeDir,
         filter: null,
+        hidden: hiddenVerdict.hidden,
         doctorResult: doctorResult!,
         gitignore: gitignore!,
         pluginStatus: pluginStatus!,
@@ -776,6 +870,12 @@ export async function runDoctor(
       })
     }
 
+    if (hiddenVerdict.hidden) {
+      // Exit 0: hidden is a valid, chosen state, so `doctor` must not fail CI
+      // or scripts on account of it.
+      return { exitCode: 0 }
+    }
+
     if (!isHealthy) {
       stdout.write("\nRun 'sidekick doctor --fix' to auto-fix, or 'sidekick setup' to configure interactively.\n")
     }
@@ -783,11 +883,14 @@ export async function runDoctor(
     return { exitCode: isHealthy ? 0 : 1 }
   }
 
-  // Filtered fix mode (--only + --fix)
+  // Filtered fix mode (--only + --fix). Carries the same hidden verdict: this
+  // path used to be ungated entirely, so `doctor --only=gitignore --fix` wrote
+  // into the repository the whole feature promises to leave untouched.
   if (options?.fix) {
     return runDoctorFixes(projectDir, logger, stdout, {
       homeDir,
       filter,
+      hidden: hiddenVerdict.hidden,
       doctorResult,
       gitignore,
       pluginStatus,
