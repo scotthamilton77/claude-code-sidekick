@@ -138,7 +138,6 @@ const mockConfig: SidekickConfig = {
   core: {
     logging: { level: 'error', format: 'json', consoleEnabled: false, components: {} },
     paths: { state: '.sidekick' },
-    projects: { hidden: [] },
     daemon: {
       idleTimeoutMs: 300000,
       shutdownTimeoutMs: 30000,

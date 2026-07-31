@@ -36,7 +36,6 @@ const DEFAULT_CONFIG: SidekickConfig = {
     paths: {
       state: '.sidekick',
     },
-    projects: { hidden: [] },
     daemon: {
       idleTimeoutMs: 300000,
       shutdownTimeoutMs: 30000,

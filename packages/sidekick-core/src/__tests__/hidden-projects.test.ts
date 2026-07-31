@@ -1,9 +1,10 @@
 /**
  * Tests for hidden-project detection.
  *
- * The correctness bar here is asymmetric and the tests reflect it: a false
- * "hidden" silently disables Sidekick with no error, so every malformed-input
- * case asserts `hidden: false` PLUS a logged warning.
+ * The correctness bar is asymmetric and splits by blast radius:
+ * - list-level problems fail OPEN (nothing hidden) and must warn;
+ * - the write path must refuse to touch a list it could not read, and must
+ *   leave what is already on disk untouched when it refuses.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -12,11 +13,17 @@ import path from 'node:path'
 import type { Logger } from '@sidekick/types'
 import {
   canonicalizePath,
+  hideProject,
+  hiddenProjectsFilePath,
+  HiddenProjectListUnreadableError,
   isProjectHidden,
   isSameOrDescendant,
   readHiddenProjectPaths,
   resolveMainWorktreeRoot,
+  unhideProject,
 } from '../hidden-projects.js'
+import { loadConfig } from '../config.js'
+import { createAssetResolver, getDefaultAssetsDir } from '../assets.js'
 
 const CASE_INSENSITIVE_FS = process.platform === 'darwin' || process.platform === 'win32'
 
@@ -37,16 +44,20 @@ describe('hidden-projects', () => {
   let homeDir: string
   let logger: Logger
 
-  /** Write ~/.sidekick/core.yaml with the given raw body. */
-  function writeUserCoreYaml(body: string): void {
-    const dir = path.join(homeDir, '.sidekick')
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, 'core.yaml'), body, 'utf8')
+  /** Write ~/.sidekick/hidden-projects.yaml with the given raw body. */
+  function writeHiddenFile(body: string): void {
+    const file = hiddenProjectsFilePath(homeDir)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, body, 'utf8')
   }
 
   /** Write a hidden list as well-formed YAML. */
   function writeHiddenList(entries: string[]): void {
-    writeUserCoreYaml(`projects:\n  hidden:\n${entries.map((e) => `    - "${e}"`).join('\n')}\n`)
+    writeHiddenFile(`hidden:\n${entries.map((e) => `  - "${e}"`).join('\n')}\n`)
+  }
+
+  function readHiddenFileRaw(): string {
+    return fs.readFileSync(hiddenProjectsFilePath(homeDir), 'utf8')
   }
 
   /** Create a real directory under the temp root and return its absolute path. */
@@ -71,11 +82,21 @@ describe('hidden-projects', () => {
   })
 
   // ==========================================================================
+  // Storage location
+  // ==========================================================================
+
+  describe('storage', () => {
+    it('lives in its own user-scope file, outside the config cascade', () => {
+      expect(hiddenProjectsFilePath(homeDir)).toBe(path.join(homeDir, '.sidekick', 'hidden-projects.yaml'))
+    })
+  })
+
+  // ==========================================================================
   // Not hidden — the default for almost every project
   // ==========================================================================
 
   describe('default (nothing hidden)', () => {
-    it('reports not hidden when ~/.sidekick/core.yaml does not exist', () => {
+    it('reports not hidden when the hidden-projects file does not exist', () => {
       const project = mkProject('repo')
       const verdict = isProjectHidden(project, { homeDir, logger })
 
@@ -84,15 +105,15 @@ describe('hidden-projects', () => {
     })
 
     it('reports not hidden when the hidden list is empty', () => {
-      writeUserCoreYaml('projects:\n  hidden: []\n')
+      writeHiddenFile('hidden: []\n')
       const project = mkProject('repo')
 
       expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(false)
       expect(logger.warn).not.toHaveBeenCalled()
     })
 
-    it('reports not hidden when core.yaml exists but has no projects section', () => {
-      writeUserCoreYaml('logging:\n  level: debug\n')
+    it('reports not hidden when the file exists but has no hidden key', () => {
+      writeHiddenFile('# nothing here yet\n')
       const project = mkProject('repo')
 
       expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(false)
@@ -190,7 +211,7 @@ describe('hidden-projects', () => {
 
     it('tolerates surrounding whitespace in a configured entry', () => {
       const project = mkProject('client-repo')
-      writeUserCoreYaml(`projects:\n  hidden:\n    - "  ${project}  "\n`)
+      writeHiddenFile(`hidden:\n  - "  ${project}  "\n`)
 
       expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(true)
     })
@@ -252,7 +273,7 @@ describe('hidden-projects', () => {
   })
 
   // ==========================================================================
-  // Git worktrees
+  // Git worktrees — real repositories, real `git worktree add`
   // ==========================================================================
 
   describe('git worktrees', () => {
@@ -310,16 +331,17 @@ describe('hidden-projects', () => {
   })
 
   // ==========================================================================
-  // Fail safe — malformed config must never disable Sidekick
+  // Fail safe — a malformed LIST must never disable Sidekick anywhere
   // ==========================================================================
 
-  describe('fail-safe behaviour', () => {
+  describe('fail-safe behaviour (list level)', () => {
     it('treats unparseable YAML as NOT hidden and warns', () => {
-      writeUserCoreYaml('projects:\n  hidden:\n    - "unterminated\n  : : :\n')
+      writeHiddenFile('hidden:\n  - "unterminated\n  : : :\n')
       const project = mkProject('repo')
 
       const verdict = isProjectHidden(project, { homeDir, logger })
       expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBe('list-unreadable')
       expect(verdict.error).toBeDefined()
       expect(logger.warn).toHaveBeenCalledWith(
         'Hidden-project list unreadable; treating project as NOT hidden',
@@ -327,32 +349,47 @@ describe('hidden-projects', () => {
       )
     })
 
-    it('treats a non-array hidden value as NOT hidden and warns', () => {
-      writeUserCoreYaml('projects:\n  hidden: "/some/path"\n')
+    it('treats a non-list hidden value as NOT hidden and warns', () => {
+      writeHiddenFile('hidden: /not/a/list\n')
       const project = mkProject('repo')
 
       const verdict = isProjectHidden(project, { homeDir, logger })
       expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBe('list-unreadable')
       expect(verdict.error).toContain('must be a list of absolute paths')
       expect(logger.warn).toHaveBeenCalled()
     })
 
+    it('treats a non-mapping document as NOT hidden and warns', () => {
+      writeHiddenFile('- /a/b\n- /c/d\n')
+
+      const verdict = isProjectHidden(mkProject('repo'), { homeDir, logger })
+      expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBe('list-unreadable')
+    })
+
     it('drops non-string entries but still honours valid ones', () => {
       const project = mkProject('client-repo')
-      writeUserCoreYaml(`projects:\n  hidden:\n    - 42\n    - "${project}"\n    - null\n`)
+      writeHiddenFile(`hidden:\n  - 42\n  - "${project}"\n  - null\n`)
 
       const verdict = isProjectHidden(project, { homeDir, logger })
       // One bad entry must not re-enable Sidekick in every other hidden project.
       expect(verdict.hidden).toBe(true)
-      expect(logger.warn).toHaveBeenCalled()
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Hidden-project list contains unusable entries; ignoring them',
+        expect.objectContaining({ projectRoot: project })
+      )
     })
 
-    it('surfaces the parse error on the verdict even when not hidden', () => {
-      writeUserCoreYaml('projects:\n  hidden: 5\n')
+    it('does not raise a list-level error for merely-dropped entries', () => {
+      // A one-line typo must not make callers announce "nothing is hidden
+      // anywhere", which is what a machine-wide `error` on the verdict means.
+      writeHiddenFile(`hidden:\n  - 42\n  - "${mkProject('client-repo')}"\n`)
 
-      const { hidden, error } = isProjectHidden(mkProject('repo'), { homeDir, logger })
-      expect(hidden).toBe(false)
-      expect(error).toBeTruthy()
+      const verdict = isProjectHidden(mkProject('elsewhere'), { homeDir, logger })
+      expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBeUndefined()
+      expect(verdict.error).toBeUndefined()
     })
 
     it('does not throw when the project root does not exist', () => {
@@ -370,9 +407,58 @@ describe('hidden-projects', () => {
     })
 
     it('works without a logger', () => {
-      writeUserCoreYaml('projects:\n  hidden: 5\n')
+      writeHiddenFile('hidden: 5\n')
 
       expect(() => isProjectHidden(mkProject('repo'), { homeDir })).not.toThrow()
+    })
+  })
+
+  // ==========================================================================
+  // Bootstrap must survive a malformed hidden list (the reason storage moved)
+  // ==========================================================================
+
+  describe('config bootstrap', () => {
+    /** The real asset resolver, so the real shipped defaults are exercised. */
+    function realAssets(): ReturnType<typeof createAssetResolver> {
+      return createAssetResolver({ defaultAssetsDir: getDefaultAssetsDir(), projectRoot: tmpRoot })
+    }
+
+    it('loads config from the shipped defaults', () => {
+      // Guards the removal itself: if `projects:` survived in
+      // core.defaults.yaml, the strict CoreConfigSchema rejects it as an
+      // unrecognized key and every command on the machine fails at bootstrap.
+      const config = loadConfig({ projectRoot: mkProject('repo'), homeDir, assets: realAssets() })
+
+      expect(config.core.daemon.projects.retentionDays).toBe(30)
+      expect((config.core as unknown as Record<string, unknown>).projects).toBeUndefined()
+    })
+
+    it('a malformed hidden list cannot break config loading', () => {
+      // This is the crash the move exists to remove: the list used to be a
+      // `.strict()` member of CoreConfigSchema, so `hidden: /not/a/list` threw
+      // inside loadConfig() — during bootstrap, for EVERY project on the
+      // machine, upstream of every fail-safe below.
+      writeHiddenFile('hidden: /not/a/list\n')
+      const project = mkProject('repo')
+
+      expect(() => loadConfig({ projectRoot: project, homeDir, assets: realAssets() })).not.toThrow()
+
+      // ...and the fail-safe is now actually reachable.
+      const verdict = isProjectHidden(project, { homeDir, logger })
+      expect(verdict.hidden).toBe(false)
+      expect(verdict.errorKind).toBe('list-unreadable')
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Hidden-project list unreadable; treating project as NOT hidden',
+        expect.objectContaining({ projectRoot: project })
+      )
+    })
+
+    it('a hidden list that is unreadable (not merely malformed) cannot break config loading', () => {
+      fs.mkdirSync(hiddenProjectsFilePath(homeDir), { recursive: true })
+      const project = mkProject('repo')
+
+      expect(() => loadConfig({ projectRoot: project, homeDir, assets: realAssets() })).not.toThrow()
+      expect(isProjectHidden(project, { homeDir, logger }).errorKind).toBe('list-unreadable')
     })
   })
 
@@ -381,27 +467,135 @@ describe('hidden-projects', () => {
   // ==========================================================================
 
   describe('user scope only', () => {
-    it('ignores a hidden list in the PROJECT config', () => {
+    it('ignores a hidden-projects file inside the project', () => {
       const project = mkProject('repo')
       fs.mkdirSync(path.join(project, '.sidekick'), { recursive: true })
-      fs.writeFileSync(
-        path.join(project, '.sidekick', 'core.yaml'),
-        `projects:\n  hidden:\n    - "${project}"\n`,
-        'utf8'
-      )
+      fs.writeFileSync(path.join(project, '.sidekick', 'hidden-projects.yaml'), `hidden:\n  - "${project}"\n`, 'utf8')
 
       // A project must not be able to hide itself — nor, more importantly,
-      // un-hide itself. Only ~/.sidekick/core.yaml is consulted.
+      // un-hide itself. Only the user-scope file is consulted.
       expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(false)
     })
 
-    it('a project-scope override cannot un-hide a user-hidden project', () => {
+    it('a project-scope file cannot un-hide a user-hidden project', () => {
       const project = mkProject('repo')
       writeHiddenList([project])
       fs.mkdirSync(path.join(project, '.sidekick'), { recursive: true })
-      fs.writeFileSync(path.join(project, '.sidekick', 'core.yaml'), 'projects:\n  hidden: []\n', 'utf8')
+      fs.writeFileSync(path.join(project, '.sidekick', 'hidden-projects.yaml'), 'hidden: []\n', 'utf8')
 
       expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(true)
+    })
+  })
+
+  // ==========================================================================
+  // The write path
+  // ==========================================================================
+
+  describe('hideProject / unhideProject', () => {
+    it('creates the file and the entry round-trips', () => {
+      const project = mkProject('client-repo')
+
+      const result = hideProject(project, { homeDir, logger })
+      expect(result.changed).toBe(true)
+      expect(result.filePath).toBe(hiddenProjectsFilePath(homeDir))
+      expect(readHiddenProjectPaths({ homeDir }).paths).toEqual([project])
+      expect(isProjectHidden(project, { homeDir, logger }).hidden).toBe(true)
+    })
+
+    it('preserves existing entries when adding one', () => {
+      const first = mkProject('first')
+      const second = mkProject('second')
+      writeHiddenList([first])
+
+      hideProject(second, { homeDir, logger })
+      expect(readHiddenProjectPaths({ homeDir }).paths).toEqual([first, second])
+    })
+
+    it('is idempotent', () => {
+      const project = mkProject('client-repo')
+      hideProject(project, { homeDir, logger })
+
+      const again = hideProject(`${project}/`, { homeDir, logger })
+      expect(again.changed).toBe(false)
+      expect(readHiddenProjectPaths({ homeDir }).paths).toEqual([project])
+    })
+
+    it('unhide removes only the matching entry', () => {
+      const keep = mkProject('keep')
+      const drop = mkProject('drop')
+      writeHiddenList([keep, drop])
+
+      const result = unhideProject(drop, { homeDir, logger })
+      expect(result.changed).toBe(true)
+      expect(readHiddenProjectPaths({ homeDir }).paths).toEqual([keep])
+    })
+
+    it('unhide is a no-op for a path that is not an entry', () => {
+      const keep = mkProject('keep')
+      writeHiddenList([keep])
+
+      expect(unhideProject(mkProject('other'), { homeDir, logger }).changed).toBe(false)
+      expect(readHiddenProjectPaths({ homeDir }).paths).toEqual([keep])
+    })
+
+    it('the written file is re-readable and keeps its explanatory header', () => {
+      hideProject(mkProject('client-repo'), { homeDir, logger })
+
+      expect(readHiddenFileRaw().startsWith('#')).toBe(true)
+      expect(readHiddenProjectPaths({ homeDir }).error).toBeUndefined()
+    })
+
+    it('hideProject REFUSES an unreadable list and leaves the existing entries on disk', () => {
+      // The data-loss path: the read returns `paths: []` on failure, so a write
+      // that trusts it persists a one-entry list and silently un-hides every
+      // other project. Assertion (b) is what catches that — a version that
+      // wrote and then threw would still satisfy (a).
+      const existing = mkProject('client-repo')
+      writeHiddenFile(`hidden:\n  - "${existing}"\n  bad indent: [\n`)
+      const before = readHiddenFileRaw()
+
+      expect(() => hideProject(mkProject('new-repo'), { homeDir, logger })).toThrow(HiddenProjectListUnreadableError)
+
+      expect(readHiddenFileRaw()).toBe(before)
+      expect(readHiddenFileRaw()).toContain(existing)
+    })
+
+    it('unhideProject REFUSES an unreadable list and leaves the existing entries on disk', () => {
+      const existing = mkProject('client-repo')
+      writeHiddenFile(`hidden:\n  - "${existing}"\n  bad indent: [\n`)
+      const before = readHiddenFileRaw()
+
+      expect(() => unhideProject(existing, { homeDir, logger })).toThrow(HiddenProjectListUnreadableError)
+
+      expect(readHiddenFileRaw()).toBe(before)
+      expect(readHiddenFileRaw()).toContain(existing)
+    })
+
+    it('the refusal names the file and says why', () => {
+      writeHiddenFile('hidden: /not/a/list\n')
+
+      let thrown: unknown
+      try {
+        hideProject(mkProject('new-repo'), { homeDir, logger })
+      } catch (err) {
+        thrown = err
+      }
+
+      expect(thrown).toBeInstanceOf(HiddenProjectListUnreadableError)
+      expect((thrown as HiddenProjectListUnreadableError).filePath).toBe(hiddenProjectsFilePath(homeDir))
+      expect((thrown as Error).message).toMatch(/Refusing to modify the hidden-project list/)
+      expect((thrown as Error).message).toContain(hiddenProjectsFilePath(homeDir))
+    })
+
+    it('still writes when entries were merely dropped', () => {
+      // A non-path entry protected nothing, so rewriting without it loses no
+      // hiding. Refusing here would make the list unrepairable from the CLI.
+      const existing = mkProject('client-repo')
+      writeHiddenFile(`hidden:\n  - 42\n  - "${existing}"\n`)
+
+      const result = hideProject(mkProject('new-repo'), { homeDir, logger })
+      expect(result.changed).toBe(true)
+      expect(readHiddenProjectPaths({ homeDir }).paths).toContain(existing)
     })
   })
 
@@ -440,18 +634,27 @@ describe('hidden-projects', () => {
   })
 
   describe('readHiddenProjectPaths', () => {
-    it('returns an empty list with no error when unset', () => {
-      expect(readHiddenProjectPaths({ homeDir })).toEqual({ paths: [] })
+    it('reports an intact empty list when the file is absent', () => {
+      expect(readHiddenProjectPaths({ homeDir })).toEqual({ paths: [], intact: true })
+    })
+    it('reports an intact empty list for an empty file', () => {
+      writeHiddenFile('')
+      expect(readHiddenProjectPaths({ homeDir })).toEqual({ paths: [], intact: true })
     })
     it('returns the configured entries verbatim', () => {
       writeHiddenList(['/a/b', '~/c'])
       expect(readHiddenProjectPaths({ homeDir }).paths).toEqual(['/a/b', '~/c'])
     })
-    it('drops empty-string entries', () => {
-      writeUserCoreYaml('projects:\n  hidden:\n    - "/a/b"\n    - "   "\n')
+    it('drops empty-string entries but stays intact', () => {
+      writeHiddenFile('hidden:\n  - "/a/b"\n  - "   "\n')
       const result = readHiddenProjectPaths({ homeDir })
       expect(result.paths).toEqual(['/a/b'])
+      expect(result.intact).toBe(true)
       expect(result.error).toBeDefined()
+    })
+    it('is NOT intact when the value is the wrong shape', () => {
+      writeHiddenFile('hidden: 5\n')
+      expect(readHiddenProjectPaths({ homeDir }).intact).toBe(false)
     })
   })
 })

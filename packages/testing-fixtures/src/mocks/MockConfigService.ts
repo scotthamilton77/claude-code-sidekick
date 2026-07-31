@@ -38,7 +38,6 @@ type DeepPartial<T> = {
 const DEFAULT_CORE: CoreConfig = {
   logging: { level: 'info', format: 'json', consoleEnabled: false, components: {} },
   paths: { state: '.sidekick' },
-  projects: { hidden: [] },
   daemon: {
     idleTimeoutMs: 300000,
     shutdownTimeoutMs: 30000,
