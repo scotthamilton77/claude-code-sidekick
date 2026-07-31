@@ -39,7 +39,7 @@ The wizard walks through seven steps:
 
 1. **Plugin installation** -- installs the marketplace and plugin (offers scope selection: user, project, or local).
 2. **Statusline** -- configures the Claude Code status bar (user or project scope).
-3. **Git configuration** -- adds `.sidekick/` to `.gitignore` so logs and session data are not committed.
+3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets and machine-local overrides (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
 4. **API key configuration** -- configures your OpenRouter API key for all LLM features.
 5. **Persona features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-configuration** -- whether Sidekick should auto-configure when you enter a new project.
@@ -79,7 +79,7 @@ The wizard walks through seven steps:
 
 1. **Plugin Installation** -- verifies the marketplace and plugin are installed; offers to install if missing.
 2. **Statusline Configuration** -- user-level (`~/.claude/settings.json`, works everywhere) or project-level (`.claude/settings.local.json`, this project only).
-3. **Git Configuration** -- adds `.sidekick/` entries to `.gitignore` so logs and session data are not committed.
+3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, `*.local.yaml`, and `assets.local/`. Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
 4. **API Key Configuration** -- configures your OpenRouter API key for all LLM features (session titles, topic classification, completion detection, and persona messages).
 5. **Persona Features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-Configuration** -- whether Sidekick should auto-configure when you enter a new project. Only available when the plugin is installed at user scope, since auto-configure relies on hooks firing globally.
@@ -152,7 +152,7 @@ logging:
   #   statusline: trace
 
 paths:
-  state: .sidekick         # State directory (relative to project root)
+  state: .sidekick         # DEAD KEY -- has no effect, see note below
 
 daemon:
   idleTimeoutMs: 300000    # Idle shutdown: 5 minutes
@@ -164,6 +164,11 @@ ipc:
   maxRetries: 3
   retryDelayMs: 100
 ```
+
+> **`paths.state` is inert.** It is still required by the schema and still shipped as a default, but no
+> code reads it. The runtime-state location is derived, not configured: it is always
+> `~/.sidekick/projects/<encoded-id>/` for project scope and `~/.sidekick/` for user scope. Setting it
+> (or `SIDEKICK_STATE_PATH`) changes nothing. Tracked as a defect; do not rely on it.
 
 ### LLM Configuration (`llm.yaml`)
 
@@ -358,11 +363,13 @@ session-summary:
 
 ### Customizing Reminders
 
-Reminders are YAML templates. To customize, copy from `assets/sidekick/reminders/` to `.sidekick/reminders/`:
+Reminders are YAML templates resolved through the asset cascade, so project overrides go in
+`.sidekick/assets/reminders/` (committable) or `.sidekick/assets.local/reminders/` (untracked):
 
 ```bash
-cp assets/sidekick/reminders/pause-and-reflect.yaml .sidekick/reminders/
-# Edit .sidekick/reminders/pause-and-reflect.yaml
+mkdir -p .sidekick/assets/reminders
+cp assets/sidekick/reminders/pause-and-reflect.yaml .sidekick/assets/reminders/
+# Edit .sidekick/assets/reminders/pause-and-reflect.yaml
 ```
 
 Available reminders:
@@ -513,7 +520,8 @@ sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR
 
 Provides LLM-generated session titles, intent summaries, and topic classification. Uses adaptive polling -- frequency decreases as classification confidence increases.
 
-Session data is stored in `.sidekick/sessions/<session-id>/state/session-summary.json`.
+Session data is stored outside the repo, in
+`~/.sidekick/projects/<encoded-id>/sessions/<session-id>/state/session-summary.json`.
 
 ### Statusline
 
@@ -736,11 +744,24 @@ snarky_welcome_examples:
 
 ### Logs
 
-Sidekick logs to `.sidekick/logs/` (project-level). The main log file is `.sidekick/sidekick.log`.
+Logs are **not** written into your repo. Each project logs to `<stateRoot>/logs/`. CLI logs are
+`sidekick.<n>.log` and daemon logs are `sidekickd.<n>.log`, where `<n>` is a rotation counter — that
+directory holds no file at the bare `sidekick.log`. (Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and do use bare filenames.)
+
+State is keyed per project path, so **a linked git worktree gets its own `<stateRoot>`** — and any hook
+or CLI call firing there creates it. Its existence therefore tells you nothing about whether the logs you
+want are inside it; in a worktree they are usually still under the main checkout's state root. Let the
+CLI resolve which directory actually holds them rather than composing the path yourself.
 
 ```bash
-# Tail logs in real time
-tail -f .sidekick/sidekick.log
+# Resolve the directory that actually holds this project's logs, from any subdirectory.
+# Run `sidekick paths` on its own to see every resolved path plus a guide to the keys.
+LOGS_DIR=$(sidekick paths --field=effectiveLogsDir)
+
+# Tail the newest log file in real time. Logs rotate (2MB, 2 files kept), and rotation renames
+# the target, so a long-running tail goes silent after a roll — re-run this to follow the new file.
+tail -f "$(ls -t "$LOGS_DIR"/sidekick.*.log | head -1)"
 
 # Enable debug logging via YAML config
 # Add to .sidekick/core.yaml or .sidekick/core.local.yaml:
@@ -775,7 +796,8 @@ sidekick daemon kill
 sidekick daemon start
 ```
 
-The daemon auto-starts when hooks fire. If it keeps dying, check `.sidekick/sidekick.log` for errors.
+The daemon auto-starts when hooks fire. If it keeps dying, check the daemon log
+(`~/.sidekick/projects/<encoded-id>/logs/sidekickd.*.log`) for errors.
 
 ### Statusline Not Showing
 
@@ -835,16 +857,42 @@ sidekick daemon kill
 sidekick daemon start
 ```
 
-Check for stale socket files in `/tmp/` (named `sidekick-*.sock`). The `uninstall` command removes these.
+Check for stale socket files named `sidekick-*.sock`. They live in `$XDG_RUNTIME_DIR` on Linux and in
+the OS temp directory everywhere else — on macOS that is a per-user path under `/var/folders/.../T`, not
+`/tmp`. Run `echo $TMPDIR` to find it. The `uninstall` command removes these.
 
-### State Directory Layout
+### Directory Layout
 
-Session state lives under `.sidekick/` at the project root:
+Sidekick splits storage in two. **Configuration** is committable and stays in your repo; **runtime state**
+is per-machine and lives outside it.
+
+**Project config** -- `<project-root>/.sidekick/`, safe to commit and share:
 
 ```
 .sidekick/
-  sidekick.log              # Main log file
-  logs/                     # Additional log files
+  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml, assets.local/
+  core.yaml                 # Config overrides (also llm/transcript/features.yaml)
+  core.local.yaml           # Machine-local overrides (untracked)
+  assets/                   # Project asset overrides: reminders/, prompts/, personas/
+  assets.local/             # Machine-local asset overrides (untracked)
+  .env                      # API keys, project-level (untracked)
+```
+
+**Project runtime state** -- `~/.sidekick/projects/<encoded-id>/`, outside the repo. `<encoded-id>` is the
+absolute project root with `/` replaced by `-`, so `/Users/you/code/app` becomes
+`-Users-you-code-app`. This resembles Claude Code's `~/.claude/projects/` encoding but is not identical:
+Claude Code also replaces `.`, Sidekick replaces only `/`. Run `sidekick paths` to see the resolved value
+rather than deriving it by hand:
+
+```
+~/.sidekick/projects/<encoded-id>/
+  registry.json             # Project registration for UI discovery
+  setup-status.json         # Setup wizard state
+  sidekickd.pid             # Daemon PID (plain file, not a lock)
+  sidekickd.token           # IPC auth token (mode 0600)
+  sidekickd.lock            # Daemon startup serialization (the actual mutual-exclusion lock)
+  logs/                     # sidekick.<n>.log (CLI), sidekickd.<n>.log (daemon)
+  state/                    # Project-global state: daemon-health.json, daemon-status.json, ...
   sessions/
     <session-id>/
       state/
@@ -852,10 +900,12 @@ Session state lives under `.sidekick/` at the project root:
         session-persona.json    # Active persona selection
         snarky-message.json     # Latest snarky comment
         resume-message.json     # Welcome-back message
-  state/                    # Global state files
-  setup-status.json         # Setup wizard state
-  .env                      # API keys (project-level)
+      stage/<HookName>/         # Staged reminders awaiting delivery
+      logs/                     # Per-session logs
 ```
+
+The IPC socket is in neither location: it is `sidekick-<hash>.sock` in `$XDG_RUNTIME_DIR` (Linux) or your
+OS temp dir, because Unix domain sockets are capped at 108 bytes.
 
 User-level state is under `~/.sidekick/`:
 

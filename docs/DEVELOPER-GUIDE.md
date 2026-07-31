@@ -54,8 +54,10 @@ sidekick-cli  ----IPC (fire-and-forget)----> sidekick-daemon
     | reads staged files                           | writes staged files
     | (sync response to Claude Code)               | (async LLM calls, transcript analysis)
     v                                              v
-.sidekick/sessions/{id}/stage/              .sidekick/sessions/{id}/state/
+<stateRoot>/sessions/{id}/stage/            <stateRoot>/sessions/{id}/state/
 ```
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`, outside the repo.)
 
 ---
 
@@ -206,8 +208,8 @@ Each hook entry invokes the Sidekick CLI:
 The CLI must respond **synchronously** to Claude Code (hooks block the conversation). Expensive work (LLM calls, transcript analysis) runs in the **daemon** asynchronously.
 
 1. Claude Code fires a hook event.
-2. The **CLI** receives it, reads any staged files from `.sidekick/sessions/{id}/stage/`, and returns a response (e.g., a reminder message or empty).
-3. The CLI also sends the event to the **daemon** via IPC (fire-and-forget over Unix domain socket at `.sidekick/sidekickd.sock`).
+2. The **CLI** receives it, reads any staged files from `<stateRoot>/sessions/{id}/stage/`, and returns a response (e.g., a reminder message or empty).
+3. The CLI also sends the event to the **daemon** via IPC (fire-and-forget over a Unix domain socket). The socket lives in `$XDG_RUNTIME_DIR` or the OS temp dir as `sidekick-<hash>.sock` — not under `.sidekick/` — because `sockaddr_un` caps paths at 108 bytes.
 4. The daemon processes the event asynchronously: runs LLM calls, updates session state, stages files for future CLI reads.
 
 ### Dev-Mode vs Plugin
@@ -353,10 +355,30 @@ pnpm sidekick ui
 
 ### Logs
 
-Sidekick writes structured logs (pino JSON) to `.sidekick/sidekick.log`:
+Sidekick writes structured logs (pino JSON) outside the repo, to
+`<stateRoot>/logs/` — `sidekick.<n>.log` from the CLI, `sidekickd.<n>.log` from the daemon. The `<n>`
+is a rotation counter written by pino-roll (`sidekick.1.log`, `sidekick.2.log`, …); this directory holds
+no file at the bare `sidekick.log`. (Per-session logs under
+`<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and *do* use bare filenames.)
+
+State is keyed per project path, so **a linked git worktree gets its own `<stateRoot>`** — and any hook
+or CLI call firing there creates it. Its existence therefore tells you nothing about whether the logs you
+want are inside it; in a worktree they are usually still under the main checkout's state root. Let the
+CLI resolve which directory actually holds them rather than composing the path yourself.
+
+Ask the CLI for the directory instead of deriving it. `--field=effectiveLogsDir` resolves straight to the
+logs directory that actually holds rotated logs, so you never append `/logs` to a root or decide which
+root is live. Two notes: `pnpm --silent` is required, because pnpm's banner goes to **stdout** and would
+corrupt the captured value; and to inspect a *different* project than the current one, add
+`--project-dir=/abs/path`. Run `pnpm --silent sidekick paths` bare to see every resolved path plus a
+guide to the keys.
 
 ```bash
-tail -f .sidekick/sidekick.log
+LOGS_DIR=$(pnpm --silent sidekick paths --field=effectiveLogsDir)
+
+# Tail the newest log file. Rotation (2MB, 2 files kept) renames the target, so a long-running
+# tail goes silent once the log rolls — re-run this command to follow the new file.
+tail -f "$(ls -t "$LOGS_DIR"/sidekick.*.log | head -1)"
 
 # Enable debug logging
 # Option 1: Environment variable

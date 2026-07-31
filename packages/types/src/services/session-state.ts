@@ -2,7 +2,12 @@
  * Session State Domain Types
  *
  * Session-level state schemas for summary, persona, snarky/resume messages.
- * Persisted to `.sidekick/sessions/{sessionId}/state/`.
+ * Persisted to `<stateRoot>/sessions/{sessionId}/state/`.
+ *
+ * `<stateRoot>` is the per-project runtime-state dir `~/.sidekick/projects/<encoded-project-path>/`
+ * (see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`). It is NOT
+ * `<projectRoot>/.sidekick/`, which holds committable config only — no runtime state is
+ * written inside the repo.
  *
  * @see docs/design/FEATURE-SESSION-SUMMARY.md
  * @see docs/design/PERSONA-PROFILES-DESIGN.md
@@ -19,7 +24,7 @@ import { z } from 'zod'
  * Session summary state persisted to disk.
  * Contains LLM-analyzed session title and current intent with confidence scores.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/session-summary.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/session-summary.json`
  *
  * @see docs/design/FEATURE-SESSION-SUMMARY.md §3.4
  */
@@ -80,7 +85,7 @@ export const SESSION_SUMMARY_PLACEHOLDERS = {
  * Session persona state persisted to disk.
  * Selected on SessionStart and used to shape creative outputs (snarky, resume).
  *
- * Location: `.sidekick/sessions/{sessionId}/state/session-persona.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/session-persona.json`
  *
  * @see docs/design/PERSONA-PROFILES-DESIGN.md - Session Persona State
  */
@@ -102,7 +107,7 @@ export type SessionPersonaState = z.infer<typeof SessionPersonaStateSchema>
  * - { personaId: null }: explicitly cleared mid-session
  * - { personaId: "X" }: persona X was last staged
  *
- * Location: `.sidekick/sessions/{sessionId}/state/last-staged-persona.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/last-staged-persona.json`
  *
  * @see docs/plans/2026-02-16-persona-change-detection-design.md
  */
@@ -117,7 +122,7 @@ export type LastStagedPersona = z.infer<typeof LastStagedPersonaSchema>
  * Internal countdown state for throttling session summary updates.
  * Stored alongside session summary for persistence across Daemon restarts.
  *
- * Location: Part of `.sidekick/sessions/{sessionId}/state/session-summary.json`
+ * Location: Part of `<stateRoot>/sessions/{sessionId}/state/session-summary.json`
  *
  * @see docs/design/FEATURE-SESSION-SUMMARY.md §3.5 Countdown Mechanism
  */
@@ -139,7 +144,7 @@ export type SummaryCountdownState = z.infer<typeof SummaryCountdownStateSchema>
  * Generated as a side-effect of session summary updates when title/intent changes.
  * Used by statusline to show a witty welcome message.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/snarky-message.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/snarky-message.json`
  *
  * @see docs/design/FEATURE-SESSION-SUMMARY.md §3.2.4
  */
@@ -161,7 +166,7 @@ export type SnarkyMessageState = z.infer<typeof SnarkyMessageStateSchema>
  * Generated as a side-effect of session summary updates when pivot is detected.
  * Used by statusline to show returning user a friendly prompt.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/resume-message.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/resume-message.json`
  *
  * @see docs/design/FEATURE-RESUME.md §5.2
  */

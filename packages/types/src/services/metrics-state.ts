@@ -2,7 +2,13 @@
  * Metrics State Domain Types
  *
  * Schemas for transcript metrics, log metrics, context metrics, and LLM metrics.
- * Persisted to `.sidekick/sessions/{sessionId}/state/` or `.sidekick/state/`.
+ * Persisted to `<stateRoot>/sessions/{sessionId}/state/` or `<stateRoot>/state/`, except
+ * user-scope baselines which live under `~/.sidekick/state/`.
+ *
+ * `<stateRoot>` is the per-project runtime-state dir `~/.sidekick/projects/<encoded-project-path>/`
+ * (see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`). It is NOT
+ * `<projectRoot>/.sidekick/`, which holds committable config only — no runtime state is
+ * written inside the repo.
  *
  * @see docs/design/TRANSCRIPT-PROCESSING.md §3.5
  * @see docs/design/FEATURE-STATUSLINE.md
@@ -125,7 +131,7 @@ export type BaseTokenMetricsState = z.infer<typeof BaseTokenMetricsStateSchema>
  * Project-specific context metrics that vary per-project.
  * Updated when /context command output is observed in transcripts.
  *
- * Location: `~/.sidekick/projects/<encoded-id>/state/baseline-project-context-token-metrics.json`
+ * Location: `<stateRoot>/state/baseline-project-context-token-metrics.json`
  *
  */
 export const ProjectContextMetricsSchema = z.object({
@@ -145,7 +151,7 @@ export type ProjectContextMetrics = z.infer<typeof ProjectContextMetricsSchema>
  * Full context metrics for a specific session.
  * Represents the current state of context usage in that session.
  *
- * Location: `.sidekick/sessions/{id}/state/context-metrics.json`
+ * Location: `<stateRoot>/sessions/{id}/state/context-metrics.json`
  *
  */
 export const SessionContextMetricsSchema = z.object({
@@ -290,7 +296,7 @@ export type LLMSessionTotals = z.infer<typeof LLMSessionTotalsSchema>
  * LLM metrics aggregated per provider and model within a session.
  * Tracks call counts, token usage, and latency statistics.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/llm-metrics.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/llm-metrics.json`
  */
 export const LLMMetricsStateSchema = z.object({
   /** Session identifier */

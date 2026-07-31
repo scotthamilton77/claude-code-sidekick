@@ -208,12 +208,14 @@ No state tracking between messages needed - we simply pattern-match on content.
 
 Context metrics are stored at two levels with different lifecycles:
 
-**Project-level state** (`.sidekick/state/`):
+**Project-level state** (`<stateRoot>/state/`):
 - Persists across sessions
 - Represents baseline/minimum values for the project
 - Updated infrequently (on first startup, when /context is observed)
 
-**Session-level state** (`.sidekick/sessions/{id}/state/`):
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`.)
+
+**Session-level state** (`<stateRoot>/sessions/{id}/state/`):
 - Scoped to a single Claude Code session
 - Represents current session's context metrics
 - Updated whenever /context output is observed in that session's transcript
@@ -231,8 +233,8 @@ By tracking both:
 | File | Location | Contents | Updated When |
 |------|----------|----------|--------------|
 | `baseline-user-context-token-metrics.json` | `~/.sidekick/state/` | System prompt, system tools, autocompact buffer | Daemon startup (async CLI capture) |
-| `baseline-project-context-token-metrics.json` | `.sidekick/state/` | MCP tools, custom agents, memory files (minimum seen) | /context observed in any session |
-| `context-metrics.json` | `.sidekick/sessions/{id}/state/` | Full context metrics for this session | /context observed in this session |
+| `baseline-project-context-token-metrics.json` | `<stateRoot>/state/` | MCP tools, custom agents, memory files (minimum seen) | /context observed in any session |
+| `context-metrics.json` | `<stateRoot>/sessions/{id}/state/` | Full context metrics for this session | /context observed in this session |
 
 ### Update Logic
 

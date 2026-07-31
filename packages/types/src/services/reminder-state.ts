@@ -2,7 +2,12 @@
  * Reminder State Domain Types
  *
  * Schemas for PR baseline, verification tools, reminder throttle, staged reminders,
- * and compaction history state.
+ * and compaction history state. Persisted to `<stateRoot>/sessions/{sessionId}/state/`.
+ *
+ * `<stateRoot>` is the per-project runtime-state dir `~/.sidekick/projects/<encoded-project-path>/`
+ * (see `projectStateDir()` in `packages/sidekick-core/src/sidekick-paths.ts`). It is NOT
+ * `<projectRoot>/.sidekick/`, which holds committable config only — no runtime state is
+ * written inside the repo.
  *
  * @see docs/design/FEATURE-REMINDERS.md
  * @see docs/plans/2026-03-05-dynamic-vc-tool-tracking-design.md
@@ -21,7 +26,7 @@ import type { CompactionEntry } from './transcript.js'
  * Zod schema for PR baseline state.
  * Type definition: see PRBaselineState in ./staging.ts
  *
- * Location: `.sidekick/sessions/{sessionId}/state/pr-baseline.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/pr-baseline.json`
  *
  * @see docs/design/FEATURE-REMINDERS.md
  */
@@ -42,7 +47,7 @@ export const PRBaselineStateSchema = z.object({
  * Zod schema for VC unverified state.
  * Type definition: see VCUnverifiedState in ./staging.ts
  *
- * Location: `.sidekick/sessions/{sessionId}/state/vc-unverified.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/vc-unverified.json`
  *
  * @see docs/design/FEATURE-REMINDERS.md
  */
@@ -79,7 +84,7 @@ export const VCUnverifiedStateSchema = z.object({
  * Zod schema for per-tool verification status.
  * Tracks whether each verification tool (build, test, etc.) needs re-running.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/verification-tools.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/verification-tools.json`
  *
  * @see docs/plans/2026-03-05-dynamic-vc-tool-tracking-design.md
  */
@@ -125,7 +130,7 @@ export type ThrottleTemplateContext = z.infer<typeof ThrottleTemplateContextSche
  * Per-reminder throttle entry.
  * Stores the turn anchor, target hook, and template variables for re-staging.
  *
- * Location: `~/.sidekick/projects/{encoded-project-path}/sessions/{sessionId}/state/reminder-throttle.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/reminder-throttle.json`
  *
  * @see docs/plans/2026-03-08-generic-reminder-throttle-design.md
  */
@@ -220,7 +225,7 @@ export interface StagedRemindersSnapshot {
  * Complete compaction history for timeline visualization.
  * Read from compaction-history.json for UI time-travel debugging.
  *
- * Location: `.sidekick/sessions/{sessionId}/state/compaction-history.json`
+ * Location: `<stateRoot>/sessions/{sessionId}/state/compaction-history.json`
  *
  * @see docs/design/TRANSCRIPT-PROCESSING.md §4.2
  * @see packages/sidekick-ui/docs/MONITORING-UI.md §3.1 Compaction Timeline

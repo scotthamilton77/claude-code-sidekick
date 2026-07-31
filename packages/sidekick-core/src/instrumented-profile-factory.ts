@@ -17,7 +17,12 @@ export interface InstrumentationConfig {
   sessionId: string
   /** StateService for atomic state file operations */
   stateService: MinimalStateService
-  /** Path to session directory (for debug dumps) */
+  /**
+   * Absolute path to the session directory (for debug dumps). Must come from
+   * `stateService.sessionRootDir(sessionId)` — never a repo-relative path. It is
+   * forwarded verbatim to `InstrumentedLLMProvider`, which writes dumps to
+   * `<sessionDir>/llm-debug`.
+   */
   sessionDir: string
   /** Logger instance */
   logger: Logger
@@ -36,6 +41,13 @@ export interface InstrumentationConfig {
  * - Debug dump of LLM requests/responses (when enabled)
  * - Telemetry emission (when configured)
  *
+ * `sessionDir` must be an ABSOLUTE path outside the repository — always obtain it from
+ * `stateService.sessionRootDir(sessionId)`, which resolves under
+ * `~/.sidekick/projects/<encoded-project-path>/`. It is forwarded to
+ * `InstrumentedLLMProvider`, which writes debug dumps to `<sessionDir>/llm-debug`, so a
+ * repo-relative path would write prompt and response content into the working tree, where
+ * it can be committed.
+ *
  * @example
  * ```typescript
  * const baseFactory = new ProfileProviderFactory(configService, logger)
@@ -45,7 +57,7 @@ export interface InstrumentationConfig {
  *   {
  *     sessionId: 'abc-123',
  *     stateService,
- *     sessionDir: '.sidekick/sessions/abc-123',
+ *     sessionDir: stateService.sessionRootDir('abc-123'),
  *     logger,
  *     debugDumpEnabled: true,
  *   }

@@ -40,7 +40,8 @@ export async function createFirstSessionSummary(event: SessionStartHookEvent, ct
     latest_intent_confidence: 0,
   }
 
-  // Write to .sidekick/sessions/{sessionId}/state/session-summary.json
+  // Write to <stateRoot>/sessions/{sessionId}/state/session-summary.json, where <stateRoot>
+  // is ~/.sidekick/projects/<encoded-project-path>/ — not the in-repo .sidekick/
   const summaryState = createSessionSummaryState(ctx.stateService)
   await summaryState.sessionSummary.write(sessionId, placeholder)
 

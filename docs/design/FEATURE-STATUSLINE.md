@@ -27,10 +27,12 @@ The Statusline is a **reader-only** consumer of state. It does not write to stat
 
 ### 3.1 State Directory Structure
 
-State files live in `.sidekick/sessions/{session_id}/state/`, parallel to the `stage/` directory used for reminder staging (see `docs/design/flow.md` §2.2).
+State files live in `<stateRoot>/sessions/{session_id}/state/`, parallel to the `stage/` directory used for reminder staging (see `docs/design/flow.md` §2.2).
+
+(`<stateRoot>` = the per-project state dir `~/.sidekick/projects/<encoded-id>/`.)
 
 ```
-.sidekick/sessions/{session_id}/
+<stateRoot>/sessions/{session_id}/
 ├── stage/           # Reminder staging (per docs/design/flow.md)
 │   └── ...
 └── state/           # Statusline data (this feature)
@@ -42,7 +44,7 @@ State files live in `.sidekick/sessions/{session_id}/state/`, parallel to the `s
     ├── cli-log-metrics.json           # CLI warning/error counts
     └── daemon-log-metrics.json    # Daemon warning/error counts
 
-.sidekick/state/                       # Project-level state (session-agnostic)
+<stateRoot>/state/                     # Project-level state (session-agnostic)
 └── daemon-global-log-metrics.json # Global daemon logs (no session context)
 ```
 
@@ -50,16 +52,16 @@ State files live in `.sidekick/sessions/{session_id}/state/`, parallel to the `s
 
 | Source                                               | Data Points                             | Access Method               |
 | :--------------------------------------------------- | :-------------------------------------- | :-------------------------- |
-| `.sidekick/sessions/{id}/state/transcript-metrics.json` | Token count, Cost, Duration, Model Name | Read File (JSON) via `TranscriptMetricsDescriptor` |
-| `.sidekick/sessions/{id}/state/session-summary.json` | Session Title, Latest Intent            | Read File (JSON)            |
-| `.sidekick/sessions/{id}/state/snarky-message.json`  | Snarky Comment                          | Read File (JSON)            |
-| `.sidekick/sessions/{id}/state/resume-message.json`  | Resume message (for session resumption) | Read File (JSON)            |
-| `.sidekick/sessions/{id}/state/session-persona.json` | Active persona ID                       | Read File (JSON)            |
-| `.sidekick/sessions/{id}/state/cli-log-metrics.json` | CLI warning/error counts                | Read File (JSON)            |
-| `.sidekick/sessions/{id}/state/daemon-log-metrics.json` | Daemon warning/error counts   | Read File (JSON)            |
-| `.sidekick/state/daemon-global-log-metrics.json` | Global daemon logs (no session)     | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/transcript-metrics.json` | Token count, Cost, Duration, Model Name | Read File (JSON) via `TranscriptMetricsDescriptor` |
+| `<stateRoot>/sessions/{id}/state/session-summary.json` | Session Title, Latest Intent            | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/snarky-message.json`  | Snarky Comment                          | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/resume-message.json`  | Resume message (for session resumption) | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/session-persona.json` | Active persona ID                       | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/cli-log-metrics.json` | CLI warning/error counts                | Read File (JSON)            |
+| `<stateRoot>/sessions/{id}/state/daemon-log-metrics.json` | Daemon warning/error counts   | Read File (JSON)            |
+| `<stateRoot>/state/daemon-global-log-metrics.json` | Global daemon logs (no session)     | Read File (JSON)            |
 | `~/.sidekick/state/baseline-user-context-token-metrics.json` | System prompt, tools, autocompact buffer| Read File (JSON)            |
-| `.sidekick/state/baseline-project-context-token-metrics.json` | MCP tools, custom agents, memory files  | Read File (JSON)            |
+| `<stateRoot>/state/baseline-project-context-token-metrics.json` | MCP tools, custom agents, memory files  | Read File (JSON)            |
 | **Git (Subprocess)**                                 | Current Branch                          | `git branch --show-current` |
 | **Environment**                                      | CWD, Project Root                       | `process.cwd()`, Config     |
 
@@ -195,9 +197,9 @@ The indicator is populated by reading the build identity via `computeBuildIdenti
 
 The `{logs}` placeholder displays warning and error counts from Sidekick's structured logging system. Counts are aggregated from three sources:
 
-1. **Per-session CLI metrics**: `.sidekick/sessions/{id}/state/cli-log-metrics.json`
-2. **Per-session Daemon metrics**: `.sidekick/sessions/{id}/state/daemon-log-metrics.json`
-3. **Global Daemon metrics**: `.sidekick/state/daemon-global-log-metrics.json` (logs without session context)
+1. **Per-session CLI metrics**: `<stateRoot>/sessions/{id}/state/cli-log-metrics.json`
+2. **Per-session Daemon metrics**: `<stateRoot>/sessions/{id}/state/daemon-log-metrics.json`
+3. **Global Daemon metrics**: `<stateRoot>/state/daemon-global-log-metrics.json` (logs without session context)
 
 **Display Format**: `⚠N ✗N` where N is the count of warnings/errors respectively.
 
@@ -323,7 +325,7 @@ sidekick config set features.session-summary.enabled true
 sidekick setup --statusline  # re-install the statusline command
 ```
 
-**If you use your own statusline script**, Sidekick will detect it as `foreign` and refuse to overwrite it. You can still enable/disable session insight generation independently of the statusline command. The `{title}` and `{summary}` data Sidekick writes to state files is available to any script that reads `.sidekick/sessions/{id}/state/session-summary.json`.
+**If you use your own statusline script**, Sidekick will detect it as `foreign` and refuse to overwrite it. You can still enable/disable session insight generation independently of the statusline command. The `{title}` and `{summary}` data Sidekick writes to state files is available to any script that reads `<stateRoot>/sessions/{id}/state/session-summary.json`.
 
 ## 8. Invocation Model
 
@@ -457,7 +459,7 @@ The Statusline feature emits events conforming to the `SidekickEvent` schema (se
 ## 10. Implementation Plan
 
 1.  **Define Zod Schemas**: For `transcript-metrics.json`, `session-summary.json`, `resume-message.json`, and `StatuslineConfig`.
-2.  **Implement `StateReader`**: Robust JSON reading from `.sidekick/sessions/{id}/state/`.
+2.  **Implement `StateReader`**: Robust JSON reading from `<stateRoot>/sessions/{id}/state/`.
 3.  **Implement `GitProvider`**: With timeout protection.
 4.  **Implement `Formatter`**: Template logic, ANSI coloring, and display mode selection (§6.2).
 5.  **Assemble `StatuslineService`**: Wire it all together.

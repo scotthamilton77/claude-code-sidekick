@@ -1,7 +1,9 @@
 /**
  * StateReader - Safe file reading with fallback defaults
  *
- * Handles reading state files from .sidekick/sessions/{id}/state/ with:
+ * Handles reading state files from `<stateRoot>/sessions/{id}/state/` — where `<stateRoot>`
+ * is the per-project runtime-state root `~/.sidekick/projects/<encoded-project-path>/`,
+ * not the in-repo `.sidekick/` — with:
  * - Graceful fallback on missing/corrupt files
  * - Staleness detection based on content timestamps
  * - Zod validation via typed accessors

@@ -72,7 +72,7 @@ Claude Code invokes hooks with a JSON structure passed via stdin. The structure 
 
 **Session ID Extraction**: The CLI extracts `session_id` directly from the hook input JSON. This is the authoritative session identifier used for:
 - Correlating logs and events
-- Organizing session state files (`.sidekick/sessions/{session_id}/`)
+- Organizing session state files (`<stateRoot>/sessions/{session_id}/`)
 - Daemon task tracking and routing
 
 **Example Hook Script** (`.claude/hooks/sidekick/session-start`):
@@ -182,8 +182,10 @@ The CLI determines the project root from the `--project-dir` parameter, which is
 - If not provided: Project root is undefined (graceful degradation).
 
 **Usage**:
-- All project-local data is stored under `<project-root>/.sidekick/`.
-- Daemon is always project-scoped with PID file at `<project-root>/.sidekick/sidekickd.pid`.
+- Committable project configuration is stored under `<project-root>/.sidekick/`; all per-project runtime
+  state lives in `<stateRoot>` = `~/.sidekick/projects/<encoded-id>/` (the absolute project root with `/`
+  replaced by `-`).
+- Daemon is always project-scoped with PID file at `<stateRoot>/sidekickd.pid`.
 
 **Note**: Claude Code handles hook deduplication via the `$CLAUDE_PROJECT_DIR` environment variable, so Sidekick does not need to implement dual-install detection.
 
@@ -245,8 +247,13 @@ Exit code is 1 on timeout.
 ### 7.2 PID File Management
 
 The CLI includes `--kill` and `--kill-all` switches. This requires tracking daemons at user level:
-- Project-level: `<project>/.sidekick/sidekickd.pid` (simple PID number)
+- Project-level: `<stateRoot>/sidekickd.pid` (simple PID number)
 - User-level: `~/.sidekick/daemons/{hash}.pid` (JSON with PID, project path, start time)
+
+Both tiers are written on daemon startup and are intentionally distinct: the project-level file drives
+that project's lifecycle, while the flat, hash-keyed user-level registry lets `--kill-all` enumerate every
+running daemon without walking the filesystem looking for projects. (`<stateRoot>` =
+`~/.sidekick/projects/<encoded-id>/`; see §6.)
 
 When a daemon process ends, it should clean up its own PID files (project- and user-level).
 
@@ -263,7 +270,7 @@ When a daemon process ends, it should clean up its own PID files (project- and u
 
 **Phase 2: Post-Config (Full Pino Logger)**
 - Replace minimal logger with full `pino` instance configured from loaded config.
-- **Destination**: `<project-dir>/.sidekick/logs/cli.log` (rotated). See `docs/design/STRUCTURED-LOGGING.md` for rotation policy.
+- **Destination**: `<stateRoot>/logs/sidekick.<n>.log`, where `<n>` is the rotation counter `pino-roll` always writes into the filename — that directory holds no file at the bare `sidekick.log`. Daemon-sourced events go to the `sidekickd.<n>.log` stream. (Per-session logs under `<stateRoot>/sessions/<id>/logs/` are a separate unrotated sink and do use bare filenames.) See `docs/design/STRUCTURED-LOGGING.md` for rotation policy.
 - **Session Correlation**: Each log record includes `context.session_id` for filtering/aggregation.
 - Respects user settings: log level, format, redaction rules.
 - Logger facade ensures transparent transition (code doesn't need to know which phase).
@@ -373,9 +380,9 @@ interface CliHandlerDefinition {
 
 The CLI consumes files staged by the Daemon (see **docs/design/flow.md §4.3** for full algorithm):
 
-1. Check for `.suppressed` marker in `.sidekick/sessions/{session_id}/stage/{hook_name}/`
+1. Check for `.suppressed` marker in `<stateRoot>/sessions/{session_id}/stage/{hook_name}/`
 2. If marker exists: delete marker, return empty (suppression cleared)
-3. Scan `.sidekick/sessions/{session_id}/stage/{hook_name}/*.json`
+3. Scan `<stateRoot>/sessions/{session_id}/stage/{hook_name}/*.json`
 4. Sort by `priority` (descending)
 5. Take highest priority reminder
 6. Delete file if `persistent: false`
@@ -388,7 +395,7 @@ The PreCompact hook is an **exception** to the "thin CLI" principle. The CLI per
 **Flow** (see `docs/design/flow.md` §5.6 for complete sequence):
 
 1. **CLI receives PreCompact hook** with `transcript_path` in payload.
-2. **CLI copies full transcript file** to `.sidekick/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl`.
+2. **CLI copies full transcript file** to `<stateRoot>/sessions/{session_id}/transcripts/pre-compact-{timestamp}.jsonl`.
 3. **CLI sends PreCompact event** to Daemon with `transcriptSnapshotPath` reference.
 4. **CLI returns `{}`** to Claude Code immediately.
 5. **Daemon handler** invokes `TranscriptService.capturePreCompactState(snapshotPath)`.

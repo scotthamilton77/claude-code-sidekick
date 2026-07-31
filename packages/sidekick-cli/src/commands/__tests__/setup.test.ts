@@ -295,6 +295,7 @@ describe('handleSetupCommand', () => {
         '.env',
         '.env.local',
         '*.local.yaml',
+        'assets.local/',
       ].join('\n')
       await writeFile(sidekickGitignorePath, completeGitignore + '\n')
 
@@ -354,6 +355,7 @@ describe('handleSetupCommand', () => {
         '.env',
         '.env.local',
         '*.local.yaml',
+        'assets.local/',
       ].join('\n')
       await writeFile(sidekickGitignorePath2, completeGitignore2 + '\n')
 
@@ -924,7 +926,9 @@ describe('handleSetupCommand', () => {
       await mkdir(healthySidekickDir, { recursive: true })
       await writeFile(
         path.join(healthySidekickDir, '.gitignore'),
-        ['# Sidekick — managed file, do not edit manually', '.env', '.env.local', '*.local.yaml'].join('\n') + '\n'
+        ['# Sidekick — managed file, do not edit manually', '.env', '.env.local', '*.local.yaml', 'assets.local/'].join(
+          '\n'
+        ) + '\n'
       )
 
       const result = await handleSetupCommand(projectDir, logger, output, {

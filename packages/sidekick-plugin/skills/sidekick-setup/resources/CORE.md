@@ -17,7 +17,7 @@ logging:
     <component>: <level>
 
 paths:
-  state: <string>               # State directory (default: .sidekick)
+  state: <string>               # INERT - read by nothing; see Paths table below
   assets: <string>              # Custom assets path (optional)
 
 daemon:
@@ -75,8 +75,8 @@ Components inherit `logging.level` if not listed. Component names match the key 
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `paths.state` | string | `.sidekick` | Directory for session data, logs, etc. |
-| `paths.assets` | string | (auto) | Override bundled assets location |
+| `paths.state` | string | `.sidekick` | **Inert — do not use.** Accepted by the schema but read by nothing. The state location is derived, not configured: `~/.sidekick/projects/<encoded-id>/` (project scope) or `~/.sidekick/` (user scope). |
+| `paths.assets` | string | (auto) | **Inert — do not use.** Accepted by the schema but read by nothing. The assets location is derived, not configured: `getDefaultAssetsDir()` locates the bundled defaults, and overrides come from the asset cascade layers (see `buildCascadeLayers` in `packages/sidekick-core/src/assets.ts`). |
 
 ### Daemon
 
@@ -95,7 +95,7 @@ The daemon keeps a registry of recently-active projects so the web UI (`npx @sco
 
 ### Periodic Cleanup
 
-A cleanup task prunes both old session directories and old log files (in `.sidekick/logs/`) by modification time. It is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` — and then re-enqueued every `daemon.cleanup.intervalHours`. Session directories older than `daemon.cleanup.sessionMaxAgeDays` and log files older than `daemon.cleanup.logMaxAgeDays` are removed. This age-based log pruning is separate from log rotation (`logging.rotation`); it is an additional time-based safety net.
+A cleanup task prunes both old session directories and old log files (in `~/.sidekick/projects/<encoded-id>/logs/`) by modification time. It is enqueued once at daemon startup — skipped if a cleanup already ran within `daemon.cleanup.intervalHours` — and then re-enqueued every `daemon.cleanup.intervalHours`. Session directories older than `daemon.cleanup.sessionMaxAgeDays` and log files older than `daemon.cleanup.logMaxAgeDays` are removed. This age-based log pruning is separate from log rotation (`logging.rotation`); it is an additional time-based safety net.
 
 ### IPC (Inter-Process Communication)
 
@@ -135,8 +135,8 @@ development:
 |----------|---------|
 | `SIDEKICK_LOG_LEVEL` | `core.logging.level` |
 | `SIDEKICK_LOG_FORMAT` | `core.logging.format` |
-| `SIDEKICK_STATE_PATH` | `core.paths.state` |
-| `SIDEKICK_ASSETS_PATH` | `core.paths.assets` |
+| `SIDEKICK_STATE_PATH` | `core.paths.state` (inert — see Paths above; setting it has no effect) |
+| `SIDEKICK_ASSETS_PATH` | `core.paths.assets` (inert — see Paths above; setting it has no effect) |
 | `SIDEKICK_DEVELOPMENT_ENABLED` | `core.development.enabled` |
 
 ## Notes
