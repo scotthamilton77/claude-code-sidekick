@@ -567,7 +567,7 @@ heartbeat good for seven days. The error self-heals after one render.
 
 | Component | Location | Role |
 |---|---|---|
-| `StatuslineAvailabilityProbe` | `@sidekick/types` | The seam. One method, `check()`, plus `invalidate()`. |
+| `StatuslineAvailabilityProbe` | `@sidekick/types` | The seam. Two methods: `check()` and `invalidate()`. |
 | `ClaudeCodeStatuslineProbe` | `@sidekick/core` | Combines both signals, applies TTL cache, enforces fail-open. |
 | `checkStatuslineAvailability()` | `@sidekick/core` | Null-safe, never-throws wrapper around a probe. |
 | `touchStatuslineHeartbeat()` | `@sidekick/core` | Stamps the render heartbeat. Called by `sidekick statusline` on invocation. |
@@ -609,9 +609,25 @@ Both consume `evaluateStatuslineGate(ctx)`; neither re-implements the policy.
    would actually be generated, so a skip event is never emitted for an
    artifact that was disabled by config anyway.
 2. `Daemon.regenerateMessagesForSession` — the persona-change path, which
-   produces snarky + resume only. The gate returns before
-   `stagePersonaTransition`, so no placeholder is staged that nothing would
-   later replace.
+   produces snarky + resume only. Its ordering is load-bearing:
+   `stagePersonaTransition` → `invalidate()` → build the task context →
+   consult the gate.
+
+   Retiring the outgoing persona's artifacts comes **first**, above both the
+   gate and the context build. The gate's remit is LLM spend, and staging is
+   two local file writes; suppressing them would leave the previous persona's
+   snark and resume text on disk indefinitely, rendered forever by the web UI
+   State tab and timeline — precisely the consumers who have no statusline.
+   Staging also precedes `getContextForTask`, which constructs an LLM provider
+   and rejects on a missing or invalid API key: a persona change is a one-shot
+   event that is never retried, so a rejection there must not strand the old
+   artifacts.
+
+   `invalidate()` then forces a fresh reading rather than one up to a TTL old,
+   because a user who configures a statusline and changes persona inside that
+   window would otherwise be judged on the pre-change verdict and never
+   reconsidered. The context is built once and shared by the gate and by
+   generation.
 
 **Remit: this is a message-generation gate, not a general enforcement point.**
 It is reached only on the snarky/resume path, and in `orchestrateSideEffects`
@@ -624,19 +640,44 @@ end up meaning nothing.
 
 ### 11.5 Caching and mid-session changes
 
-Detection is two file reads, so the verdict is cached for **30 seconds**
-(`DEFAULT_STATUSLINE_TTL_MS`). Concurrent misses are coalesced onto a single
-detection.
+A verdict costs three settings-file reads plus the heartbeat read, so it is
+cached for **30 seconds** (`DEFAULT_STATUSLINE_TTL_MS`). Concurrent misses are
+coalesced onto a single detection.
 
 The daemon's `ConfigWatcher` is **not** used for invalidation: it watches
 `.sidekick/` config directories and the assets directory, never
-`.claude/settings*.json`. Rather than add a second file watcher for two files,
-staleness is bounded by the TTL.
+`.claude/settings*.json`. Rather than add a second file watcher for those three
+files, staleness is bounded by the TTL.
 
-The practical consequence: **a user who configures a statusline mid-session
-starts getting messages again within 30 seconds.** No daemon restart is
-required. `invalidate()` is available on the interface for callers that learn
-of a change out of band.
+`invalidate()` drops the cached verdict **and** disowns any probe already in
+flight, bumping an epoch so a probe that settles after the invalidation cannot
+re-install its pre-change verdict under a fresh TTL. Clearing the cache alone
+would not deliver what the interface promises: the next `check()` would join the
+outstanding probe and receive the stale answer anyway. `Daemon.regenerateMessagesForSession`
+is the production caller (§11.4).
+
+**Recovery after configuring a statusline mid-session is not instant, and no
+daemon restart is required.** Two steps have to happen:
+
+1. The verdict flips — within the TTL, or immediately on a persona change.
+2. The message is regenerated — on the **next analysis cycle**.
+
+Step 2 is not automatic from step 1. `orchestrateSideEffects` normally triggers
+snarky on a title or intent change, and a gated cycle still persists the new
+title and intent, consuming the very change that would have triggered it. So
+both message triggers carry a self-heal disjunct — regenerate when no artifact
+exists (`!snarkyMessageExists` / `!resumeMessageExists`) — which is what makes a
+gated session recoverable at all. Each disjunct is bounded: a successful
+generation writes an artifact and stops the retry.
+
+`snarkyMessageExists` answers on message **content**, not file presence. The
+snarky descriptor defaults to the sentinel `{ message: '', timestamp: '' }`
+rather than to `null` like resume's, so a missing or corrupt file reads back as
+an empty message — and an empty message is exactly what the statusline renders
+as nothing. One consequence is worth knowing: `stagePersonaTransition` writes a
+non-empty `Persona changed.` placeholder while *deleting* the resume artifact,
+so after a persona change that the gate suppresses, resume self-heals on the
+next cycle but snarky waits for a genuine title or intent change.
 
 ### 11.6 Observability
 
