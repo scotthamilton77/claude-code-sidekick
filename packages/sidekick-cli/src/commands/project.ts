@@ -19,7 +19,7 @@
 import { readFileSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import type { Writable } from 'node:stream'
-import type { AssetResolver, Logger } from '@sidekick/core'
+import type { AssetResolver, HiddenProjectVerdict, Logger } from '@sidekick/core'
 import {
   getLockPath,
   getPidPath,
@@ -171,6 +171,39 @@ function worktreeRedirectNote(resolved: TargetResolution): string[] {
     '       the worktree alone would have covered neither.)',
     '',
   ]
+}
+
+/**
+ * The line that stands in for an unhide command when no entry was matched.
+ * A user told to run `sidekick project unhide undefined` learns nothing.
+ */
+const NO_ENTRY_TO_UNHIDE =
+  "Nothing to unhide: no entry matched. Resolve the error above, or run 'sidekick project list' to see the entries."
+
+/**
+ * Explain a verdict that came back `hidden: true`.
+ *
+ * `isProjectHidden` fails CLOSED per project: when git cannot say whether this
+ * directory is a linked worktree of something the user hid, it answers
+ * `hidden: true` with `errorKind: 'resolution-failed'` and NO `matchedPath` and
+ * NO `match`. Every caller that branches on `verdict.hidden` alone and then
+ * interpolates those two fields prints "hidden via undefined match on:
+ * undefined" and hands the user `sidekick project unhide undefined`.
+ *
+ * Staying silent on that verdict is not the fix. Failing closed means Sidekick
+ * really is off in this directory, and the entire point of the ruling is that
+ * the user is told so; suppressing the message would hide the safe-by-default
+ * behaviour it exists to provide. So the message still says HIDDEN — it just
+ * explains why there is no entry to name instead of inventing one.
+ */
+function explainHidden(verdict: HiddenProjectVerdict): { reason: string; undoCommand?: string } {
+  if (verdict.matchedPath !== undefined) {
+    return {
+      reason: `${verdict.match} match on ${verdict.matchedPath}`,
+      undoCommand: `sidekick project unhide ${verdict.matchedPath}`,
+    }
+  }
+  return { reason: `no entry matched; the check could not complete: ${verdict.error ?? 'reason unknown'}` }
 }
 
 // =============================================================================
@@ -462,11 +495,12 @@ function handleUnhide(
       // Distinguish "wasn't in the list" from "still hidden via a parent entry"
       // — otherwise unhide looks broken when a parent directory is the entry.
       const verdict = isProjectHidden(target, { homeDir: options.homeDir, logger })
+      const detail = explainHidden(verdict)
       const text = verdict.hidden
         ? [
             `Not an entry in the hidden list: ${target}`,
-            `But it is still hidden via ${verdict.match} match on: ${verdict.matchedPath}`,
-            `Unhide that instead: sidekick project unhide ${verdict.matchedPath}`,
+            `But it is still hidden — ${detail.reason}`,
+            detail.undoCommand ? `Unhide that instead: ${detail.undoCommand}` : NO_ENTRY_TO_UNHIDE,
           ].join('\n')
         : `Not hidden: ${target}`
       return emit(stdout, options, text, {
@@ -476,6 +510,7 @@ function handleUnhide(
         requestedPath: requested,
         matchedPath: verdict.matchedPath,
         match: verdict.match,
+        error: verdict.error,
       })
     }
 
@@ -490,13 +525,10 @@ function handleUnhide(
       lines.push(`Note: ${requested} is a linked git worktree; its main repository held the entry.`, '')
     }
     lines.push(`Unhidden: ${target}`)
-    if (verdict.hidden && verdict.matchedPath) {
-      lines.push(
-        `⚠ Still hidden via ${verdict.match} match on: ${verdict.matchedPath}`,
-        `  Unhide that too: sidekick project unhide ${verdict.matchedPath}`
-      )
-    } else if (verdict.hidden) {
-      lines.push(`⚠ Still treated as hidden: ${verdict.error ?? 'reason unknown'}`)
+    if (verdict.hidden) {
+      const detail = explainHidden(verdict)
+      lines.push(`⚠ Still hidden — ${detail.reason}`)
+      lines.push(detail.undoCommand ? `  Unhide that too: ${detail.undoCommand}` : `  ${NO_ENTRY_TO_UNHIDE}`)
     }
 
     logger.info('Project unhidden', {
@@ -562,14 +594,20 @@ function handleList(
   lines.push('')
   lines.push(
     verdict.hidden
-      ? `This project (${projectRoot}) is HIDDEN — ${verdict.match} match on ${verdict.matchedPath}`
+      ? `This project (${projectRoot}) is HIDDEN — ${explainHidden(verdict).reason}`
       : `This project (${projectRoot}) is not hidden.`
   )
 
   return emit(stdout, options, lines.join('\n'), {
     hiddenPaths: paths,
     error,
-    current: { path: projectRoot, hidden: verdict.hidden, matchedPath: verdict.matchedPath, match: verdict.match },
+    current: {
+      path: projectRoot,
+      hidden: verdict.hidden,
+      matchedPath: verdict.matchedPath,
+      match: verdict.match,
+      error: verdict.error,
+    },
   })
 }
 
@@ -581,12 +619,16 @@ function handleStatus(
 ): ProjectCommandResult {
   const verdict = isProjectHidden(projectRoot, { homeDir: options.homeDir, logger })
 
+  const detail = explainHidden(verdict)
   const text = verdict.hidden
     ? [
         `HIDDEN: ${projectRoot}`,
-        `  matched: ${verdict.matchedPath} (${verdict.match})`,
+        // "why", not "matched" — a fail-closed verdict matched nothing, and a
+        // label that promises a match cannot carry the sentence explaining
+        // that there wasn't one.
+        `  why: ${detail.reason}`,
         '  Sidekick starts no daemon here and hooks no-op.',
-        `  Undo with: sidekick project unhide ${verdict.matchedPath}`,
+        detail.undoCommand ? `  Undo with: ${detail.undoCommand}` : `  ${NO_ENTRY_TO_UNHIDE}`,
       ].join('\n')
     : `Not hidden: ${projectRoot}`
 

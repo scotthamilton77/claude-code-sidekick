@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vitest'
 import type { HookName, ParsedHookInput } from '@sidekick/types'
 
 // --- Spies on everything that could possibly touch a daemon -----------------
@@ -49,15 +50,21 @@ class CollectingWritable extends Writable {
   }
 }
 
-function createFakeLogger() {
+/**
+ * A Logger whose methods are still Mocks — the assertions below read
+ * `.mock.calls`, which `Logger` does not expose.
+ */
+type FakeLogger = Record<'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'child', Mock>
+
+function createFakeLogger(): FakeLogger {
   return {
-    trace: vi.fn() as any,
-    debug: vi.fn() as any,
-    info: vi.fn() as any,
-    warn: vi.fn() as any,
-    error: vi.fn() as any,
-    fatal: vi.fn() as any,
-    child: vi.fn() as any,
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    fatal: vi.fn(),
+    child: vi.fn(),
   }
 }
 
@@ -207,6 +214,77 @@ describe('hidden-project suppression at the hook chokepoint', () => {
       const { output } = await runHook()
       expect(output).toBe('{}')
       expect(mockHandleHookCommand).not.toHaveBeenCalled()
+    })
+  })
+
+  // ==========================================================================
+  // A fail-CLOSED verdict carries no matched entry — and the log must not
+  // invent one
+  //
+  // The breadcrumb exists so "hidden on purpose" and "broken" stay
+  // distinguishable. Defaulting the absent fields to `''` and `'exact'` made it
+  // record an exact match on an empty path: a claim that is simply false, in
+  // the one line anybody debugging this feature will read.
+  // ==========================================================================
+
+  describe('when git cannot resolve the project and something is hidden', () => {
+    let savedPath: string | undefined
+
+    function breakGit(): void {
+      const bin = join(tmpRoot, 'fakebin')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'git'), '#!/bin/sh\necho "fatal: dubious ownership" >&2\nexit 128\n', { mode: 0o755 })
+      savedPath = process.env.PATH
+      process.env.PATH = bin
+    }
+
+    /** Everything the guard logged, as one JSON string. */
+    function loggedJson(): string {
+      return JSON.stringify(logger.info.mock.calls.concat(logger.debug.mock.calls, logger.warn.mock.calls))
+    }
+
+    beforeEach(() => {
+      // Non-empty and matching nothing: an empty list short-circuits before git
+      // is ever consulted, so the verdict could not fail closed.
+      writeHiddenList([join(tmpRoot, 'some-other-repo')])
+      breakGit()
+    })
+
+    afterEach(() => {
+      if (savedPath !== undefined) process.env.PATH = savedPath
+      savedPath = undefined
+    })
+
+    it('still suppresses the hook', async () => {
+      const { output, exitCode } = await runHook()
+
+      expect(output).toBe('{}')
+      expect(exitCode).toBe(0)
+      expect(mockDaemonCtor).not.toHaveBeenCalled()
+    })
+
+    it('records the suppression without fabricating a matched entry', async () => {
+      await runHook()
+
+      const serialised = loggedJson()
+      expect(serialised).toContain('project:hidden-suppressed')
+      expect(serialised).not.toContain('"matchedPath":""')
+      expect(serialised).not.toContain('"match":"exact"')
+      // The reason travels instead, so the event stays diagnosable.
+      expect(serialised).toContain('dubious ownership')
+    })
+
+    it('still records the matched entry when there IS one', async () => {
+      // The other half: omitting the fields is correct only when the verdict
+      // genuinely had none. A positive match must keep naming what it matched.
+      writeHiddenList([projectRoot])
+
+      await runHook()
+
+      const serialised = loggedJson()
+      expect(serialised).toContain('project:hidden-suppressed')
+      expect(serialised).toContain('"match":"exact"')
+      expect(serialised).toContain(projectRoot)
     })
   })
 

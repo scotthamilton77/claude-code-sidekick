@@ -520,8 +520,12 @@ export async function handleUnifiedHookCommand(
         {
           surface: `hook:${hookName}`,
           projectRoot,
-          matchedPath: hiddenVerdict.matchedPath ?? '',
-          match: hiddenVerdict.match ?? 'exact',
+          // Passed through as-is. A fail-closed verdict has no matched entry,
+          // and the builder omits what is absent rather than recording an
+          // exact match on an empty path that nothing ever matched.
+          matchedPath: hiddenVerdict.matchedPath,
+          match: hiddenVerdict.match,
+          reason: hiddenVerdict.matchedPath === undefined ? hiddenVerdict.error : undefined,
         }
       )
     )

@@ -384,15 +384,22 @@ export const LogEvents = {
   /**
    * Emitted whenever automatic Sidekick work is suppressed because the project
    * is hidden. The one breadcrumb distinguishing "hidden on purpose" from
-   * "broken" — always include the matched entry and how it matched.
+   * "broken".
+   *
+   * `matchedPath`/`match` are omitted rather than defaulted when the verdict
+   * carried neither. A fail-closed verdict (git could not say whether this is a
+   * worktree of something hidden) has no matched entry, and stamping one in —
+   * `''` matched `'exact'` — makes the log assert a match that never happened,
+   * which is worse than an absent field for anyone reading it back.
    */
   projectHiddenSuppressed(
     context: EventLogContext,
     metadata: {
       surface: string
       projectRoot: string
-      matchedPath: string
-      match: 'exact' | 'ancestor' | 'worktree'
+      matchedPath?: string
+      match?: 'exact' | 'ancestor' | 'worktree'
+      reason?: string
     }
   ): ProjectHiddenSuppressedEvent {
     return {
@@ -403,8 +410,9 @@ export const LogEvents = {
       payload: {
         surface: metadata.surface,
         projectRoot: metadata.projectRoot,
-        matchedPath: metadata.matchedPath,
-        match: metadata.match,
+        ...(metadata.matchedPath !== undefined && { matchedPath: metadata.matchedPath }),
+        ...(metadata.match !== undefined && { match: metadata.match }),
+        ...(metadata.reason !== undefined && { reason: metadata.reason }),
       },
     }
   },

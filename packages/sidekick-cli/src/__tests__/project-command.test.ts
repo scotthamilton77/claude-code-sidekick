@@ -417,6 +417,121 @@ describe('sidekick project hide/unhide (end to end)', () => {
   })
 
   // ==========================================================================
+  // A fail-CLOSED verdict has no matchedPath and no match
+  //
+  // `isProjectHidden` answers `hidden: true` with NEITHER field when the list
+  // is non-empty and git cannot say whether this directory is a linked worktree
+  // of something hidden. Every command that branched on `verdict.hidden` alone
+  // and then interpolated those two fields printed "hidden via undefined match
+  // on: undefined" and told the user to run `sidekick project unhide undefined`.
+  //
+  // Driven through `runCli` with a real broken `git` on PATH, because the
+  // verdict is produced by a subprocess: a hand-built verdict handed to the
+  // handler would test the message and not the condition that reaches it.
+  // ==========================================================================
+
+  describe('when git cannot resolve the project and something is hidden', () => {
+    let savedPath: string | undefined
+
+    /**
+     * A `git` that fails for a reason OTHER than "not a git repository" — the
+     * one shape that is an absence of information rather than a definitive
+     * negative, and therefore the only one that fails closed.
+     */
+    function breakGit(): void {
+      const bin = path.join(tmpRoot, 'fakebin')
+      fs.mkdirSync(bin, { recursive: true })
+      fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\necho "fatal: dubious ownership" >&2\nexit 128\n', {
+        mode: 0o755,
+      })
+      savedPath = process.env.PATH
+      process.env.PATH = bin
+    }
+
+    /**
+     * The human-readable output. `cli()` above forces `--format=json`, and
+     * `JSON.stringify` DROPS undefined properties — so the JSON payload cannot
+     * show this defect at all. The rendered text is where it appears.
+     */
+    async function cliText(argv: string[]): Promise<string> {
+      await runCli({
+        argv: [...argv, `--project-dir=${projectDir}`],
+        stdout,
+        stderr,
+        cwd: projectDir,
+        homeDir,
+        enableFileLogging: false,
+      })
+      return stdout.data
+    }
+
+    beforeEach(() => {
+      // Non-empty, and matching nothing: with an empty list the matcher never
+      // consults git at all and the verdict cannot fail closed.
+      writeHiddenList([path.join(tmpRoot, 'some-other-repo')])
+      breakGit()
+    })
+
+    afterEach(() => {
+      if (savedPath !== undefined) process.env.PATH = savedPath
+      savedPath = undefined
+    })
+
+    test('project status still says HIDDEN, and names no undefined entry', async () => {
+      const text = await cliText(['project', 'status'])
+
+      // Still hidden — suppressing the message would hide the safe-by-default
+      // behaviour that failing closed exists to provide.
+      expect(text).toContain('HIDDEN')
+      // The defect, stated directly.
+      expect(text).not.toContain('undefined')
+      // ...and the user is told why there is no entry to name.
+      expect(text).toContain('dubious ownership')
+      expect(text).toContain('Nothing to unhide')
+    })
+
+    test('project list still says HIDDEN, and names no undefined entry', async () => {
+      const text = await cliText(['project', 'list'])
+
+      expect(text).toContain('HIDDEN')
+      expect(text).not.toContain('undefined')
+    })
+
+    test('unhide on a path that is not an entry does not offer `unhide undefined`', async () => {
+      // The verified instance: the no-change branch of handleUnhide. Its
+      // SUCCESS branch was already guarded, which is how a round-1 review
+      // certified the whole function as correct.
+      const text = await cliText(['project', 'unhide', projectDir])
+
+      expect(text).toContain('still hidden')
+      expect(text).not.toContain('undefined')
+      expect(text).toContain('Nothing to unhide')
+    })
+
+    test('unhide of a real entry reports the leftover fail-closed verdict without inventing one', async () => {
+      // The success branch. Two entries so the list is still non-empty after
+      // the removal — an empty list short-circuits before git is consulted, and
+      // the verdict could not fail closed.
+      writeHiddenList([projectDir, path.join(tmpRoot, 'some-other-repo')])
+
+      const text = await cliText(['project', 'unhide', projectDir])
+
+      expect(text).toContain('Unhidden:')
+      expect(text).toContain('Still hidden')
+      expect(text).not.toContain('undefined')
+    })
+
+    test('the JSON payload carries the error instead of a fabricated match', async () => {
+      const { json } = await cli(['project', 'status'])
+
+      expect(json.hidden).toBe(true)
+      expect(json.matchedPath).toBeUndefined()
+      expect(json.match).toBeUndefined()
+      expect(json.error).toContain('dubious ownership')
+    })
+  })
+
+  // ==========================================================================
   // The help text documents the storage location; it must be the real one
   // ==========================================================================
 
