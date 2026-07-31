@@ -28,6 +28,18 @@ function detectorReturning(detection: StatuslineDetection): StatuslineDetector {
   return () => Promise.resolve(detection)
 }
 
+/**
+ * A promise the test settles by hand, so a probe can be held OPEN across an
+ * `invalidate()`. Nothing else can reconstruct that race deterministically.
+ */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 const definitiveNone: StatuslineDetection = { status: 'none', indeterminate: false, errors: [] }
 
 describe('ClaudeCodeStatuslineProbe', () => {
@@ -235,6 +247,79 @@ describe('ClaudeCodeStatuslineProbe', () => {
 
       expect(detect).toHaveBeenCalledTimes(1)
       expect(results.every((r) => r.available === false)).toBe(true)
+    })
+
+    it('still coalesces concurrent misses that do NOT straddle an invalidate()', async () => {
+      // The memoisation itself must survive the invalidate() fix below: callers
+      // arriving while a probe is genuinely outstanding still share it.
+      const first = deferred<StatuslineDetection>()
+      const detect = vi.fn<StatuslineDetector>().mockReturnValue(first.promise)
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      const a = probe.check()
+      const b = probe.check()
+      const c = probe.check()
+
+      expect(detect).toHaveBeenCalledTimes(1)
+
+      first.resolve(definitiveNone)
+      const results = await Promise.all([a, b, c])
+
+      expect(detect).toHaveBeenCalledTimes(1)
+      expect(results.every((r) => r.available === false)).toBe(true)
+    })
+
+    it('does not let a probe outstanding across invalidate() re-cache its pre-change verdict', async () => {
+      // invalidate() nulling the cache alone is not enough. The probe that was
+      // already reading settles AFTERWARDS and writes its stale verdict back,
+      // with a full fresh TTL — so the invalidation is silently undone a
+      // millisecond after it was requested.
+      const first = deferred<StatuslineDetection>()
+      const detect = vi
+        .fn<StatuslineDetector>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue({ status: 'user', indeterminate: false, errors: [] })
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      const outstanding = probe.check()
+
+      // The statusline is configured while that first read is still in flight.
+      probe.invalidate()
+
+      // Only now does the pre-change read complete, with the pre-change answer.
+      // Its own caller legitimately receives it — it asked before the change.
+      first.resolve(definitiveNone)
+      expect((await outstanding).available).toBe(false)
+
+      // But the NEXT caller must see the world as it is now.
+      const after = await probe.check()
+
+      expect(after).toEqual({ available: true, scope: 'user', reason: 'configured' })
+      expect(detect).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not hand the next caller a probe that predates the invalidate()', async () => {
+      // The other half of the same defect: while the pre-change probe is still
+      // outstanding, `check()` must not subscribe to it. Doing so answers a
+      // post-invalidation question with a pre-invalidation read.
+      const first = deferred<StatuslineDetection>()
+      const detect = vi
+        .fn<StatuslineDetector>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue({ status: 'user', indeterminate: false, errors: [] })
+      const probe = new ClaudeCodeStatuslineProbe({ projectDir: '/p', homeDir: '/h', detect })
+
+      const outstanding = probe.check()
+      probe.invalidate()
+
+      const after = probe.check()
+
+      // A second detection started immediately, rather than joining the first.
+      expect(detect).toHaveBeenCalledTimes(2)
+
+      first.resolve(definitiveNone)
+      expect((await outstanding).available).toBe(false)
+      expect((await after).available).toBe(true)
     })
 
     it('does not cache a rejected detection as permanent', async () => {

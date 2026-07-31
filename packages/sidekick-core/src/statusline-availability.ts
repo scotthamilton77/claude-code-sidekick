@@ -87,8 +87,15 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
   private readonly hasRecentRender: (projectDir: string, homeDir: string) => Promise<boolean>
 
   private cached: { value: StatuslineAvailability; expiresAt: number } | null = null
-  /** In-flight probe, so concurrent callers share one pair of file reads. */
+  /** In-flight probe, so concurrent callers share one round of file reads. */
   private inFlight: Promise<StatuslineAvailability> | null = null
+  /**
+   * Bumped by {@link invalidate}. Each probe records the epoch it started in
+   * and declines to populate the cache once that epoch is stale, so an
+   * `invalidate()` racing an in-flight probe cannot be silently undone a moment
+   * later by that probe writing its PRE-CHANGE verdict back under a fresh TTL.
+   */
+  private epoch = 0
 
   constructor(options: ClaudeCodeStatuslineProbeOptions) {
     this.projectDir = options.projectDir
@@ -106,16 +113,36 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
       return this.cached.value
     }
 
-    // Coalesce concurrent misses onto a single detection.
-    this.inFlight ??= this.probe().finally(() => {
-      this.inFlight = null
-    })
+    // Coalesce concurrent misses onto a single detection — but only misses that
+    // do NOT straddle an invalidate(), which disowns the outstanding probe.
+    if (!this.inFlight) {
+      const inFlight: Promise<StatuslineAvailability> = this.probe(this.epoch).finally(() => {
+        // Retire only OUR probe. invalidate() may already have disowned it, and
+        // a successor probe must not be cleared by this one settling late.
+        if (this.inFlight === inFlight) this.inFlight = null
+      })
+      this.inFlight = inFlight
+    }
 
     return this.inFlight
   }
 
+  /**
+   * Drop the cached verdict AND disown any probe already in flight, so the next
+   * `check()` genuinely re-reads from source — which is what the
+   * `StatuslineAvailabilityProbe` contract promises.
+   *
+   * Clearing the cache alone does not deliver that. An outstanding probe
+   * settles *after* the invalidation and writes its pre-change verdict into the
+   * cache with a full fresh TTL; and until it settles, the very next `check()`
+   * joins it and receives that same pre-change verdict. So both handles have to
+   * go: the epoch bump stops the late write, and dropping `inFlight` stops the
+   * next caller from subscribing to an answer that predates the change.
+   */
   invalidate(): void {
     this.cached = null
+    this.inFlight = null
+    this.epoch++
   }
 
   /**
@@ -137,7 +164,13 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
     }
   }
 
-  private async probe(): Promise<StatuslineAvailability> {
+  /**
+   * @param epoch - The cache generation this probe was started in. A verdict
+   *   from a stale epoch is discarded rather than cached: `invalidate()` has
+   *   since told callers the world changed, and re-installing the old answer
+   *   would resurrect it for a full TTL.
+   */
+  private async probe(epoch: number): Promise<StatuslineAvailability> {
     let value: StatuslineAvailability
     try {
       const detection = await this.detect(this.projectDir, this.homeDir)
@@ -176,7 +209,7 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
       value = { available: true, scope: 'unknown', reason: 'detection-error', error }
     }
 
-    if (this.ttlMs > 0) {
+    if (this.ttlMs > 0 && epoch === this.epoch) {
       this.cached = { value, expiresAt: Date.now() + this.ttlMs }
     }
     return value
