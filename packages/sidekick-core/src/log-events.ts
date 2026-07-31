@@ -44,6 +44,9 @@ import type {
   ResumeGeneratingEvent,
   ResumeUpdatedEvent,
   ResumeSkippedEvent,
+  ResumeMessageSkippedPayload,
+  ResumeSkipMetadata,
+  ResumeSkipReason,
   PersonaSelectedEvent,
   PersonaChangedEvent,
   StatuslineRenderedEvent,
@@ -453,28 +456,29 @@ export const LogEvents = {
 
   /**
    * Create a ResumeSkipped event (logged when resume generation is skipped).
+   *
+   * `metadata` is keyed off the `reason` literal via {@link ResumeSkipMetadata}:
+   * `confidence_below_threshold` requires all three confidence numbers, every
+   * other reason forbids them. The call shape stays `(context, metadata, reason)`
+   * — the gate call sites pass `{}` and a single-literal reason, which resolves
+   * statically with no cast.
+   *
    * @see docs/design/FEATURE-RESUME.md §5.3
    */
-  resumeSkipped(
+  resumeSkipped<R extends ResumeSkipReason>(
     context: EventLogContext,
-    metadata: {
-      title_confidence?: number
-      intent_confidence?: number
-      min_confidence?: number
-    },
-    reason: 'confidence_below_threshold' | 'no_pivot_detected' | 'no_statusline_configured'
+    metadata: ResumeSkipMetadata<R>,
+    reason: R
   ): ResumeSkippedEvent {
     return {
       type: 'resume-message:skipped',
       time: Date.now(),
       source: 'daemon',
       context: buildContext(context),
-      payload: {
-        title_confidence: metadata.title_confidence,
-        intent_confidence: metadata.intent_confidence,
-        min_confidence: metadata.min_confidence,
-        reason,
-      },
+      // The signature already established the metadata/reason correlation; the
+      // compiler cannot re-derive it through the unresolved `R`, so assert once
+      // here rather than pushing a cast onto every call site.
+      payload: { ...metadata, reason } as ResumeMessageSkippedPayload,
     }
   },
 
