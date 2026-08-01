@@ -45,6 +45,7 @@ Example: { "command": "pnpm sidekick daemon status", "dangerouslyDisableSandbox"
 import { LogMetricsStateSchema } from '@sidekick/types'
 import type { HiddenProjectVerdict, Logger } from '@sidekick/core'
 import { isInSandbox, isProjectHidden, setSessionLogWriter, toErrorMessage } from '@sidekick/core'
+import { HOOK_HELP_TEXT, isCommandName, renderCommandHelp } from './commands/help.js'
 import { bootstrapRuntime, type RuntimeShell } from './runtime'
 
 interface ParsedArgs {
@@ -446,6 +447,22 @@ function showGlobalHelp(stdout: Writable): { exitCode: number; stdout: string; s
 }
 
 /**
+ * Reject a command this CLI does not dispatch.
+ *
+ * One message, two call sites: the guard that gates the whole router on
+ * COMMAND_NAMES, and the fallback that keeps {@link routeCommand} total for the
+ * type-checker once every registered name has been handled.
+ */
+function showUnknownCommand(
+  command: string | undefined,
+  stdout: Writable
+): { exitCode: number; stdout: string; stderr: string } {
+  const errorMsg = `Unknown command: ${command}\nRun 'sidekick help' for available commands.\n`
+  stdout.write(errorMsg)
+  return { exitCode: 1, stdout: errorMsg, stderr: '' }
+}
+
+/**
  * Route command to appropriate handler based on command type.
  * Handles hook commands, daemon, statusline, ui, and fallback cases.
  *
@@ -479,6 +496,30 @@ export async function routeCommand(context: {
     return showGlobalHelp(stdout)
   }
 
+  // Gate every dispatch on the command roster, so COMMAND_NAMES is the router's
+  // source of truth rather than a list that merely describes it. A command
+  // added to the chain below but not to the roster does not run at all — which
+  // is what forces it through the help registry, whose Record<CommandName, …>
+  // will not compile without an entry.
+  if (!isCommandName(parsed.command)) {
+    return showUnknownCommand(parsed.command, stdout)
+  }
+
+  // The single answer to `--help` / `-h`, given before any handler is imported
+  // or run. Asking a command how to use it must never do the thing: `ui` used
+  // to start a Vite dev server on port 3000 and `doctor` used to run the full
+  // live health check, because each command decided this for itself and they
+  // did not agree.
+  if (parsed.help) {
+    const helpText = await renderCommandHelp(parsed.command, {
+      projectRoot: runtime.projectRoot || process.cwd(),
+      logger: runtime.logger,
+      stdout,
+      stderr: stderr ?? new PassThrough(),
+    })
+    return { exitCode: 0, stdout: helpText, stderr: '' }
+  }
+
   // Handle unified hook command: sidekick hook <hook-name>
   // Outputs Claude Code format directly
   if (parsed.command === 'hook') {
@@ -486,27 +527,11 @@ export async function routeCommand(context: {
     const hookArg = parsed._?.[1] as string | undefined
     const hookName = parseHookArg(hookArg)
 
-    // Show help for 'sidekick hook --help' or 'sidekick hook' without subcommand
-    if (parsed.help || !hookArg) {
-      const helpText = `Usage: sidekick hook <hook-name>
-
-Execute a Claude Code hook and output the response in Claude Code format.
-
-Hook Names (kebab-case or PascalCase):
-  session-start       Session started (startup, resume, clear, compact)
-  session-end         Session ended (notification only)
-  user-prompt-submit  User submitted a prompt
-  pre-tool-use        Before a tool is executed
-  post-tool-use       After a tool is executed
-  stop                Claude is about to stop
-  pre-compact         Before transcript compaction
-
-Examples:
-  echo '{"session_id":"abc"}' | sidekick hook session-start
-  npx @sidekick/cli hook user-prompt-submit
-`
-      stdout.write(helpText)
-      return { exitCode: 0, stdout: helpText, stderr: '' }
+    // 'sidekick hook' with no hook name is a usage question too. (The --help
+    // flag itself was already answered by the chokepoint above.)
+    if (!hookArg) {
+      stdout.write(HOOK_HELP_TEXT)
+      return { exitCode: 0, stdout: HOOK_HELP_TEXT, stderr: '' }
     }
 
     if (!hookName) {
@@ -552,11 +577,13 @@ Examples:
   }
 
   if (parsed.command === 'daemon') {
-    // Check for --help/-h and --kill flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : parsed.kill ? 'kill' : (parsed._ && (parsed._[1] as string)) || 'status'
+    // Check for the --kill flag which yargs-parser consumes
+    const subcommand = parsed.kill ? 'kill' : (parsed._ && (parsed._[1] as string)) || 'status'
 
-    // Fail fast in sandbox mode - Unix sockets are blocked
-    if (isInSandbox() && subcommand !== '--help') {
+    // Fail fast in sandbox mode - Unix sockets are blocked. `daemon help` is
+    // exempt for the same reason `--help` never reaches here: a usage question
+    // opens no socket, so refusing to answer it under the sandbox was noise.
+    if (isInSandbox() && subcommand !== 'help') {
       stdout.write(SANDBOX_ERROR_MESSAGE)
       return { exitCode: 1, stdout: SANDBOX_ERROR_MESSAGE, stderr: '' }
     }
@@ -586,7 +613,6 @@ Examples:
       hookInput: parsedHookInput,
       configService: runtime.config,
       assets: runtime.assets,
-      help: parsed.help,
       forceDevMode: parsed.forceDevMode,
       homeDir: runtime.homeDir,
       // Resolved once in runCli and handed down, for the same reason the hook
@@ -613,8 +639,7 @@ Examples:
     const { handlePersonaCommand } = await import('./commands/persona.js')
     // persona <subcommand> [args] --session-id=<id>
     // Subcommands: list, set, clear, test
-    // Check for --help/-h flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = await handlePersonaCommand(
@@ -638,7 +663,7 @@ Examples:
 
   if (parsed.command === 'project') {
     const { handleProjectCommand } = await import('./commands/project.js')
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = handleProjectCommand(
@@ -658,7 +683,7 @@ Examples:
 
   if (parsed.command === 'config') {
     const { handleConfigCommand } = await import('./commands/config.js')
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = handleConfigCommand(subcommand, args, runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
@@ -673,7 +698,6 @@ Examples:
     const { handleSessionsCommand } = await import('./commands/sessions.js')
     const result = await handleSessionsCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
       format: parsed.format === 'json' || parsed.format === 'table' ? parsed.format : undefined,
-      help: parsed.help,
       width: parsed.width,
       homeDir: runtime.homeDir,
     })
@@ -688,15 +712,13 @@ Examples:
       cwd,
       format: parsed.json || parsed.format === 'json' ? 'json' : undefined,
       field: parsed.field,
-      help: parsed.help,
       homeDir: runtime.homeDir,
     })
     return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
   }
 
   if (parsed.command === 'dev-mode') {
-    // Check for --help/-h flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : (parsed._ && (parsed._[1] as string)) || 'status'
+    const subcommand = (parsed._ && (parsed._[1] as string)) || 'status'
     const { handleDevModeCommand } = await import('./commands/dev-mode.js')
     const result = await handleDevModeCommand(
       subcommand,
@@ -711,7 +733,6 @@ Examples:
   if (parsed.command === 'setup' || parsed.command === 'install') {
     const { handleSetupCommand } = await import('./commands/setup.js')
     const result = await handleSetupCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
-      help: parsed.help,
       checkOnly: parsed.check,
       fix: parsed.fix,
       force: parsed.force,
@@ -737,24 +758,6 @@ Examples:
   }
 
   if (parsed.command === 'uninstall') {
-    if (parsed.help) {
-      const helpText = `Usage: sidekick uninstall [options]
-
-Remove sidekick from user and/or project scope (plugin, hooks, settings, data).
-
-Options:
-  --force                  Skip confirmation prompts
-  --dry-run                Show what would be removed without acting
-  --scope=<user|project>   Limit uninstall to a specific scope
-
-Examples:
-  sidekick uninstall
-  sidekick uninstall --dry-run
-  sidekick uninstall --force --scope=project
-`
-      stdout.write(helpText)
-      return { exitCode: 0, stdout: helpText, stderr: '' }
-    }
     const { handleUninstallCommand } = await import('./commands/uninstall.js')
     const result = await handleUninstallCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
       force: Boolean(parsed.force),
@@ -773,10 +776,11 @@ Examples:
     }).then((r) => ({ exitCode: r.exitCode, stdout: '', stderr: '' }))
   }
 
-  // Unknown command - show error and hint
-  const errorMsg = `Unknown command: ${parsed.command}\nRun 'sidekick help' for available commands.\n`
-  stdout.write(errorMsg)
-  return { exitCode: 1, stdout: errorMsg, stderr: '' }
+  // Unreachable in practice: the roster guard above admitted only COMMAND_NAMES
+  // and every one of them is handled. Kept so the function stays total for the
+  // type-checker, and so a name registered but never wired to a branch degrades
+  // to the same honest error instead of falling off the end.
+  return showUnknownCommand(parsed.command, stdout)
 }
 
 /**
