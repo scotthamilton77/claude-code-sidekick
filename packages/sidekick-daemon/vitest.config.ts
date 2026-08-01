@@ -8,8 +8,17 @@ const packagesDir = resolve(rootDir, '..')
 export default defineConfig({
   resolve: {
     alias: {
-      // Ensure workspace packages resolve to their dist directories for runtime values
-      '@sidekick/types': resolve(packagesDir, 'types/dist/index.js'),
+      // Every workspace dependency resolves to src so that a source change in a
+      // dependency can fail a daemon test without an intervening `pnpm build`.
+      // These must stay exhaustive: an unaliased package resolves through its
+      // package.json `main` to dist, which both hides source changes and can load
+      // a second copy of a package already loaded from src.
+      // Guarded by src/__tests__/workspace-alias-resolution.test.ts.
+      '@sidekick/types': resolve(packagesDir, 'types/src'),
+      '@sidekick/core': resolve(packagesDir, 'sidekick-core/src'),
+      '@sidekick/shared-providers': resolve(packagesDir, 'shared-providers/src'),
+      '@sidekick/feature-reminders': resolve(packagesDir, 'feature-reminders/src'),
+      '@sidekick/feature-session-summary': resolve(packagesDir, 'feature-session-summary/src'),
       '@sidekick/testing-fixtures': resolve(packagesDir, 'testing-fixtures/src'),
     },
   },
