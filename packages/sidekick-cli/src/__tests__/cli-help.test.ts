@@ -24,6 +24,7 @@ import { describe, expect, test, beforeEach, afterEach } from 'vitest'
 
 import { runCli, parseArgs } from '../cli'
 import { COMMAND_NAMES } from '../commands/help'
+import type { DoctorCheckName } from '../commands/setup/doctor'
 
 class CollectingWritable extends Writable {
   data = ''
@@ -165,6 +166,36 @@ describe('--help contract', () => {
       expect(parseArgs([command, '-h']).help).toBe(true)
       expect(parseArgs([command, '--help']).help).toBe(true)
       expect(parseArgs([command]).help).toBe(false)
+    }
+  })
+
+  test('doctor help lists every check --only accepts', async () => {
+    // `doctor --help` spells the check names out rather than deriving them from
+    // DOCTOR_CHECK_NAMES, because deriving would import the whole setup tree on
+    // a path every CLI invocation reaches. This keeps the spelled-out list
+    // honest: the Record is exhaustive over DoctorCheckName, so a check added
+    // to doctor.ts fails to compile here until it is listed in the help too.
+    const expectedChecks: Record<DoctorCheckName, true> = {
+      'api-keys': true,
+      statusline: true,
+      gitignore: true,
+      plugin: true,
+      liveness: true,
+      zombies: true,
+      'auto-config': true,
+      'shell-alias': true,
+      'llm-config': true,
+      'legacy-config': true,
+      'legacy-state': true,
+      'build-identity': true,
+      'session-summary': true,
+      hidden: true,
+    }
+
+    const { out } = await runHelp(['doctor', '--help'])
+
+    for (const check of Object.keys(expectedChecks)) {
+      expect(out, `doctor --help should document the '${check}' check`).toContain(check)
     }
   })
 
