@@ -98,6 +98,8 @@ describe('handleDevModeCommand', () => {
       'stop',
       'pre-compact',
       'post-compact',
+      'subagent-start',
+      'subagent-stop',
       'statusline',
     ]
     for (const hook of hooks) {
@@ -207,6 +209,77 @@ describe('handleDevModeCommand', () => {
 
       expect(result.exitCode).toBe(1)
       expect(stdout.data).toContain('missing')
+    })
+
+    test('registers SubagentStart and SubagentStop with matcher "*"', async () => {
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const content = await readFile(settingsPath, 'utf-8')
+      const settings = JSON.parse(content)
+
+      expect(settings.hooks.SubagentStart).toHaveLength(1)
+      expect(settings.hooks.SubagentStart[0].matcher).toBe('*')
+      expect(settings.hooks.SubagentStart[0].hooks[0].command).toContain('dev-sidekick/subagent-start')
+
+      expect(settings.hooks.SubagentStop).toHaveLength(1)
+      expect(settings.hooks.SubagentStop[0].matcher).toBe('*')
+      expect(settings.hooks.SubagentStop[0].hooks[0].command).toContain('dev-sidekick/subagent-stop')
+    })
+
+    test('tops up a pre-fix install missing SubagentStart/SubagentStop instead of no-op', async () => {
+      // Simulate settings.local.json written by a dev-mode enable that predates
+      // SubagentStart/SubagentStop support: all 8 legacy hooks + statusLine, but
+      // no Subagent* entries.
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
+      const legacyHookType = (script: string, matcher?: string): unknown => [
+        {
+          ...(matcher ? { matcher } : {}),
+          hooks: [{ type: 'command', command: `${devHooksPath}/${script}` }],
+        },
+      ]
+      const legacySettings = {
+        hooks: {
+          SessionStart: legacyHookType('session-start'),
+          SessionEnd: legacyHookType('session-end'),
+          UserPromptSubmit: legacyHookType('user-prompt-submit'),
+          PreToolUse: legacyHookType('pre-tool-use'),
+          PostToolUse: legacyHookType('post-tool-use', '*'),
+          Stop: legacyHookType('stop'),
+          PreCompact: legacyHookType('pre-compact'),
+          PostCompact: legacyHookType('post-compact'),
+        },
+        statusLine: { type: 'command', command: `${devHooksPath}/statusline` },
+      }
+      await writeFile(settingsPath, JSON.stringify(legacySettings, null, 2))
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      // Must top up, not report a no-op — the legacy install is genuinely incomplete.
+      expect(stdout.data).not.toContain('already enabled')
+
+      const content = await readFile(settingsPath, 'utf-8')
+      const settings = JSON.parse(content)
+
+      expect(settings.hooks.SubagentStart[0].hooks[0].command).toContain('dev-sidekick/subagent-start')
+      expect(settings.hooks.SubagentStop[0].hooks[0].command).toContain('dev-sidekick/subagent-stop')
+      // Pre-existing hooks are preserved untouched, not duplicated.
+      expect(settings.hooks.SessionStart).toHaveLength(1)
+      expect(settings.hooks.PostToolUse).toHaveLength(1)
+    })
+
+    test('re-enabling a fully up-to-date install still reports already enabled', async () => {
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      stdout.data = ''
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).toContain('already enabled')
     })
 
     test('sets devMode flag to true in project setup-status.json', async () => {
@@ -390,6 +463,28 @@ describe('handleDevModeCommand', () => {
       const settings = JSON.parse(content)
       expect(settings.permissions.allow).toContain('Bash(git:*)')
       expect(settings.hooks).toBeUndefined()
+    })
+
+    test('removes SubagentStart and SubagentStop hooks', async () => {
+      // First enable
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      stdout.data = ''
+
+      // Then disable
+      const result = await handleDevModeCommand('disable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      try {
+        await access(settingsPath, constants.F_OK)
+        const content = await readFile(settingsPath, 'utf-8')
+        const settings = JSON.parse(content)
+        expect(settings.hooks?.SubagentStart).toBeUndefined()
+        expect(settings.hooks?.SubagentStop).toBeUndefined()
+      } catch {
+        // File was deleted (empty settings) — also proves removal.
+      }
     })
 
     test('reports not enabled if no hooks', async () => {
@@ -625,6 +720,31 @@ describe('handleDevModeCommand', () => {
 
       // Verify setup-status.json was removed
       await expect(access(setupStatusPath, constants.F_OK)).rejects.toThrow()
+    })
+  })
+
+  describe('hook parity with the published plugin manifest', () => {
+    // Regression guard for the actual failure mode: dev-mode's hook wiring and
+    // packages/sidekick-plugin/hooks/hooks.json (what Claude Code invokes for
+    // real, published-plugin users) drifting apart silently. Without this test,
+    // adding a hook type to one and forgetting the other is invisible until
+    // someone notices a hook never fires locally (or never fires in prod).
+    test('every hook type registered by dev-mode enable matches hooks.json, and vice versa', async () => {
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(result.exitCode).toBe(0)
+
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const settings = JSON.parse(await readFile(settingsPath, 'utf-8'))
+      const devModeHookTypes = new Set(Object.keys(settings.hooks ?? {}))
+
+      const manifestPath = path.join(__dirname, '..', '..', '..', '..', 'sidekick-plugin', 'hooks', 'hooks.json')
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf-8'))
+      const manifestHookTypes = new Set(Object.keys(manifest.hooks ?? {}))
+
+      expect(devModeHookTypes).toEqual(manifestHookTypes)
+
+      // Both must also agree on whether a statusLine is registered.
+      expect(Boolean(settings.statusLine)).toBe(Boolean(manifest.statusLine))
     })
   })
 })
