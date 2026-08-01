@@ -125,6 +125,9 @@ export async function generateSnarkyCore(params: SnarkyCoreParams): Promise<Snar
     const snarkyState: SnarkyMessageState = {
       message: snarkyMessage,
       timestamp: new Date().toISOString(),
+      // A generated message retires any staged persona-transition placeholder,
+      // which is what stops the recovery arm from firing again next cycle.
+      staged: false,
     }
 
     await summaryState.snarkyMessage.write(sessionId, snarkyState)

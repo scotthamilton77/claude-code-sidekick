@@ -42,6 +42,36 @@ const DEFAULT_COUNTDOWN: SummaryCountdownState = {
 const DEFAULT_SNARKY_MESSAGE: SnarkyMessageState = {
   message: '',
   timestamp: '',
+  staged: false,
+}
+
+// ============================================================================
+// Persona-Transition Placeholder
+// ============================================================================
+
+/**
+ * Text shown in the snarky slot between a persona change and the regenerated
+ * message landing. Rendered like any other snarky message.
+ */
+export const PERSONA_TRANSITION_PLACEHOLDER = 'Persona changed.'
+
+/**
+ * Build the transient placeholder a persona change stages into
+ * `snarky-message.json`.
+ *
+ * `staged` is the whole point. Snarky presence is decided on CONTENT — the
+ * descriptor's default is the sentinel `{ message: '', ... }` rather than
+ * `null`, so absence cannot be signalled by a null read — and this placeholder
+ * is non-empty. Unmarked it reads as a generated message, closing the recovery
+ * arm and stranding the session on the bridge text.
+ *
+ * Writer and reader are defined together because neither is correct alone.
+ *
+ * @see packages/sidekick-daemon/src/persona-transition.ts — the only writer
+ * @see generatedSnarkyMessageExists — the reader
+ */
+export function stagedSnarkyMessage(timestamp: string = new Date().toISOString()): SnarkyMessageState {
+  return { message: PERSONA_TRANSITION_PLACEHOLDER, timestamp, staged: true }
 }
 
 // ============================================================================
@@ -147,4 +177,30 @@ export function createSessionSummaryState(stateService: MinimalStateService): Se
     snarkyMessage: new SessionStateAccessor(stateService, SnarkyMessageDescriptor),
     sessionPersona: new SessionStateAccessor(stateService, SessionPersonaDescriptor),
   }
+}
+
+// ============================================================================
+// Snarky Message Presence
+// ============================================================================
+
+/**
+ * Whether a GENERATED snarky message exists for this session.
+ *
+ * Answers on content plus the `staged` marker, never on file presence: a
+ * missing or corrupt file reads back through the sentinel default as an empty
+ * message, which is what the statusline renders as nothing, so it is
+ * indistinguishable from "no artifact" to every consumer.
+ *
+ * A {@link stagedSnarkyMessage} placeholder answers `false` — it is a bridge,
+ * not a message. Generation writes `staged: false`, which flips this to `true`
+ * and bounds the recovery arm to once per missing artifact rather than once per
+ * analysis cycle.
+ */
+export async function generatedSnarkyMessageExists(
+  summaryState: SessionSummaryStateAccessors,
+  sessionId: string
+): Promise<boolean> {
+  const result = await summaryState.snarkyMessage.read(sessionId)
+  if (result.data.staged) return false
+  return result.data.message.trim().length > 0
 }

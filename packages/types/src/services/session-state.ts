@@ -153,6 +153,16 @@ export const SnarkyMessageStateSchema = z.object({
   message: z.string(),
   /** ISO8601 timestamp when generated */
   timestamp: z.string(),
+  /**
+   * True when `message` is the transient placeholder staged by a persona change
+   * rather than a generated message. The placeholder is rendered like any other
+   * message, so nothing about its content or presence distinguishes it.
+   *
+   * Defaults to `false`: an artifact without the field is a generated message.
+   *
+   * @see packages/feature-session-summary/src/state.ts — the staged-placeholder contract
+   */
+  staged: z.boolean().default(false),
 })
 
 export type SnarkyMessageState = z.infer<typeof SnarkyMessageStateSchema>

@@ -2032,6 +2032,23 @@ describe('StateReader', () => {
     expect(result.data).toBe('Time to debug!')
   })
 
+  it('reads a staged persona-transition placeholder like any other snarky message', async () => {
+    // `staged` tells the session-summary recovery arm that no message has been
+    // generated yet. It is NOT a display flag: the placeholder is written
+    // precisely so the user sees something other than the outgoing persona
+    // while regeneration runs, so the statusline must render it verbatim.
+    await fs.writeFile(
+      path.join(stateDir, 'snarky-message.json'),
+      JSON.stringify({ message: 'Persona changed.', timestamp: new Date().toISOString(), staged: true })
+    )
+
+    const reader = createStateReader(stateService, sessionId)
+    const result = await reader.getSnarkyMessage()
+
+    expect(result.source).toBe('fresh')
+    expect(result.data).toBe('Persona changed.')
+  })
+
   it('reads session summary with valid data', async () => {
     await fs.writeFile(
       path.join(stateDir, 'session-summary.json'),
