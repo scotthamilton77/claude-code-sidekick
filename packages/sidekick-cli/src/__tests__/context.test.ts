@@ -9,13 +9,16 @@ import { projectStateDir } from '@sidekick/core'
 import { buildCLIContext } from '../context'
 import type { RuntimeShell } from '../runtime'
 
-// Mock the external dependencies (keep the real path helpers so projectStateDir
-// resolves the same encoded ~/.sidekick/projects/<id> location production uses)
+// Mock the external dependencies (keep everything else real, including the
+// path helpers, so projectStateDir resolves the same encoded
+// ~/.sidekick/projects/<id> location production uses — and so that
+// @sidekick/feature-reminders, pulled in transitively via context.ts's
+// registerConsumptionHandlers import, can still evaluate its own
+// @sidekick/core imports like sessionState at module load time)
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
-    projectStateDir: actual.projectStateDir,
-    userSidekickRoot: actual.userSidekickRoot,
+    ...actual,
     HandlerRegistryImpl: vi.fn().mockImplementation(function () {
       return { register: vi.fn(), invokeHook: vi.fn(), setContext: vi.fn() }
     }),

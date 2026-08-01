@@ -45,7 +45,12 @@ const {
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
-    toErrorMessage: actual.toErrorMessage,
+    // Spread everything else real: persona.ts imports CavemanModeDescriptor
+    // from @sidekick/feature-session-summary, whose own module graph (e.g.
+    // update-summary.ts) constructs a CoalescingGuard from @sidekick/core at
+    // module load time. This test never touches caveman mode or the guard —
+    // they just need to exist for the import chain to evaluate.
+    ...actual,
     DaemonClient: vi.fn().mockImplementation(function () {
       return { start: mockDaemonStart }
     }),
