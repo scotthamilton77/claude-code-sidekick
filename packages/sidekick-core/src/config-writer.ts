@@ -19,8 +19,14 @@ import {
   coerceValue,
   type ConfigDomain,
   DOMAIN_FILES,
+  envToConfig,
   EXTERNAL_DEFAULTS_FILES,
+  featureDefaultsAssetPath,
+  type FeaturesConfig,
+  listBundledFeatureNames,
   loadConfig,
+  resolveFeatureConfig,
+  resolveFeaturesConfig,
   tryReadYaml,
 } from './config'
 
@@ -29,6 +35,22 @@ import {
 // =============================================================================
 
 export type ConfigScope = 'user' | 'project' | 'local'
+
+/**
+ * A layer of the config cascade, as reported to a user asking where a value
+ * came from.
+ *
+ * `default` covers everything shipped with Sidekick — the bundled domain
+ * defaults and the per-feature defaults files — i.e. exactly the values that
+ * `config set` would be overriding and `config unset` would fall back to. The
+ * other four are layers the user wrote: `env` is a `SIDEKICK_*` variable or a
+ * `.env` file, and the remaining three are the writable scopes `config set`
+ * targets.
+ */
+export type ConfigValueSource = 'default' | 'env' | ConfigScope
+
+/** Cascade layers a user can write, lowest → highest priority. */
+const WRITABLE_SCOPES: readonly ConfigScope[] = ['user', 'project', 'local']
 
 export interface ConfigGetOptions {
   scope?: ConfigScope
@@ -42,6 +64,19 @@ export interface ConfigGetResult {
   value: unknown
   domain: ConfigDomain
   path: string[]
+  /**
+   * The winning layer: the highest-priority one that defines this path. For a
+   * leaf this is where the returned value came from; for an object it is the
+   * highest-priority layer that put anything inside it.
+   */
+  source: ConfigValueSource
+  /**
+   * Every layer defining this path or something inside it, lowest → highest
+   * priority. For an object this is what keeps `source` from overclaiming:
+   * `['default', 'project']` says the object is partly bundled defaults and
+   * partly the user's, which a single label cannot.
+   */
+  sources: ConfigValueSource[]
 }
 
 export interface ConfigSetOptions {
@@ -197,10 +232,15 @@ export function getScopeFilePath(
 /**
  * Read a config value by dot-path.
  *
- * Without `scope` option: returns the cascade-resolved value (all layers merged).
- * With `scope` option: returns only the value from that specific scope file.
+ * Without `scope` option: returns the cascade-resolved value — what Sidekick
+ * itself would act on, including values that come only from bundled defaults.
+ * With `scope` option: returns only the value written in that specific scope
+ * file.
  *
- * Returns undefined if the path does not exist in the resolved config (or scope file).
+ * Returns undefined only when the path genuinely resolves to nothing, which is
+ * a different answer from "you have not set this". `source` and `sources` on
+ * the result carry that distinction: a defaulted value is reported with
+ * `source: 'default'`, a user-set one with the scope that set it.
  */
 export function configGet(dotPath: string, options: ConfigGetOptions = {}): ConfigGetResult | undefined {
   const { domain, keyPath } = parseDotPath(dotPath)
@@ -223,7 +263,7 @@ export function configGet(dotPath: string, options: ConfigGetOptions = {}): Conf
       return undefined
     }
 
-    return { value, domain, path: keyPath }
+    return { value, domain, path: keyPath, source: options.scope, sources: [options.scope] }
   }
 
   // Cascade-resolved read: load full config and extract
@@ -234,15 +274,111 @@ export function configGet(dotPath: string, options: ConfigGetOptions = {}): Conf
     logger: options.logger,
   })
 
-  // Get the domain-level object from the full config
-  const domainConfig = config[domain]
-  const value = getNestedValue(domainConfig, keyPath)
+  // The features domain needs a second resolution step: loadConfig merges only
+  // the four domain files, and per-feature defaults are not in any of them.
+  const value =
+    domain === 'features'
+      ? resolveFeaturesValue(config.features, keyPath, options.assets, options.logger)
+      : getNestedValue(config[domain], keyPath)
 
   if (value === undefined) {
     return undefined
   }
 
-  return { value, domain, path: keyPath }
+  const sources = attributeSources(domain, keyPath, options.projectRoot, home, options.assets)
+
+  return { value, domain, path: keyPath, source: sources[sources.length - 1], sources }
+}
+
+/**
+ * Extract a value from the features domain with per-feature defaults applied.
+ *
+ * Only the named feature is resolved for a feature-scoped path, so the common
+ * read costs one extra YAML lookup rather than a scan of every bundled feature.
+ */
+function resolveFeaturesValue(
+  features: FeaturesConfig,
+  keyPath: string[],
+  assets?: AssetResolver,
+  logger?: Logger
+): unknown {
+  if (keyPath.length === 0) {
+    return resolveFeaturesConfig(features, assets, logger)
+  }
+
+  const [featureName, ...rest] = keyPath
+  const featureConfig = resolveFeatureConfig(featureName, features, assets, logger)
+  if (!featureConfig) {
+    return undefined
+  }
+
+  return getNestedValue(featureConfig, rest)
+}
+
+/**
+ * Determine which cascade layers define a path, lowest → highest priority.
+ *
+ * Each layer is asked about the exact path rather than about its parent: a
+ * scope file that sets `features.statusline.enabled` does not thereby own
+ * `features.statusline.settings.format`, and reporting otherwise would tell a
+ * user to unset a key they never set.
+ *
+ * Never returns an empty array. A value present in the resolved config but in
+ * no source file at all came from a Zod schema default, which is still
+ * something Sidekick ships rather than something the user chose — `default`.
+ */
+function attributeSources(
+  domain: ConfigDomain,
+  keyPath: string[],
+  projectRoot: string | undefined,
+  homeDir: string,
+  assets?: AssetResolver
+): ConfigValueSource[] {
+  const sources: ConfigValueSource[] = []
+
+  if (definedInBundledDefaults(domain, keyPath, assets)) {
+    sources.push('default')
+  }
+
+  // loadConfig has already applied the .env files to process.env by this point.
+  const domainEnv = envToConfig(process.env)[domain]
+  if (domainEnv && getNestedValue(domainEnv, keyPath) !== undefined) {
+    sources.push('env')
+  }
+
+  for (const scope of WRITABLE_SCOPES) {
+    const filePath = getScopeFilePath(domain, scope, projectRoot, homeDir)
+    if (!filePath) continue
+
+    const raw = tryReadYaml(filePath)
+    if (!raw || Object.keys(raw).length === 0) continue
+
+    if (getNestedValue(raw, keyPath) !== undefined) {
+      sources.push(scope)
+    }
+  }
+
+  return sources.length > 0 ? sources : ['default']
+}
+
+/** Whether Sidekick's own bundled YAML defines this path. */
+function definedInBundledDefaults(domain: ConfigDomain, keyPath: string[], assets?: AssetResolver): boolean {
+  if (!assets) {
+    return false
+  }
+
+  if (domain === 'features') {
+    // The features domain file carries no feature entries by design; every
+    // bundled feature value lives in its own defaults file.
+    if (keyPath.length === 0) {
+      return listBundledFeatureNames(assets).length > 0
+    }
+    const raw = assets.resolveYaml<Record<string, unknown>>(featureDefaultsAssetPath(keyPath[0]))
+    return raw ? getNestedValue(raw, keyPath.slice(1)) !== undefined : false
+  }
+
+  const raw = assets.resolveYaml<Record<string, unknown>>(EXTERNAL_DEFAULTS_FILES[domain])
+  return raw ? getNestedValue(raw, keyPath) !== undefined : false
 }
 
 // =============================================================================

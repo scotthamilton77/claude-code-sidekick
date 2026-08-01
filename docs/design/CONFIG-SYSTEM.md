@@ -395,7 +395,7 @@ When configuration is loaded via `createConfigService()`, sources are collected 
 
 | Level | Condition | Message |
 |-------|-----------|---------|
-| `debug` | Feature defaults loaded | `getFeature: loaded configs` with feature name and settings |
+| `debug` | Feature defaults loaded | `resolveFeatureConfig: loaded configs` with feature name and settings |
 | `error` | Validation fails | `Configuration validation failed` with Zod issues |
 | `error` | Profile reference invalid | `Profile reference validation failed` with error message |
 

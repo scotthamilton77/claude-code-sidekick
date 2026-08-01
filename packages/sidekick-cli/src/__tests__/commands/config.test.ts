@@ -15,6 +15,7 @@ import { Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import type { AssetResolver, Logger } from '@sidekick/core'
+import { createCascadingResolver } from '@sidekick/core'
 import { handleConfigCommand } from '../../commands/config.js'
 
 // =============================================================================
@@ -385,7 +386,7 @@ describe('handleConfigCommand', () => {
     expect(output()).toContain('Usage')
   })
 
-  test('config get with json format returns JSON value', () => {
+  test('config get with json format returns the value inside a provenance envelope', () => {
     const projectDir = join(tempRoot, 'project')
     mkdirSync(projectDir, { recursive: true })
     const assets = createMockAssets()
@@ -398,7 +399,10 @@ describe('handleConfigCommand', () => {
 
     expect(result.exitCode).toBe(0)
     const parsed = JSON.parse(output().trim())
-    expect(parsed).toHaveProperty('level')
+    expect(parsed.path).toBe('core.logging')
+    expect(parsed.domain).toBe('core')
+    expect(parsed.value).toHaveProperty('level')
+    expect(parsed.source).toBe('default')
   })
 
   test('config list returns empty message when no overrides at scope', () => {
@@ -451,5 +455,130 @@ describe('handleConfigCommand', () => {
 
     expect(result.exitCode).toBe(0)
     expect(output()).toContain('Usage')
+  })
+})
+
+// =============================================================================
+// config get — keys served by bundled per-feature defaults
+// =============================================================================
+
+/**
+ * A real `CascadingResolver` over real YAML on disk, so the cascade — including
+ * the per-feature defaults step that `config get` used to skip entirely — runs
+ * for real. Nothing here hands the command a prepared answer.
+ */
+describe('config get — bundled per-feature defaults', () => {
+  const CORE_DEFAULTS_YAML = [
+    'logging:',
+    '  level: info',
+    '  format: json',
+    '  consoleEnabled: false',
+    'paths:',
+    '  state: .sidekick',
+    'daemon:',
+    '  idleTimeoutMs: 300000',
+    '  shutdownTimeoutMs: 30000',
+    'ipc:',
+    '  connectTimeoutMs: 5000',
+    '  requestTimeoutMs: 30000',
+    '  maxRetries: 3',
+    '  retryDelayMs: 100',
+    'development:',
+    '  enabled: false',
+    '',
+  ].join('\n')
+
+  const LLM_DEFAULTS_YAML = [
+    'defaultProfile: fast-lite',
+    'profiles:',
+    '  fast-lite:',
+    '    provider: openrouter',
+    '    model: google/gemini-2.5-flash-lite',
+    '    temperature: 0',
+    '    maxTokens: 1000',
+    '    timeout: 15',
+    '    timeoutMaxRetries: 2',
+    'global:',
+    '  debugDumpEnabled: false',
+    '',
+  ].join('\n')
+
+  const TRANSCRIPT_DEFAULTS_YAML = ['watchDebounceMs: 100', 'metricsPersistIntervalMs: 5000', ''].join('\n')
+
+  const STATUSLINE_DEFAULTS_YAML = ['enabled: true', 'settings:', '  format: "[{model}] | {summary}"', ''].join('\n')
+
+  let projectDir: string
+  let assets: AssetResolver
+
+  beforeEach(() => {
+    const assetsDir = join(tempRoot, 'assets')
+    mkdirSync(join(assetsDir, 'defaults', 'features'), { recursive: true })
+    writeFileSync(join(assetsDir, 'defaults', 'core.defaults.yaml'), CORE_DEFAULTS_YAML)
+    writeFileSync(join(assetsDir, 'defaults', 'llm.defaults.yaml'), LLM_DEFAULTS_YAML)
+    writeFileSync(join(assetsDir, 'defaults', 'transcript.defaults.yaml'), TRANSCRIPT_DEFAULTS_YAML)
+    writeFileSync(join(assetsDir, 'defaults', 'features.defaults.yaml'), '# per-feature defaults live elsewhere\n')
+    writeFileSync(join(assetsDir, 'defaults', 'features', 'statusline.defaults.yaml'), STATUSLINE_DEFAULTS_YAML)
+
+    projectDir = join(tempRoot, 'project')
+    mkdirSync(join(projectDir, '.sidekick'), { recursive: true })
+
+    assets = createCascadingResolver({ cascadeLayers: [assetsDir] })
+  })
+
+  test('prints the bundled default instead of reporting no value', () => {
+    const { stdout, output } = createTestStdout()
+
+    const result = handleConfigCommand('get', ['features.statusline.settings.format'], projectDir, noopLogger, stdout, {
+      assets,
+    })
+
+    expect(result.exitCode).toBe(0)
+    // Bare value, unannotated: `$(sidekick config get ...)` has to keep working.
+    expect(output()).toBe('[{model}] | {summary}\n')
+  })
+
+  test('json output names the bundled default as the source', () => {
+    const { stdout, output } = createTestStdout()
+
+    handleConfigCommand('get', ['features.statusline.settings.format'], projectDir, noopLogger, stdout, {
+      assets,
+      format: 'json',
+    })
+
+    const parsed = JSON.parse(output().trim())
+    expect(parsed.value).toBe('[{model}] | {summary}')
+    expect(parsed.source).toBe('default')
+    expect(parsed.sources).toEqual(['default'])
+  })
+
+  test('json output names the scope that overrode the default', () => {
+    writeFileSync(join(projectDir, '.sidekick', 'features.yaml'), 'statusline:\n  settings:\n    format: "custom"\n')
+    const { stdout, output } = createTestStdout()
+
+    handleConfigCommand('get', ['features.statusline.settings.format'], projectDir, noopLogger, stdout, {
+      assets,
+      format: 'json',
+    })
+
+    const parsed = JSON.parse(output().trim())
+    expect(parsed.value).toBe('custom')
+    expect(parsed.source).toBe('project')
+    expect(parsed.sources).toEqual(['default', 'project'])
+  })
+
+  test('a key that genuinely does not exist still fails with no value found', () => {
+    const { stdout, output } = createTestStdout()
+
+    const result = handleConfigCommand(
+      'get',
+      ['features.statusline.settings.noSuchKey'],
+      projectDir,
+      noopLogger,
+      stdout,
+      { assets }
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(output()).toContain('No value found')
   })
 })

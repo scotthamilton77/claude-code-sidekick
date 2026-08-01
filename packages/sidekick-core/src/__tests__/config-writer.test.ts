@@ -20,7 +20,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { AssetResolver } from '../assets'
-import { configGet, configList, configSet, configUnset, parseDotPath } from '../config-writer'
+import { createCascadingResolver } from '../assets'
+import { createConfigService } from '../config'
+import { configGet, type ConfigGetResult, configList, configSet, configUnset, parseDotPath } from '../config-writer'
 
 // =============================================================================
 // Test Helpers: Standard Defaults (same pattern as config-service.test.ts)
@@ -1072,5 +1074,267 @@ describe('YAML parse error checking', () => {
         assets: seedAssets,
       })
     ).toThrow(/invalid bundled defaults yaml/i)
+  })
+})
+
+// =============================================================================
+// configGet - per-feature bundled defaults and value provenance
+// =============================================================================
+
+/**
+ * These drive the REAL config cascade: a real `CascadingResolver` over real
+ * YAML written to real temp directories, with no stub standing in for
+ * `configGet`, for `loadConfig`, or for asset resolution.
+ *
+ * That is deliberate. The defect these cover (sidekick-977x) is that a resolver
+ * never ran — `loadConfig` merges the four domain files, and per-feature
+ * defaults are in none of them — so `config get` reported a fully configured
+ * feature as having no value at all. A test that hands `configGet` a config
+ * object, or hands the resolver a canned answer, fabricates the very step that
+ * was missing and so cannot see the bug.
+ */
+describe('configGet - per-feature bundled defaults', () => {
+  const CORE_DEFAULTS_YAML = [
+    'logging:',
+    '  level: info',
+    '  format: json',
+    '  consoleEnabled: false',
+    'paths:',
+    '  state: .sidekick',
+    'daemon:',
+    '  idleTimeoutMs: 300000',
+    '  shutdownTimeoutMs: 30000',
+    'ipc:',
+    '  connectTimeoutMs: 5000',
+    '  requestTimeoutMs: 30000',
+    '  maxRetries: 3',
+    '  retryDelayMs: 100',
+    'development:',
+    '  enabled: false',
+    '',
+  ].join('\n')
+
+  const LLM_DEFAULTS_YAML = [
+    'defaultProfile: fast-lite',
+    'profiles:',
+    '  fast-lite:',
+    '    provider: openrouter',
+    '    model: google/gemini-2.5-flash-lite',
+    '    temperature: 0',
+    '    maxTokens: 1000',
+    '    timeout: 15',
+    '    timeoutMaxRetries: 2',
+    'global:',
+    '  debugDumpEnabled: false',
+    '',
+  ].join('\n')
+
+  const TRANSCRIPT_DEFAULTS_YAML = ['watchDebounceMs: 100', 'metricsPersistIntervalMs: 5000', ''].join('\n')
+
+  /**
+   * Comments only, mirroring the shipped `features.defaults.yaml`. Feature
+   * entries deliberately do not live here, which is exactly why loading the
+   * four domain files is not enough to know a feature's configuration.
+   */
+  const FEATURES_DEFAULTS_YAML = ['# Individual feature defaults live in defaults/features/', ''].join('\n')
+
+  const STATUSLINE_DEFAULTS_YAML = [
+    'enabled: true',
+    'settings:',
+    '  format: "[{model}] | {summary}"',
+    '  thresholds:',
+    '    tokens:',
+    '      warning: 100000',
+    '',
+  ].join('\n')
+
+  /** Shipped by a higher asset layer, so feature discovery must union layers. */
+  const WIDGET_DEFAULTS_YAML = ['enabled: false', 'settings:', '  label: bundled-widget', ''].join('\n')
+
+  let tempRoot: string
+  let homeDir: string
+  let projectDir: string
+  let assets: AssetResolver
+
+  beforeEach(() => {
+    tempRoot = join(tmpdir(), `sidekick-feature-defaults-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+
+    const baseAssets = join(tempRoot, 'assets-base')
+    const overlayAssets = join(tempRoot, 'assets-overlay')
+    mkdirSync(join(baseAssets, 'defaults', 'features'), { recursive: true })
+    mkdirSync(join(overlayAssets, 'defaults', 'features'), { recursive: true })
+
+    writeFileSync(join(baseAssets, 'defaults', 'core.defaults.yaml'), CORE_DEFAULTS_YAML)
+    writeFileSync(join(baseAssets, 'defaults', 'llm.defaults.yaml'), LLM_DEFAULTS_YAML)
+    writeFileSync(join(baseAssets, 'defaults', 'transcript.defaults.yaml'), TRANSCRIPT_DEFAULTS_YAML)
+    writeFileSync(join(baseAssets, 'defaults', 'features.defaults.yaml'), FEATURES_DEFAULTS_YAML)
+    writeFileSync(join(baseAssets, 'defaults', 'features', 'statusline.defaults.yaml'), STATUSLINE_DEFAULTS_YAML)
+    writeFileSync(join(overlayAssets, 'defaults', 'features', 'widget.defaults.yaml'), WIDGET_DEFAULTS_YAML)
+
+    homeDir = join(tempRoot, 'home')
+    projectDir = join(tempRoot, 'project')
+    mkdirSync(join(homeDir, '.sidekick'), { recursive: true })
+    mkdirSync(join(projectDir, '.sidekick'), { recursive: true })
+
+    assets = createCascadingResolver({ cascadeLayers: [baseAssets, overlayAssets] })
+  })
+
+  afterEach(() => {
+    if (existsSync(tempRoot)) {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  const get = (dotPath: string): ConfigGetResult | undefined =>
+    configGet(dotPath, { projectRoot: projectDir, homeDir, assets })
+
+  const writeFeatures = (scope: 'user' | 'project' | 'local', yaml: string): void => {
+    const file =
+      scope === 'user'
+        ? join(homeDir, '.sidekick', 'features.yaml')
+        : join(projectDir, '.sidekick', scope === 'local' ? 'features.local.yaml' : 'features.yaml')
+    writeFileSync(file, yaml)
+  }
+
+  // --- The defect itself -----------------------------------------------------
+
+  test('returns a value that comes only from a bundled per-feature default', () => {
+    const result = get('features.statusline.settings.format')
+
+    expect(result?.value).toBe('[{model}] | {summary}')
+    expect(result?.source).toBe('default')
+  })
+
+  test('returns the whole feature entry, defaults included', () => {
+    const result = get('features.statusline')
+
+    expect(result?.value).toEqual({
+      enabled: true,
+      settings: { format: '[{model}] | {summary}', thresholds: { tokens: { warning: 100000 } } },
+    })
+  })
+
+  test('enumerates every bundled feature for a whole-domain read, across asset layers', () => {
+    const result = get('features')
+
+    expect(Object.keys(result?.value as Record<string, unknown>)).toEqual(['statusline', 'widget'])
+  })
+
+  test('reports the same values the runtime acts on', () => {
+    // The invariant the defect broke: `getFeature` is what features read at
+    // runtime, and `config get` claims to describe it. If those two can
+    // disagree, the reporting surface is lying about the running system.
+    writeFeatures('project', 'statusline:\n  settings:\n    format: "mine"\n')
+
+    const runtime = createConfigService({ projectRoot: projectDir, homeDir, assets }).getFeature('statusline')
+
+    expect(get('features.statusline')?.value).toEqual(runtime)
+    expect(get('features.statusline.settings.format')?.value).toBe(runtime.settings.format)
+  })
+
+  // --- A missing key stays distinguishable from a defaulted one --------------
+
+  test('still returns undefined for a key that does not exist under a real feature', () => {
+    expect(get('features.statusline.settings.noSuchKey')).toBeUndefined()
+  })
+
+  test('still returns undefined for a feature that does not exist', () => {
+    expect(get('features.noSuchFeature')).toBeUndefined()
+  })
+
+  test('a scoped read still reports only what the user wrote at that scope', () => {
+    // This is how a text-mode caller asks "did I set this?", and it must keep
+    // answering "no" for a key that is served by a bundled default.
+    const scopeOptions = { scope: 'project' as const, projectRoot: projectDir, homeDir, assets }
+    expect(configGet('features.statusline.settings.format', scopeOptions)).toBeUndefined()
+
+    writeFeatures('project', 'statusline:\n  settings:\n    format: "mine"\n')
+
+    const scoped = configGet('features.statusline.settings.format', scopeOptions)
+    expect(scoped?.value).toBe('mine')
+    expect(scoped?.source).toBe('project')
+  })
+
+  // --- Provenance ------------------------------------------------------------
+
+  test('reports the winning scope, and the default it beat', () => {
+    writeFeatures('project', 'statusline:\n  settings:\n    format: "mine"\n')
+
+    const result = get('features.statusline.settings.format')
+
+    expect(result?.value).toBe('mine')
+    expect(result?.source).toBe('project')
+    expect(result?.sources).toEqual(['default', 'project'])
+  })
+
+  test('orders every contributing scope lowest to highest priority', () => {
+    writeFeatures('user', 'statusline:\n  settings:\n    format: "user"\n')
+    writeFeatures('project', 'statusline:\n  settings:\n    format: "project"\n')
+    writeFeatures('local', 'statusline:\n  settings:\n    format: "local"\n')
+
+    const result = get('features.statusline.settings.format')
+
+    expect(result?.value).toBe('local')
+    expect(result?.source).toBe('local')
+    expect(result?.sources).toEqual(['default', 'user', 'project', 'local'])
+  })
+
+  test('does not attribute a child key to the scope that set its sibling', () => {
+    // Setting one key under a feature must not make every key under that
+    // feature look user-set — that would send the user off to unset a key they
+    // never wrote.
+    writeFeatures('project', 'statusline:\n  enabled: false\n')
+
+    expect(get('features.statusline.enabled')?.source).toBe('project')
+    expect(get('features.statusline.settings.format')?.source).toBe('default')
+  })
+
+  test('marks an object read as mixed when defaults and user config both contribute', () => {
+    writeFeatures('project', 'statusline:\n  settings:\n    format: "mine"\n')
+
+    const result = get('features.statusline.settings')
+
+    // `source` alone would claim the whole object is the user's; `sources` is
+    // what keeps that honest.
+    expect(result?.source).toBe('project')
+    expect(result?.sources).toEqual(['default', 'project'])
+  })
+
+  test('reports a user-only key as user-set with no default behind it', () => {
+    writeFeatures('project', 'statusline:\n  settings:\n    customKey: 7\n')
+
+    const result = get('features.statusline.settings.customKey')
+
+    expect(result?.value).toBe(7)
+    expect(result?.sources).toEqual(['project'])
+  })
+
+  test('names the environment as the source of an env-supplied value', () => {
+    process.env.SIDEKICK_LOG_LEVEL = 'debug'
+    try {
+      const result = get('core.logging.level')
+
+      expect(result?.value).toBe('debug')
+      expect(result?.source).toBe('env')
+      expect(result?.sources).toEqual(['default', 'env'])
+    } finally {
+      delete process.env.SIDEKICK_LOG_LEVEL
+    }
+  })
+
+  test('reports non-feature domains served by bundled defaults as defaulted', () => {
+    const result = get('core.logging.level')
+
+    expect(result?.value).toBe('info')
+    expect(result?.sources).toEqual(['default'])
+  })
+
+  test('reports a Zod-supplied default as defaulted rather than as user config', () => {
+    // `daemon.cleanup` is absent from the bundled YAML and filled in by the
+    // schema. It is still something Sidekick ships, not something the user set.
+    const result = get('core.daemon.cleanup.intervalHours')
+
+    expect(result?.value).toBe(4)
+    expect(result?.sources).toEqual(['default'])
   })
 })
