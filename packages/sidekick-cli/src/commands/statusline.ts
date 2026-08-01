@@ -282,14 +282,25 @@ export async function handleStatuslineCommand(
     void touchStatuslineHeartbeat(projectDir, homeDir, logger)
   }
 
-  // Dev-mode conflict detection
+  const format = options.format ?? 'text'
+
+  // Dev-mode conflict detection.
+  //
+  // stdout here is the user's prompt line, so suppression stays invisible on
+  // it: text callers get the same blank line as before, and exit stays 0, both
+  // so a deferring statusline can never corrupt or error the prompt. The fact
+  // of suppression travels on stderr instead — see dev-mode-guard.ts, which
+  // owns that notice for every bail path.
+  //
+  // json is the exception, because it has no prompt line to protect and a bare
+  // newline is not parseable at all. It gets a valid envelope naming the state,
+  // in the same spirit as the `{ error: 'render_failed' }` fallback below.
   const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)
   if (devModeGuard === 'bail') {
-    stdout.write('\n') // Return empty statusline
+    stdout.write(format === 'json' ? `${JSON.stringify({ suppressed: 'dev-mode' })}\n` : '\n')
     return { exitCode: 0 }
   }
 
-  const format = options.format ?? 'text'
   const useColors = format === 'text'
   const startTime = performance.now()
 

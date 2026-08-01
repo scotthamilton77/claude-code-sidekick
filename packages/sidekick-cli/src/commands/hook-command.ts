@@ -535,7 +535,12 @@ export async function handleUnifiedHookCommand(
 
   logger.debug('Unified hook command invoked', { hookName, sessionId: hookInput.sessionId })
 
-  // Dev-mode conflict detection
+  // Dev-mode conflict detection.
+  //
+  // stdout stays '{}' and the exit code stays 0: that is the Claude Code
+  // "nothing to say" contract, and suppression is a legitimate configuration,
+  // not an error to surface in the transcript. The distinguishing signal goes
+  // to stderr instead — see dev-mode-guard.ts, which owns it for every bail.
   const devModeGuard = await checkDevModeConflict(projectRoot, forceDevMode, logger, hookName, runtime.homeDir)
   if (devModeGuard === 'bail') {
     stdout.write('{}\n')

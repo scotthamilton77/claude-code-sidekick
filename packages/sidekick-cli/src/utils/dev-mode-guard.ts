@@ -11,6 +11,17 @@
  * defers to dev-mode (bail) rather than risking a double-execution.
  * Use SIDEKICK_FORCE_PUBLISHED=1 to override when intentionally testing
  * the published bundle inside a dev-mode project.
+ *
+ * Every bail announces itself on stderr. Suppression is a legitimate state,
+ * not an error — so the exit code stays 0 and the caller still writes its
+ * protocol no-op ('{}' for hooks, a blank line for the statusline). But a
+ * no-op payload with exit 0 is byte-identical to a successful render of
+ * nothing, which makes suppression invisible to any script, harness, or
+ * human driving these commands directly. stderr is the one channel that
+ * resolves that: Claude Code reads stdout for the prompt line and never
+ * renders stderr, so a notice here is observable to a caller without ever
+ * touching the prompt. Emitted here rather than at the call sites so that
+ * one decision lives in one place and no future bail path can forget it.
  */
 import os from 'node:os'
 import type { Logger } from '@sidekick/core'
@@ -23,8 +34,30 @@ import { SetupStatusService, toErrorMessage, detectDevModeFromSettings } from '@
  */
 export type DevModeGuardResult = 'proceed' | 'bail'
 
-// Debounce the stderr breadcrumb to once per process (the log line is unconditional).
-let stderrWarned = false
+/**
+ * Stable prefix on every suppression notice. Scripts grep for this to tell a
+ * suppressed invocation from a successful empty one; keep it byte-stable.
+ */
+export const DEV_MODE_SUPPRESSION_PREFIX = '[sidekick] suppressed:'
+
+/**
+ * Announce a suppressed invocation on stderr — once per bail, never debounced.
+ *
+ * Not debounced on purpose: a caller that gets no notice cannot distinguish
+ * suppression from success, which is the exact defect this exists to close.
+ * One invocation, one notice.
+ *
+ * Never throws. A closed or broken stderr (EPIPE) must not turn a legitimate
+ * suppression into a crash — the statusline's job is to never break the
+ * prompt, and that outranks delivering the notice.
+ */
+function announceSuppression(callerLabel: string, reason: string, remedy: string): void {
+  try {
+    process.stderr.write(`${DEV_MODE_SUPPRESSION_PREFIX} ${callerLabel} did not run — ${reason}. ${remedy}\n`)
+  } catch {
+    // Intentionally ignored; see above.
+  }
+}
 
 /**
  * Check for dev-mode conflicts and auto-correct the devMode flag if needed.
@@ -94,6 +127,11 @@ export async function checkDevModeConflict(
       caller: callerLabel,
       devMode,
     })
+    announceSuppression(
+      callerLabel,
+      'dev-mode is active, so this published-bundle invocation is deferring to the dev-mode hooks',
+      'Pass --force-dev-mode to run it anyway.'
+    )
     return 'bail'
   }
 
@@ -104,13 +142,11 @@ export async function checkDevModeConflict(
     logger.warn(`Dev-mode hooks installed but ${reason}; ${callerLabel} deferring to dev-mode (fail-closed)`, {
       caller: callerLabel,
     })
-    if (!stderrWarned) {
-      stderrWarned = true
-      process.stderr.write(
-        `[sidekick] dev-mode hooks installed but ${reason}; published bundle is deferring. ` +
-          `Run 'sidekick doctor --only=build-identity' to inspect.\n`
-      )
-    }
+    announceSuppression(
+      callerLabel,
+      `dev-mode hooks are installed but ${reason}, so the published bundle is deferring (fail-closed)`,
+      "Run 'sidekick doctor --only=build-identity' to inspect, or pass --force-dev-mode."
+    )
     return 'bail'
   }
 

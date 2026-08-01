@@ -899,6 +899,20 @@ export async function runDoctor(
           const pluginIcon = getPluginStatusIcon(status)
           const pluginLabel = getPluginStatusLabel(status)
           stdout.write(`${pluginIcon} Plugin: ${pluginLabel}\n`)
+
+          // Stays a neutral bullet, not a warning: running both channels is a
+          // real configuration a developer chooses, and the hooks resolve it
+          // correctly on their own. What the bare label does not say is the
+          // consequence a human hits by hand — `sidekick statusline` typed at
+          // a shell renders nothing, because the plugin-channel invocation
+          // defers. Naming it here is the difference between a state and a
+          // mystery.
+          if (status === 'both') {
+            stdout.write(
+              '  Dev-mode hooks win. Plugin-channel invocations defer and emit nothing on stdout;\n' +
+                '  they say so on stderr. Add --force-dev-mode to run a command directly.\n'
+            )
+          }
         }
 
         if (shouldRun('liveness') && isPluginPresent(status)) {

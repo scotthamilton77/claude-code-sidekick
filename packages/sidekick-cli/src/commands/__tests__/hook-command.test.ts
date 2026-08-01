@@ -406,6 +406,7 @@ import { Writable } from 'node:stream'
 import { vi, beforeEach, afterEach } from 'vitest'
 import type { ParsedHookInput } from '@sidekick/types'
 import { handleUnifiedHookCommand } from '../hook-command.js'
+import { DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 // Hoisted mocks
 const {
@@ -896,6 +897,11 @@ describe('handleUnifiedHookCommand', () => {
 
     test('returns empty response when devMode is true and forceDevMode not passed', async () => {
       mockGetDevMode.mockResolvedValue(true)
+      const stderrLines: string[] = []
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+        stderrLines.push(String(chunk))
+        return true
+      })
 
       const stdout = new CollectingWritable()
       const result = await handleUnifiedHookCommand('SessionStart', baseOptions, mockLogger, stdout)
@@ -911,6 +917,11 @@ describe('handleUnifiedHookCommand', () => {
         'Dev-mode active, SessionStart bailing early (let dev-mode hooks win)',
         expect.objectContaining({ caller: 'SessionStart' })
       )
+      // sidekick-6sjj: '{}' + exit 0 is the Claude Code no-op contract and is
+      // indistinguishable from a hook that ran and had nothing to say. stderr
+      // is what tells a direct caller which of the two happened.
+      expect(stderrLines.find((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))).toContain('SessionStart')
+      vi.mocked(process.stderr.write).mockRestore()
     })
 
     test('proceeds normally when devMode is true but forceDevMode flag is true', async () => {
