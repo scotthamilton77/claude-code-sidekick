@@ -29,7 +29,7 @@
  */
 
 import { config as loadDotenv } from 'dotenv'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -531,8 +531,13 @@ function loadEnvFiles(homeDir: string, projectRoot?: string): void {
 /**
  * Map environment variables to config structure.
  * Uses SIDEKICK_* prefix with underscore-to-path mapping.
+ *
+ * Exported so that surfaces which report where a value came from can name the
+ * environment as a layer instead of mis-attributing it to the bundled defaults.
+ * Callers that want the `.env` files applied first must run through
+ * `loadConfig`/`createConfigService`, which populate `process.env`.
  */
-function envToConfig(env: NodeJS.ProcessEnv): Record<string, Record<string, unknown>> {
+export function envToConfig(env: NodeJS.ProcessEnv): Record<string, Record<string, unknown>> {
   const result: Record<string, Record<string, unknown>> = {}
 
   // Define explicit mappings for environment variables
@@ -805,6 +810,53 @@ export interface ConfigService {
   sources: string[]
 }
 
+/** Directory, relative to an asset cascade layer, holding per-feature defaults. */
+const FEATURE_DEFAULTS_DIR = 'defaults/features'
+
+/** Filename suffix that marks a per-feature defaults file. */
+const FEATURE_DEFAULTS_SUFFIX = '.defaults.yaml'
+
+/**
+ * A feature name is an identifier, never a path fragment.
+ *
+ * `FeaturesConfigSchema` is a `z.record(z.string(), ...)`, so a feature name is
+ * whatever a YAML key happened to be, and the name is interpolated straight
+ * into a relative asset path. Two untrusted sources reach it: keys read from
+ * `features.yaml`, which is committable and therefore attacker-chosen in a
+ * cloned repository, and the first segment of a `config get features.<name>`
+ * dot-path. Without this constraint a name of `../../..` escapes the asset
+ * cascade entirely.
+ *
+ * `.` is excluded along with the separators: `..` is the traversal primitive,
+ * and a name containing a dot could never be addressed through a dot-path
+ * anyway, since `parseDotPath` splits on exactly that character.
+ */
+const FEATURE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+
+/** Whether a string is usable as a feature name. See {@link FEATURE_NAME_PATTERN}. */
+export function isValidFeatureName(featureName: string): boolean {
+  return FEATURE_NAME_PATTERN.test(featureName)
+}
+
+/**
+ * Relative asset path of a feature's bundled defaults file, or null when the
+ * name is not a valid feature identifier.
+ *
+ * Per-feature defaults deliberately do NOT live in `features.defaults.yaml`
+ * (see {@link EXTERNAL_DEFAULTS_FILES}), which is why loading the four domain
+ * files is not enough to know a feature's effective configuration.
+ *
+ * Returning null rather than a path is what makes the unsafe lookup
+ * unrepresentable: this is the only place a feature name becomes a path, so a
+ * caller that cannot get a string cannot reach the filesystem with one.
+ */
+export function featureDefaultsAssetPath(featureName: string): string | null {
+  if (!isValidFeatureName(featureName)) {
+    return null
+  }
+  return `${FEATURE_DEFAULTS_DIR}/${featureName}${FEATURE_DEFAULTS_SUFFIX}`
+}
+
 /**
  * Load feature defaults from YAML.
  * The YAML file is expected to have nested structure: { enabled, settings }.
@@ -819,7 +871,15 @@ function loadFeatureDefaults(
     return null
   }
 
-  const filePath = `defaults/features/${featureName}.defaults.yaml`
+  const filePath = featureDefaultsAssetPath(featureName)
+  if (filePath === null) {
+    // Not an error: a feature the user named oddly simply ships no bundled
+    // defaults, and its own config below still applies. Throwing here would let
+    // one junk key in `features.yaml` take down `config get features`.
+    logger?.debug('loadFeatureDefaults: not a valid feature name, no bundled defaults', { featureName })
+    return null
+  }
+
   const resolvedPath = assets.resolvePath(filePath)
   logger?.debug('loadFeatureDefaults: resolving YAML', {
     featureName,
@@ -844,6 +904,135 @@ function loadFeatureDefaults(
     settings: validated.settings,
   })
   return validated
+}
+
+/**
+ * Names of every feature that ships a bundled defaults file, across all asset
+ * cascade layers.
+ *
+ * A feature exists as far as configuration is concerned if it has bundled
+ * defaults, whether or not the user has ever written a line about it — so this
+ * is the only way to enumerate the features domain without hard-coding names.
+ * Layers are unioned rather than shadowed: a layer that adds a feature adds it,
+ * and one that overrides an existing file changes that feature's values (which
+ * `resolveYaml` already handles), not the set of names.
+ */
+export function listBundledFeatureNames(assets?: AssetResolver): string[] {
+  if (!assets) {
+    return []
+  }
+
+  const names = new Set<string>()
+  for (const layer of assets.cascadeLayers) {
+    const dir = join(layer, FEATURE_DEFAULTS_DIR)
+    if (!existsSync(dir)) {
+      continue
+    }
+    for (const entry of readdirSync(dir)) {
+      if (!entry.endsWith(FEATURE_DEFAULTS_SUFFIX)) {
+        continue
+      }
+      const name = entry.slice(0, -FEATURE_DEFAULTS_SUFFIX.length)
+      // Never advertise a name that cannot be resolved back to its own file
+      // (`..defaults.yaml` would yield `.`), which keeps the null branch in
+      // `resolveFeaturesConfig` genuinely unreachable for enumerated names.
+      if (isValidFeatureName(name)) {
+        names.add(name)
+      }
+    }
+  }
+
+  return [...names].sort()
+}
+
+/**
+ * Resolve one feature's effective configuration: bundled per-feature defaults
+ * with the cascade-loaded user config merged on top.
+ *
+ * This is the single definition of what a feature's configuration IS. Every
+ * surface that answers that question — the runtime accessor
+ * {@link ConfigService.getFeature} and `configGet`'s reporting of the features
+ * domain — must route through here, or a reporting surface can disagree with
+ * the code it claims to describe.
+ *
+ * Returns null when the feature is unknown to both sides: no bundled defaults
+ * file and nothing in the user's config. Callers that must return a value for
+ * any name substitute `{ enabled: true, settings: {} }`; callers that report
+ * what exists use the null to say "no such feature".
+ */
+export function resolveFeatureConfig(
+  featureName: string,
+  features: FeaturesConfig,
+  assets?: AssetResolver,
+  logger?: Logger
+): FeatureConfig | null {
+  const externalDefaults = loadFeatureDefaults(featureName, assets, logger)
+  const userConfig = features[featureName]
+
+  logger?.debug('resolveFeatureConfig: loaded configs', {
+    featureName,
+    hasExternalDefaults: !!externalDefaults,
+    hasUserConfig: !!userConfig,
+    externalSettings: externalDefaults?.settings,
+    userSettings: userConfig?.settings,
+  })
+
+  if (!externalDefaults && !userConfig) {
+    logger?.debug('resolveFeatureConfig: feature unknown to defaults and user config', { featureName })
+    return null
+  }
+
+  if (!externalDefaults) {
+    logger?.debug('resolveFeatureConfig: user config only', { featureName, settings: userConfig.settings })
+    return userConfig
+  }
+
+  if (!userConfig) {
+    logger?.debug('resolveFeatureConfig: external defaults only', {
+      featureName,
+      settings: externalDefaults.settings,
+    })
+    return externalDefaults
+  }
+
+  const mergedSettings = deepMerge(externalDefaults.settings, userConfig.settings)
+
+  logger?.debug('resolveFeatureConfig: merged config', { featureName, mergedSettings })
+
+  return {
+    // User enabled takes precedence if explicitly set
+    enabled: userConfig.enabled,
+    settings: mergedSettings,
+  }
+}
+
+/**
+ * Resolve the whole features domain: every feature known to the bundled
+ * defaults or to the user's config, each with defaults and user config merged.
+ *
+ * Note this is NOT what `loadConfig().features` returns. That is the raw
+ * cascade of the `features` domain files, which is empty for a feature the user
+ * has never overridden even though the feature is fully configured by its
+ * bundled defaults.
+ */
+export function resolveFeaturesConfig(
+  features: FeaturesConfig,
+  assets?: AssetResolver,
+  logger?: Logger
+): FeaturesConfig {
+  const names = [...new Set([...Object.keys(features), ...listBundledFeatureNames(assets)])].sort()
+
+  const resolved: Record<string, FeatureConfig> = {}
+  for (const name of names) {
+    const featureConfig = resolveFeatureConfig(name, features, assets, logger)
+    // Unreachable for these names — each came from one of the two sides
+    // resolveFeatureConfig consults — but keeps the null contract honoured.
+    if (featureConfig) {
+      resolved[name] = featureConfig
+    }
+  }
+
+  return resolved
 }
 
 export function createConfigService(options: ConfigServiceOptions): ConfigService {
@@ -907,54 +1096,10 @@ export function createConfigService(options: ConfigServiceOptions): ConfigServic
       return config
     },
     getFeature<T = Record<string, unknown>>(name: string): FeatureConfig & { settings: T } {
-      // Load external feature defaults (if available)
-      const externalDefaults = loadFeatureDefaults(name, assets, logger)
-
-      // Get user/project feature config
-      const userConfig = config.features[name]
-
-      logger?.debug('getFeature: loaded configs', {
-        featureName: name,
-        hasExternalDefaults: !!externalDefaults,
-        hasUserConfig: !!userConfig,
-        externalSettings: externalDefaults?.settings,
-        userSettings: userConfig?.settings,
-      })
-
-      // If no external defaults and no user config, return standard defaults
-      if (!externalDefaults && !userConfig) {
-        logger?.debug('getFeature: returning empty defaults (no external, no user)', { featureName: name })
-        return { enabled: true, settings: {} } as FeatureConfig & { settings: T }
-      }
-
-      // If no external defaults, return user config as-is
-      if (!externalDefaults) {
-        logger?.debug('getFeature: returning user config only', { featureName: name, settings: userConfig?.settings })
-        return userConfig as FeatureConfig & { settings: T }
-      }
-
-      // If no user config, return external defaults
-      if (!userConfig) {
-        logger?.debug('getFeature: returning external defaults only', {
-          featureName: name,
-          settings: externalDefaults.settings,
-        })
-        return externalDefaults as FeatureConfig & { settings: T }
-      }
-
-      // Deep merge: external defaults as base, user config as override
-      const mergedSettings = deepMerge(externalDefaults.settings, userConfig.settings)
-
-      logger?.debug('getFeature: returning merged config', {
-        featureName: name,
-        mergedSettings,
-      })
-
-      return {
-        // User enabled takes precedence if explicitly set
-        enabled: userConfig.enabled,
-        settings: mergedSettings,
-      } as FeatureConfig & { settings: T }
+      // An unknown feature still gets a usable config here: callers index into
+      // `.settings` unconditionally and treat a feature as enabled by default.
+      const resolved = resolveFeatureConfig(name, config.features, assets, logger) ?? { enabled: true, settings: {} }
+      return resolved as FeatureConfig & { settings: T }
     },
     sources,
   }

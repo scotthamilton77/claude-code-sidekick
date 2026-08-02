@@ -267,4 +267,74 @@ daemon:
       expect(data).toEqual({ source: 'project', value: 2 })
     })
   })
+
+  describe('cascade layer containment', () => {
+    /**
+     * `join` normalises `..` rather than refusing it, so before this was
+     * enforced any caller that built a relative path out of runtime data — a
+     * feature name from `features.yaml`, a reminder id from session state —
+     * handed the caller a read of any file on disk.
+     */
+    beforeEach(() => {
+      writeFileSync(join(tempRoot, 'outside-every-layer.txt'), 'SECRET')
+    })
+
+    // `join` clamps at the filesystem root, so climbing far enough and then
+    // descending by absolute path reaches the target from any layer depth.
+    const climbToAbsolute = `${'../'.repeat(40)}${tempRoot.slice(1)}/outside-every-layer.txt`
+
+    test.each([
+      ['parent of a layer', '../../outside-every-layer.txt'],
+      ['far above every layer', climbToAbsolute],
+      ['escape hidden mid-path', 'prompts/../../../outside-every-layer.txt'],
+      ['the layer directory itself', ''],
+    ])('refuses to resolve %s', (_label, relativePath) => {
+      const resolver = createAssetResolver({
+        defaultAssetsDir,
+        projectRoot: join(tempRoot, 'project'),
+        homeDir: join(tempRoot, 'home'),
+      })
+
+      expect(resolver.resolvePath(relativePath)).toBeNull()
+      expect(resolver.resolve(relativePath)).toBeNull()
+    })
+
+    test('an escaping path is indistinguishable from a missing one', () => {
+      // Not merely "does not return the content": a distinct error would still
+      // tell the caller whether the out-of-bounds file exists.
+      const resolver = createAssetResolver({
+        defaultAssetsDir,
+        projectRoot: join(tempRoot, 'project'),
+        homeDir: join(tempRoot, 'home'),
+      })
+
+      expect(resolver.resolve('../outside-every-layer.txt')).toBe(resolver.resolve('../no-such-file-at-all.txt'))
+    })
+
+    test('a name that merely starts with dots is still resolved', () => {
+      // The containment check must reject the `..` path *segment*, not any name
+      // whose first characters happen to be dots.
+      writeFileSync(join(defaultAssetsDir, 'prompts', '..leading-dots.txt'), 'Legitimate')
+
+      const resolver = createAssetResolver({
+        defaultAssetsDir,
+        projectRoot: join(tempRoot, 'project'),
+        homeDir: join(tempRoot, 'home'),
+      })
+
+      expect(resolver.resolve('prompts/..leading-dots.txt')).toBe('Legitimate')
+    })
+
+    test('an ordinary nested asset path is unaffected', () => {
+      writeFileSync(join(defaultAssetsDir, 'prompts', 'nested.txt'), 'Still here')
+
+      const resolver = createAssetResolver({
+        defaultAssetsDir,
+        projectRoot: join(tempRoot, 'project'),
+        homeDir: join(tempRoot, 'home'),
+      })
+
+      expect(resolver.resolve('prompts/nested.txt')).toBe('Still here')
+    })
+  })
 })

@@ -23,7 +23,7 @@ import { parse as parseJsonc } from 'jsonc-parser'
 import { existsSync, readFileSync } from 'node:fs'
 import { parse as parseYaml } from 'yaml'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { toErrorMessage } from './error-utils.js'
 import { claudeConfigDir } from './claude-paths.js'
 
@@ -87,13 +87,40 @@ export interface CascadingResolver {
  * @param options - Configuration with explicit cascade layers
  * @returns A resolver that searches layers in priority order
  */
+/**
+ * Whether a resolved path is still inside the cascade layer it was built from.
+ *
+ * `join` normalises `..` away rather than refusing it, so `join(layer, '../x')`
+ * silently produces a sibling of the layer. Every asset lookup is a *relative*
+ * path by contract, so a result that leaves its layer never had an answer to
+ * give — enforcing that here means no caller can turn a name it read from
+ * config, session state or a CLI argument into a read of an arbitrary file.
+ *
+ * Symlinks are deliberately not followed: `relative` is lexical, and resolving
+ * real paths on every lookup would break asset directories that are legitimately
+ * symlinked. A symlink planted inside a cascade layer is a separate primitive
+ * from the one this closes.
+ */
+function isContainedInLayer(layer: string, candidate: string): boolean {
+  const rel = relative(layer, candidate)
+  // '' means the candidate IS the layer directory, which is not a file.
+  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)
+}
+
 export function createCascadingResolver(options: CascadingResolverOptions): CascadingResolver {
   const { cascadeLayers } = options
 
   // Search layers in reverse order (highest priority first)
   const findFile = (relativePath: string): string | null => {
     for (let i = cascadeLayers.length - 1; i >= 0; i--) {
-      const fullPath = join(cascadeLayers[i], relativePath)
+      const layer = cascadeLayers[i]
+      const fullPath = join(layer, relativePath)
+      if (!isContainedInLayer(layer, fullPath)) {
+        // Reported as "not found" rather than thrown: an escaping path has no
+        // asset behind it, and a distinct error would itself tell the caller
+        // whether the out-of-bounds file exists.
+        continue
+      }
       if (existsSync(fullPath)) {
         return fullPath
       }
