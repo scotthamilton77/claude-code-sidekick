@@ -239,9 +239,19 @@ function isDevModeEnabled(settings: ClaudeSettings): boolean {
   return allEntries.some((entry) => entry?.hooks.some((h) => isDevHookCommand(h.command)))
 }
 
-/** Whether any entry in `entries` already points at `command`. */
+/**
+ * Whether any entry in `entries` already registers `command`.
+ *
+ * A Claude Code hook entry may hold several hooks in its `hooks` array, so this
+ * scans every hook of every entry — matching how isDevModeEnabled, doDisable and
+ * doStatus read the same structure. Inspecting only `hooks[0]` made enable the
+ * odd one out: a dev-sidekick hook sitting at a non-zero index read as absent,
+ * so hasAllDevHooks reported a complete install as partial and the top-up loop
+ * appended a second copy of a hook that was already installed. For the ordinary
+ * one-hook-per-entry shape this is identical to the old `hooks[0]` check.
+ */
 function hasHookEntry(entries: HookEntry[] | undefined, command: string): boolean {
-  return (entries ?? []).some((e) => e.hooks[0]?.command === command)
+  return (entries ?? []).some((e) => e.hooks.some((h) => h.command === command))
 }
 
 /**

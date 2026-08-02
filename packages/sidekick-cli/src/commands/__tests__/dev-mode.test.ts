@@ -282,6 +282,70 @@ describe('handleDevModeCommand', () => {
       expect(stdout.data).toContain('already enabled')
     })
 
+    // A Claude Code hook entry may hold more than one hook in its `hooks` array —
+    // e.g. after another tool's hook is merged into the same entry. The dev-sidekick
+    // hook is then not necessarily at index 0. enable must recognise it there,
+    // exactly as isDevModeEnabled/doDisable/doStatus already do.
+    test('recognises an installed dev hook that is not first in its entry (no re-install)', async () => {
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+
+      // Derive the fixture from a real install so it tracks HOOK_CONFIG automatically.
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      const installed = JSON.parse(await readFile(settingsPath, 'utf-8'))
+
+      // Push every dev hook behind a co-located foreign hook in the same entry.
+      for (const entries of Object.values(installed.hooks)) {
+        for (const entry of entries) {
+          entry.hooks.unshift({ type: 'command', command: 'echo other-tool' })
+        }
+      }
+      await writeFile(settingsPath, JSON.stringify(installed, null, 2))
+      const before = await readFile(settingsPath, 'utf-8')
+      stdout.data = ''
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).toContain('already enabled')
+      // Short-circuited before any write: byte-identical, no duplicate appended.
+      expect(await readFile(settingsPath, 'utf-8')).toBe(before)
+
+      const after = JSON.parse(await readFile(settingsPath, 'utf-8'))
+      expect(after.hooks.SessionStart).toHaveLength(1)
+      expect(after.hooks.SessionStart[0].hooks).toHaveLength(2)
+    })
+
+    test('does not duplicate a non-first dev hook while topping up a partial install', async () => {
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
+      const foreignHook = { type: 'command', command: 'echo other-tool' }
+      const devSessionStart = { type: 'command', command: `${devHooksPath}/session-start` }
+
+      // Only SessionStart is wired, and its dev hook sits second in the entry.
+      // Every other hook type is missing, so enable takes the top-up path rather
+      // than the "already enabled" short-circuit — exercising hasHookEntry's
+      // other call site.
+      await writeFile(
+        settingsPath,
+        JSON.stringify({ hooks: { SessionStart: [{ hooks: [foreignHook, devSessionStart] }] } }, null, 2)
+      )
+
+      const first = await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(first.exitCode).toBe(0)
+      // Idempotent under this entry shape too: a second run must not drift.
+      const second = await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(second.exitCode).toBe(0)
+
+      const settings = JSON.parse(await readFile(settingsPath, 'utf-8'))
+
+      // The pre-existing entry is left exactly as it was — not duplicated, not reordered.
+      expect(settings.hooks.SessionStart).toHaveLength(1)
+      expect(settings.hooks.SessionStart[0].hooks).toEqual([foreignHook, devSessionStart])
+      // Genuinely missing hooks were still added.
+      expect(settings.hooks.SubagentStart).toHaveLength(1)
+      expect(settings.hooks.SubagentStart[0].hooks[0].command).toBe(`${devHooksPath}/subagent-start`)
+    })
+
     test('sets devMode flag to true in project setup-status.json', async () => {
       const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
 
@@ -484,6 +548,48 @@ describe('handleDevModeCommand', () => {
         expect(settings.hooks?.SubagentStop).toBeUndefined()
       } catch {
         // File was deleted (empty settings) — also proves removal.
+      }
+    })
+
+    // Companion to the enable-side non-first-hook tests: status and disable must
+    // agree with enable about what "installed" means for a multi-hook entry.
+    // Deliberately silent on the fate of the co-located foreign hook — doDisable
+    // drops the whole entry, which is pre-existing behaviour this test does not
+    // set out to bless either way.
+    test('status reports and disable removes a dev hook that is not first in its entry', async () => {
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
+      await writeFile(
+        settingsPath,
+        JSON.stringify({
+          hooks: {
+            SessionStart: [
+              {
+                hooks: [
+                  { type: 'command', command: 'echo other-tool' },
+                  { type: 'command', command: `${devHooksPath}/session-start` },
+                ],
+              },
+            ],
+          },
+        })
+      )
+
+      const statusResult = await handleDevModeCommand('status', tempDir, logger, stdout)
+      expect(statusResult.exitCode).toBe(0)
+      expect(stdout.data).toContain('ENABLED')
+      expect(stdout.data).toContain('dev-sidekick/session-start')
+      stdout.data = ''
+
+      const disableResult = await handleDevModeCommand('disable', tempDir, logger, stdout)
+      expect(disableResult.exitCode).toBe(0)
+      expect(stdout.data).not.toMatch(/not currently enabled/i)
+
+      try {
+        const content = await readFile(settingsPath, 'utf-8')
+        expect(content).not.toContain('dev-sidekick')
+      } catch {
+        // File removed because nothing was left — also proves removal.
       }
     })
 
