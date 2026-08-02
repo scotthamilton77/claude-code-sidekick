@@ -19,6 +19,21 @@ import * as fixturesViaSrc from '../../../testing-fixtures/src/index'
 import * as typesViaSrc from '../../../types/src/index'
 
 /**
+ * Every manifest field npm and pnpm install dependencies from. `dependencies` and
+ * `devDependencies` are not the whole set: pnpm honours `workspace:` ranges in
+ * `peerDependencies` and `optionalDependencies` too, so a workspace package
+ * introduced under either would resolve through `dist` with this guard still
+ * green — precisely the blindness the guard exists to prevent.
+ */
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const
+
+type Manifest = Partial<Record<(typeof DEPENDENCY_FIELDS)[number], Record<string, string>>>
+
+function readManifest(): Manifest {
+  return JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as Manifest
+}
+
+/**
  * The daemon suite must exercise its workspace dependencies' *source*, not their
  * compiled `dist/` output.
  *
@@ -55,22 +70,34 @@ describe('workspace dependency resolution', () => {
     })
   }
 
-  it('covers every workspace dependency declared in package.json', () => {
-    const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>
-      devDependencies?: Record<string, string>
-    }
-
-    const declared = Object.entries({
-      ...manifest.dependencies,
-      ...manifest.devDependencies,
-    })
-      .filter(([name, range]) => name.startsWith('@sidekick/') && range.startsWith('workspace:'))
-      .map(([name]) => name)
-      .sort()
+  it('covers every workspace dependency, in every dependency field', () => {
+    const declared = [
+      ...new Set(
+        DEPENDENCY_FIELDS.flatMap((field) => Object.entries(readManifest()[field] ?? {}))
+          // `workspace:` is what makes a dependency a workspace dependency, whatever its
+          // name — not every package in this workspace is `@sidekick/`-scoped. Filtering
+          // entry-by-entry rather than merging the fields first also means a package
+          // declared `workspace:*` in one field and a registry range in another still
+          // counts; a merge would let field order decide.
+          .filter(([, range]) => range.startsWith('workspace:'))
+          .map(([name]) => name)
+      ),
+    ].sort()
 
     // A new workspace dependency added without a `src` alias would silently
     // reintroduce dist-backed testing, so require it to be covered above.
     expect(Object.keys(casesByPackage).sort()).toEqual(declared)
+  })
+
+  // The check above is only as wide as DEPENDENCY_FIELDS. Should npm or pnpm grow
+  // another dependency field — or should someone add `bundleDependencies` here —
+  // failing loudly beats silently not looking at it, which is how this guard came
+  // to read `dependencies` and `devDependencies` alone in the first place.
+  it('knows about every dependency field the manifest declares', () => {
+    const unrecognised = Object.keys(readManifest())
+      .filter((field) => field.toLowerCase().endsWith('dependencies'))
+      .filter((field) => !(DEPENDENCY_FIELDS as readonly string[]).includes(field))
+
+    expect(unrecognised).toEqual([])
   })
 })
