@@ -51,18 +51,21 @@ vi.mock('@sidekick/feature-statusline', async (importOriginal) => {
   }
 })
 
-// Mock @sidekick/core to avoid SetupStatusService spawning subprocesses
+// Mock @sidekick/core to avoid SetupStatusService spawning subprocesses.
+// getDevMode is hoisted so the dev-mode suppression suite below can flip it on.
+const { mockGetDevMode } = vi.hoisted(() => ({ mockGetDevMode: vi.fn() }))
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
     ...actual,
     SetupStatusService: vi.fn().mockImplementation(function () {
-      return { getDevMode: vi.fn().mockResolvedValue(false) }
+      return { getDevMode: mockGetDevMode, setDevMode: vi.fn() }
     }),
   }
 })
 
 import { handleStatuslineCommand } from '../statusline'
+import { DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 describe('handleStatuslineCommand', () => {
   let stdout: CollectingWritable
@@ -75,6 +78,9 @@ describe('handleStatuslineCommand', () => {
     // Reset existsSync (clearAllMocks doesn't reset implementation)
     mockExistsSync.mockReset()
     mockExistsSync.mockReturnValue(true)
+    // Default: dev-mode off, so the guard proceeds and every other suite renders.
+    mockGetDevMode.mockReset()
+    mockGetDevMode.mockResolvedValue(false)
   })
 
   describe('successful render', () => {
@@ -133,6 +139,71 @@ describe('handleStatuslineCommand', () => {
       const result = await handleStatuslineCommand('/project', logger, stdout)
 
       expect(result.exitCode).toBe(0)
+    })
+  })
+
+  /**
+   * A plugin-channel statusline inside a dev-mode project defers to the
+   * dev-mode hooks. Prompt-line safety shapes what it may say about that:
+   * stdout keeps getting a harmless blank and the exit code stays 0, so the
+   * notice goes to stderr instead. dev-mode-guard.ts explains why that is the
+   * only channel left.
+   */
+  describe('dev-mode suppression is observable', () => {
+    let stderrLines: string[]
+
+    beforeEach(() => {
+      mockGetDevMode.mockResolvedValue(true) // plugin invocation inside a dev-mode project
+      stderrLines = []
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+        stderrLines.push(String(chunk))
+        return true
+      })
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const notice = (): string | undefined => stderrLines.find((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))
+
+    test('leaves the prompt line untouched but announces suppression on stderr', async () => {
+      const result = await handleStatuslineCommand('/project', logger, stdout)
+
+      // Prompt-line safety, unchanged: blank output, exit 0, no render.
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).toBe('\n')
+      expect(mockRender).not.toHaveBeenCalled()
+
+      // ...and yet a caller can still tell this apart from a successful render
+      // of an empty statusline.
+      expect(notice()).toBeDefined()
+      expect(notice()).toContain('statusline')
+    })
+
+    test('emits a parseable envelope naming the state in json format', async () => {
+      const result = await handleStatuslineCommand('/project', logger, stdout, { format: 'json' })
+
+      expect(result.exitCode).toBe(0)
+      // A bare newline is not JSON at all — a machine caller could only tell
+      // suppression from success by crashing.
+      expect(JSON.parse(stdout.data.trim())).toEqual({ suppressed: 'dev-mode' })
+    })
+
+    test('renders normally when --force-dev-mode identifies a dev-mode invocation', async () => {
+      mockRender.mockResolvedValue({
+        text: '🛠 dev | [Seven of Nine]',
+        displayMode: 'active',
+        staleData: false,
+        viewModel: { tokenUsageActual: '0', tokenUsageEffective: '0' },
+      })
+
+      const result = await handleStatuslineCommand('/project', logger, stdout, { forceDevMode: true })
+
+      // The dev-sidekick wrappers pass this flag; that path must not change.
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).toContain('🛠 dev')
+      expect(notice()).toBeUndefined()
     })
   })
 

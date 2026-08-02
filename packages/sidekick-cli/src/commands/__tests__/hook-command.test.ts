@@ -406,6 +406,7 @@ import { Writable } from 'node:stream'
 import { vi, beforeEach, afterEach } from 'vitest'
 import type { ParsedHookInput } from '@sidekick/types'
 import { handleUnifiedHookCommand } from '../hook-command.js'
+import { DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 // Hoisted mocks
 const {
@@ -890,9 +891,26 @@ describe('handleUnifiedHookCommand', () => {
   })
 
   describe('devMode-based conflict detection', () => {
+    // The stderr spy lives in beforeEach/afterEach rather than inline in the one
+    // test that reads it, so the restore cannot be skipped by a failing
+    // assertion. An unrestored process.stderr.write would silently swallow
+    // stderr for every later test in the file.
+    let stderrLines: string[]
+
     beforeEach(() => {
       mockGetSetupState.mockResolvedValue('healthy')
+      stderrLines = []
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+        stderrLines.push(String(chunk))
+        return true
+      })
     })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const notice = (): string | undefined => stderrLines.find((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))
 
     test('returns empty response when devMode is true and forceDevMode not passed', async () => {
       mockGetDevMode.mockResolvedValue(true)
@@ -911,6 +929,12 @@ describe('handleUnifiedHookCommand', () => {
         'Dev-mode active, SessionStart bailing early (let dev-mode hooks win)',
         expect.objectContaining({ caller: 'SessionStart' })
       )
+      // '{}' + exit 0 is the Claude Code no-op contract, indistinguishable from
+      // a hook that ran and had nothing to say; stderr is what separates them.
+      // Asserted defined before it is read, so a missing notice — the regression
+      // this test guards — fails readably instead of as a TypeError.
+      expect(notice()).toBeDefined()
+      expect(notice()).toContain('SessionStart')
     })
 
     test('proceeds normally when devMode is true but forceDevMode flag is true', async () => {

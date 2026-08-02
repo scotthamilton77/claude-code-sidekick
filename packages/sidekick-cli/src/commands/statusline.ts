@@ -23,7 +23,7 @@ import {
   touchStatuslineHeartbeat,
   type EventLogContext,
 } from '@sidekick/core'
-import { checkDevModeConflict } from '../utils/dev-mode-guard.js'
+import { checkDevModeConflict, DEV_MODE_SUPPRESSED_JSON } from '../utils/dev-mode-guard.js'
 // Re-export for use by CLI
 export type { ClaudeCodeStatusInput } from '@sidekick/feature-statusline'
 import type { ClaudeCodeStatusInput } from '@sidekick/feature-statusline'
@@ -282,14 +282,25 @@ export async function handleStatuslineCommand(
     void touchStatuslineHeartbeat(projectDir, homeDir, logger)
   }
 
-  // Dev-mode conflict detection
+  const format = options.format ?? 'text'
+
+  // Dev-mode conflict detection.
+  //
+  // stdout here is the user's prompt line, so suppression stays invisible on
+  // it: text callers get the same blank line as before, and exit stays 0, both
+  // so a deferring statusline can never corrupt or error the prompt. The fact
+  // of suppression travels on stderr instead — see dev-mode-guard.ts, which
+  // owns that notice and the one case where it cannot be delivered.
+  //
+  // json is the exception, because it has no prompt line to protect and a bare
+  // newline is not parseable at all. It gets a valid envelope naming the state,
+  // in the same spirit as the `{ error: 'render_failed' }` fallback below.
   const devModeGuard = await checkDevModeConflict(projectDir, options.forceDevMode, logger, 'statusline', homeDir)
   if (devModeGuard === 'bail') {
-    stdout.write('\n') // Return empty statusline
+    stdout.write(format === 'json' ? `${DEV_MODE_SUPPRESSED_JSON}\n` : '\n')
     return { exitCode: 0 }
   }
 
-  const format = options.format ?? 'text'
   const useColors = format === 'text'
   const startTime = performance.now()
 

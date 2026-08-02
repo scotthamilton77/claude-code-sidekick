@@ -1,10 +1,10 @@
 /**
  * Tests for shared dev-mode conflict detection guard.
  */
-import { describe, test, expect, vi, beforeEach } from 'vitest'
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createFakeLogger } from '@sidekick/testing-fixtures'
 import type { Logger } from '@sidekick/types'
-import { checkDevModeConflict } from '../../utils/dev-mode-guard.js'
+import { checkDevModeConflict, DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 // Track mock calls for SetupStatusService
 const mockGetDevMode = vi.fn()
@@ -27,13 +27,27 @@ vi.mock('@sidekick/core', async (importOriginal) => {
 
 describe('checkDevModeConflict', () => {
   let logger: Logger
+  // Captured so bail cases can assert the suppression notice and proceed cases
+  // can assert its absence; also keeps the notices out of the test report.
+  let stderrLines: string[]
+
+  const suppressionNotices = (): string[] => stderrLines.filter((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))
 
   beforeEach(() => {
     logger = createFakeLogger()
+    stderrLines = []
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      stderrLines.push(String(chunk))
+      return true
+    })
     mockGetDevMode.mockClear()
     mockSetDevMode.mockClear()
     mockDetectDevModeFromSettings.mockClear()
     mockDetectDevModeFromSettings.mockResolvedValue(false) // default: no dev markers present
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   describe('when forceDevMode is true (dev-mode hooks)', () => {
@@ -75,12 +89,16 @@ describe('checkDevModeConflict', () => {
   })
 
   describe('when forceDevMode is false/undefined (plugin hooks)', () => {
-    test('returns "bail" when devMode is active', async () => {
+    test('returns "bail" when devMode is active, and says so on stderr', async () => {
       mockGetDevMode.mockResolvedValue(true)
 
       const result = await checkDevModeConflict('/project', false, logger, 'test-hook')
 
       expect(result).toBe('bail')
+      // Without this the caller sees only a no-op payload and exit 0, which is
+      // indistinguishable from a successful empty render (sidekick-6sjj).
+      expect(suppressionNotices()).toHaveLength(1)
+      expect(suppressionNotices()[0]).toContain('test-hook')
     })
 
     test('returns "proceed" when devMode is not active', async () => {
@@ -89,6 +107,7 @@ describe('checkDevModeConflict', () => {
       const result = await checkDevModeConflict('/project', false, logger, 'test-hook')
 
       expect(result).toBe('proceed')
+      expect(suppressionNotices()).toHaveLength(0)
     })
 
     test('returns "proceed" when undefined (fail open)', async () => {
@@ -115,6 +134,7 @@ describe('checkDevModeConflict', () => {
       const result = await checkDevModeConflict('/project', false, logger, 'test-hook')
 
       expect(result).toBe('bail')
+      expect(suppressionNotices()).toHaveLength(1)
     })
   })
 })

@@ -53,6 +53,7 @@ import {
   getLivenessLabel,
   isPluginPresent,
 } from './helpers.js'
+import { DEV_MODE_SUPPRESSED_JSON, DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 // ============================================================================
 // Doctor Check Types & Constants
@@ -899,6 +900,28 @@ export async function runDoctor(
           const pluginIcon = getPluginStatusIcon(status)
           const pluginLabel = getPluginStatusLabel(status)
           stdout.write(`${pluginIcon} Plugin: ${pluginLabel}\n`)
+
+          // Stays a neutral bullet, not a warning: running both channels is a
+          // real configuration a developer chooses, and the hooks resolve it
+          // correctly on their own. What the bare label does not say is the
+          // consequence a human hits by hand — `sidekick statusline` typed at
+          // a shell renders nothing, because the plugin-channel invocation
+          // defers. Naming it here is the difference between a state and a
+          // mystery.
+          //
+          // The suppressed stdout differs per path, so enumerate rather than
+          // generalise. The envelope and the stderr prefix come from the guard's
+          // own constants, so this line cannot drift from what it describes.
+          if (status === 'both') {
+            stdout.write(
+              "  Dev-mode hooks win. Plugin-channel 'sidekick statusline' and 'sidekick hook' defer rather than run:\n" +
+                '  each exits 0 and writes a stand-in payload on stdout, never a rendered one — a blank line for the\n' +
+                `  statusline, '{}' for hooks, ${DEV_MODE_SUPPRESSED_JSON} for statusline --format=json. A deferral\n` +
+                `  also announces itself on stderr behind '${DEV_MODE_SUPPRESSION_PREFIX}', unless stderr is closed or\n` +
+                '  broken — then the notice is dropped rather than allowed to break the command.\n' +
+                '  Add --force-dev-mode to run a command directly.\n'
+            )
+          }
         }
 
         if (shouldRun('liveness') && isPluginPresent(status)) {

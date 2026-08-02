@@ -123,6 +123,7 @@ vi.mock('../helpers.js', async (importOriginal) => {
 })
 
 import { runDoctor } from '../doctor.js'
+import { DEV_MODE_SUPPRESSED_JSON, DEV_MODE_SUPPRESSION_PREFIX } from '../../../utils/dev-mode-guard.js'
 
 // ============================================================================
 // Test Helpers
@@ -576,6 +577,39 @@ describe('runDoctor', () => {
       const { stdout, getOutput } = createStdout()
       await runDoctor(projectDir, logger, stdout, { homeDir })
       expect(getOutput()).not.toContain('sidekick doctor --fix')
+    })
+
+    /**
+     * The consequence line is a claim about behaviour, so it is pinned to the
+     * behaviour: the envelope and the stderr prefix are asserted through the
+     * shared constants the suppressed paths actually write, not through copies
+     * of their current text.
+     */
+    it('names the stdout of every deferring path, including the json envelope', async () => {
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir })
+      const output = getOutput()
+
+      expect(output).toContain('blank line')
+      expect(output).toContain("'{}' for hooks")
+      expect(output).toContain(DEV_MODE_SUPPRESSED_JSON)
+      expect(output).toContain(DEV_MODE_SUPPRESSION_PREFIX)
+      expect(output).toContain('--force-dev-mode')
+
+      // No suppressed path is silent on stdout, so doctor must not claim one is.
+      expect(output).not.toContain('nothing on stdout')
+    })
+
+    // The notice is best-effort by design: a bail whose stderr refuses the write
+    // is silent. Doctor must not promise a notice it cannot guarantee, so the
+    // exception is named here rather than left to the reader.
+    it('qualifies the stderr promise instead of claiming every deferral announces itself', async () => {
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir })
+      const output = getOutput()
+
+      expect(output).toContain('unless stderr is closed or')
+      expect(output).not.toMatch(/every deferral/i)
     })
   })
 
