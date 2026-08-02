@@ -929,13 +929,10 @@ describe('handleUnifiedHookCommand', () => {
         'Dev-mode active, SessionStart bailing early (let dev-mode hooks win)',
         expect.objectContaining({ caller: 'SessionStart' })
       )
-      // sidekick-6sjj: '{}' + exit 0 is the Claude Code no-op contract and is
-      // indistinguishable from a hook that ran and had nothing to say. stderr
-      // is what tells a direct caller which of the two happened.
-      //
-      // Assert the notice exists before reading it. A missing notice IS the
-      // regression this test guards, so it has to fail as "expected defined,
-      // got undefined" and not as a TypeError from dereferencing find()'s miss.
+      // '{}' + exit 0 is the Claude Code no-op contract, indistinguishable from
+      // a hook that ran and had nothing to say; stderr is what separates them.
+      // Asserted defined before it is read, so a missing notice — the regression
+      // this test guards — fails readably instead of as a TypeError.
       expect(notice()).toBeDefined()
       expect(notice()).toContain('SessionStart')
     })

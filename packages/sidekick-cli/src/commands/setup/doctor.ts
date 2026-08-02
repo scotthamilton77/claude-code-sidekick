@@ -53,6 +53,7 @@ import {
   getLivenessLabel,
   isPluginPresent,
 } from './helpers.js'
+import { DEV_MODE_SUPPRESSED_JSON, DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
 // ============================================================================
 // Doctor Check Types & Constants
@@ -908,19 +909,16 @@ export async function runDoctor(
           // defers. Naming it here is the difference between a state and a
           // mystery.
           //
-          // Enumerate the stdout of every deferring path rather than
-          // generalising over them. `checkDevModeConflict` has exactly two
-          // callers — `statusline` and `hook` — and their three suppressed
-          // outputs are not the same shape: a blank line, '{}', and a JSON
-          // envelope. "emits nothing on stdout" was true of none of them, and
-          // a doctor that misdescribes a path is the same defect this notice
-          // exists to repair, one file over.
+          // The suppressed stdout differs per path, so enumerate rather than
+          // generalise. The envelope and the stderr prefix come from the guard's
+          // own constants, so this line cannot drift from what it describes.
           if (status === 'both') {
             stdout.write(
               "  Dev-mode hooks win. Plugin-channel 'sidekick statusline' and 'sidekick hook' defer rather than run:\n" +
                 '  each exits 0 and writes a stand-in payload on stdout, never a rendered one — a blank line for the\n' +
-                '  statusline, \'{}\' for hooks, {"suppressed":"dev-mode"} for statusline --format=json. Every deferral\n' +
-                "  also announces itself on stderr behind '[sidekick] suppressed:'.\n" +
+                `  statusline, '{}' for hooks, ${DEV_MODE_SUPPRESSED_JSON} for statusline --format=json. A deferral\n` +
+                `  also announces itself on stderr behind '${DEV_MODE_SUPPRESSION_PREFIX}', unless stderr is closed or\n` +
+                '  broken — then the notice is dropped rather than allowed to break the command.\n' +
                 '  Add --force-dev-mode to run a command directly.\n'
             )
           }

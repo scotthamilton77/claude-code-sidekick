@@ -143,15 +143,11 @@ describe('handleStatuslineCommand', () => {
   })
 
   /**
-   * sidekick-6sjj. When plugin mode and dev-mode are both active, a
-   * plugin-channel statusline defers to the dev-mode hooks. That is correct,
-   * and it must stay correct: stdout is the user's prompt line, so it keeps
-   * getting a harmless blank and the exit code stays 0.
-   *
-   * The cost of that safety is that suppression looks exactly like a
-   * successful render of nothing. stderr pays it — Claude Code never renders
-   * stderr into the prompt, so the notice is free of the safety constraint
-   * while still being one of the three channels a script can read.
+   * A plugin-channel statusline inside a dev-mode project defers to the
+   * dev-mode hooks. Prompt-line safety shapes what it may say about that:
+   * stdout keeps getting a harmless blank and the exit code stays 0, so the
+   * notice goes to stderr instead. dev-mode-guard.ts explains why that is the
+   * only channel left.
    */
   describe('dev-mode suppression is observable', () => {
     let stderrLines: string[]

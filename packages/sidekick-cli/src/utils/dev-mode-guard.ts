@@ -12,21 +12,18 @@
  * Use SIDEKICK_FORCE_PUBLISHED=1 to override when intentionally testing
  * the published bundle inside a dev-mode project.
  *
- * Every bail announces itself on stderr. Suppression is a legitimate state,
- * not an error — so the exit code stays 0 and the caller still writes a
- * stand-in payload on stdout rather than a rendered one. There are three,
- * across the two callers: '{}' for hooks, a blank line for the text
- * statusline, and '{"suppressed":"dev-mode"}' for `statusline --format=json`.
+ * Bails announce themselves on stderr. Not on stdout: that is the user's prompt
+ * line for the statusline and the response protocol for hooks, so a suppressed
+ * invocation can only put a stand-in there — '{}' for hooks, a blank line for
+ * the text statusline, DEV_MODE_SUPPRESSED_JSON for `statusline --format=json`
+ * — and the first two are byte-identical to a successful render of nothing.
+ * Not on the exit code either: suppression is a legitimate state rather than an
+ * error, so it stays 0. That leaves stderr, which Claude Code never renders, so
+ * a notice there reaches a caller without touching the prompt. Emitted here
+ * rather than at the call sites so no future bail path can forget it.
  *
- * Only that last one names the state, because it is the only stdout here that
- * is neither the user's prompt line nor a fixed protocol no-op. The other two
- * are byte-identical to a successful render of nothing, which makes
- * suppression invisible to any script, harness, or human driving those
- * commands directly. stderr is the one channel that resolves it uniformly:
- * Claude Code reads stdout for the prompt line and never renders stderr, so a
- * notice here is observable to a caller without ever touching the prompt.
- * Emitted here rather than at the call sites so that one decision lives in one
- * place and no future bail path can forget it.
+ * With one designed exception: a bail whose stderr refuses the write is silent.
+ * See announceSuppression.
  */
 import os from 'node:os'
 import type { Logger } from '@sidekick/core'
@@ -46,15 +43,19 @@ export type DevModeGuardResult = 'proceed' | 'bail'
 export const DEV_MODE_SUPPRESSION_PREFIX = '[sidekick] suppressed:'
 
 /**
- * Announce a suppressed invocation on stderr — once per bail, never debounced.
+ * The stdout stand-in for a suppressed `statusline --format=json`. Exported so
+ * the statusline that writes it and the doctor line that quotes it cannot drift
+ * apart.
+ */
+export const DEV_MODE_SUPPRESSED_JSON = JSON.stringify({ suppressed: 'dev-mode' })
+
+/**
+ * Announce a suppressed invocation on stderr: one notice per bail, never
+ * debounced — a caller that gets no notice reads suppression as success.
  *
- * Not debounced on purpose: a caller that gets no notice cannot distinguish
- * suppression from success, which is the exact defect this exists to close.
- * One invocation, one notice.
- *
- * Never throws. A closed or broken stderr (EPIPE) must not turn a legitimate
- * suppression into a crash — the statusline's job is to never break the
- * prompt, and that outranks delivering the notice.
+ * Never throws, and so not guaranteed to arrive: a closed or broken stderr
+ * (EPIPE) leaves that bail silent rather than turning it into a crash. Not
+ * breaking the prompt outranks delivering the notice.
  */
 function announceSuppression(callerLabel: string, reason: string, remedy: string): void {
   try {
