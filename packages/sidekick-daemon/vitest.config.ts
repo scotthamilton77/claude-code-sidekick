@@ -1,8 +1,10 @@
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
-const rootDir = dirname(fileURLToPath(import.meta.url))
+// `__dirname`, not `import.meta.url`: the alias guard imports this file, which pulls it
+// into the CommonJS program of tsconfig.lint.json, where `import.meta` is a TS1343
+// error. Vite injects `__dirname` into bundled config files regardless of module format.
+const rootDir = __dirname
 const packagesDir = resolve(rootDir, '..')
 
 export default defineConfig({
@@ -30,6 +32,13 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
       reportsDirectory: resolve(rootDir, 'coverage'),
+      // The aliases above make every dependency's source a module of this run, so the
+      // report needs a bound or it would measure the whole workspace and these
+      // thresholds would stop meaning anything about the daemon. This is that bound:
+      // it drops files outside the package root before `exclude` is consulted, which
+      // is why `exclude` carries no `../` entries. Vitest already defaults it to
+      // false; it is stated because the aliases are what make it load-bearing.
+      allowExternal: false,
       exclude: [
         'dist/**',
         'coverage/**',
