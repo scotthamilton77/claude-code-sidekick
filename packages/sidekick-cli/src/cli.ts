@@ -45,6 +45,7 @@ Example: { "command": "pnpm sidekick daemon status", "dangerouslyDisableSandbox"
 import { LogMetricsStateSchema } from '@sidekick/types'
 import type { HiddenProjectVerdict, Logger } from '@sidekick/core'
 import { isInSandbox, isProjectHidden, setSessionLogWriter, toErrorMessage } from '@sidekick/core'
+import { HOOK_HELP_TEXT, isCommandName, renderCommandHelp, resolveHelpRequest } from './commands/help.js'
 import { bootstrapRuntime, type RuntimeShell } from './runtime'
 
 interface ParsedArgs {
@@ -446,6 +447,22 @@ function showGlobalHelp(stdout: Writable): { exitCode: number; stdout: string; s
 }
 
 /**
+ * Reject a command this CLI does not dispatch.
+ *
+ * One message, two call sites: the guard that gates the whole router on
+ * COMMAND_NAMES, and the fallback that keeps {@link routeCommand} total for the
+ * type-checker once every registered name has been handled.
+ */
+function showUnknownCommand(
+  command: string | undefined,
+  stdout: Writable
+): { exitCode: number; stdout: string; stderr: string } {
+  const errorMsg = `Unknown command: ${command}\nRun 'sidekick help' for available commands.\n`
+  stdout.write(errorMsg)
+  return { exitCode: 1, stdout: errorMsg, stderr: '' }
+}
+
+/**
  * Route command to appropriate handler based on command type.
  * Handles hook commands, daemon, statusline, ui, and fallback cases.
  *
@@ -474,9 +491,41 @@ export async function routeCommand(context: {
 
   runtime.logger.debug('Raw hook input', { hookInput })
 
-  // Handle global help: no command or explicit 'help' command
-  if (!parsed.command || parsed.command === 'help') {
+  // The one verdict on whether this invocation is a usage question. runCli has
+  // already resolved the same verdict from the same function, and suppressed the
+  // per-session state it brackets this call with on the strength of it.
+  const helpRequest = resolveHelpRequest(parsed.command, parsed.help)
+
+  // Global help: no command at all, or the explicit `help` command.
+  if (helpRequest?.scope === 'global') {
     return showGlobalHelp(stdout)
+  }
+
+  // Gate every dispatch on the command roster, so COMMAND_NAMES is the router's
+  // source of truth rather than a list that merely describes it. A command
+  // added to the chain below but not to the roster does not run at all — which
+  // is what forces it through the help registry, whose Record<CommandName, …>
+  // will not compile without an entry.
+  if (!isCommandName(parsed.command)) {
+    return showUnknownCommand(parsed.command, stdout)
+  }
+
+  // The single answer to `--help` / `-h`. What it guarantees is that no
+  // command's *work* runs — not that no command module loads. Where usage text
+  // is hand-written beside its handler, `renderCommandHelp` reaches it by
+  // dynamic import() and calls that handler on its help path, which writes
+  // usage as its first statement and returns. Either way the dispatch chain
+  // below — where the work actually happens — is never entered.
+  //
+  // See commands/help.ts for why this is decided in one place.
+  if (helpRequest) {
+    const helpText = await renderCommandHelp(helpRequest.command, {
+      projectRoot: runtime.projectRoot || process.cwd(),
+      logger: runtime.logger,
+      stdout,
+      stderr: stderr ?? new PassThrough(),
+    })
+    return { exitCode: 0, stdout: helpText, stderr: '' }
   }
 
   // Handle unified hook command: sidekick hook <hook-name>
@@ -486,27 +535,11 @@ export async function routeCommand(context: {
     const hookArg = parsed._?.[1] as string | undefined
     const hookName = parseHookArg(hookArg)
 
-    // Show help for 'sidekick hook --help' or 'sidekick hook' without subcommand
-    if (parsed.help || !hookArg) {
-      const helpText = `Usage: sidekick hook <hook-name>
-
-Execute a Claude Code hook and output the response in Claude Code format.
-
-Hook Names (kebab-case or PascalCase):
-  session-start       Session started (startup, resume, clear, compact)
-  session-end         Session ended (notification only)
-  user-prompt-submit  User submitted a prompt
-  pre-tool-use        Before a tool is executed
-  post-tool-use       After a tool is executed
-  stop                Claude is about to stop
-  pre-compact         Before transcript compaction
-
-Examples:
-  echo '{"session_id":"abc"}' | sidekick hook session-start
-  npx @sidekick/cli hook user-prompt-submit
-`
-      stdout.write(helpText)
-      return { exitCode: 0, stdout: helpText, stderr: '' }
+    // 'sidekick hook' with no hook name is a usage question too. (The --help
+    // flag itself was already answered by the chokepoint above.)
+    if (!hookArg) {
+      stdout.write(HOOK_HELP_TEXT)
+      return { exitCode: 0, stdout: HOOK_HELP_TEXT, stderr: '' }
     }
 
     if (!hookName) {
@@ -552,11 +585,13 @@ Examples:
   }
 
   if (parsed.command === 'daemon') {
-    // Check for --help/-h and --kill flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : parsed.kill ? 'kill' : (parsed._ && (parsed._[1] as string)) || 'status'
+    // Check for the --kill flag which yargs-parser consumes
+    const subcommand = parsed.kill ? 'kill' : (parsed._ && (parsed._[1] as string)) || 'status'
 
-    // Fail fast in sandbox mode - Unix sockets are blocked
-    if (isInSandbox() && subcommand !== '--help') {
+    // Fail fast in sandbox mode - Unix sockets are blocked. `daemon help` is
+    // exempt for the same reason `--help` never reaches here: a usage question
+    // opens no socket, so refusing to answer it under the sandbox was noise.
+    if (isInSandbox() && subcommand !== 'help') {
       stdout.write(SANDBOX_ERROR_MESSAGE)
       return { exitCode: 1, stdout: SANDBOX_ERROR_MESSAGE, stderr: '' }
     }
@@ -586,7 +621,6 @@ Examples:
       hookInput: parsedHookInput,
       configService: runtime.config,
       assets: runtime.assets,
-      help: parsed.help,
       forceDevMode: parsed.forceDevMode,
       homeDir: runtime.homeDir,
       // Resolved once in runCli and handed down, for the same reason the hook
@@ -613,8 +647,7 @@ Examples:
     const { handlePersonaCommand } = await import('./commands/persona.js')
     // persona <subcommand> [args] --session-id=<id>
     // Subcommands: list, set, clear, test
-    // Check for --help/-h flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = await handlePersonaCommand(
@@ -638,7 +671,7 @@ Examples:
 
   if (parsed.command === 'project') {
     const { handleProjectCommand } = await import('./commands/project.js')
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = handleProjectCommand(
@@ -658,7 +691,7 @@ Examples:
 
   if (parsed.command === 'config') {
     const { handleConfigCommand } = await import('./commands/config.js')
-    const subcommand = parsed.help ? '--help' : (parsed._?.[1] as string | undefined)
+    const subcommand = parsed._?.[1] as string | undefined
     const args = parsed._?.slice(2) ?? []
 
     const result = handleConfigCommand(subcommand, args, runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
@@ -673,7 +706,6 @@ Examples:
     const { handleSessionsCommand } = await import('./commands/sessions.js')
     const result = await handleSessionsCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
       format: parsed.format === 'json' || parsed.format === 'table' ? parsed.format : undefined,
-      help: parsed.help,
       width: parsed.width,
       homeDir: runtime.homeDir,
     })
@@ -688,15 +720,13 @@ Examples:
       cwd,
       format: parsed.json || parsed.format === 'json' ? 'json' : undefined,
       field: parsed.field,
-      help: parsed.help,
       homeDir: runtime.homeDir,
     })
     return { exitCode: result.exitCode, stdout: result.output, stderr: '' }
   }
 
   if (parsed.command === 'dev-mode') {
-    // Check for --help/-h flags which yargs-parser consumes
-    const subcommand = parsed.help ? '--help' : (parsed._ && (parsed._[1] as string)) || 'status'
+    const subcommand = (parsed._ && (parsed._[1] as string)) || 'status'
     const { handleDevModeCommand } = await import('./commands/dev-mode.js')
     const result = await handleDevModeCommand(
       subcommand,
@@ -711,7 +741,6 @@ Examples:
   if (parsed.command === 'setup' || parsed.command === 'install') {
     const { handleSetupCommand } = await import('./commands/setup.js')
     const result = await handleSetupCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
-      help: parsed.help,
       checkOnly: parsed.check,
       fix: parsed.fix,
       force: parsed.force,
@@ -737,24 +766,6 @@ Examples:
   }
 
   if (parsed.command === 'uninstall') {
-    if (parsed.help) {
-      const helpText = `Usage: sidekick uninstall [options]
-
-Remove sidekick from user and/or project scope (plugin, hooks, settings, data).
-
-Options:
-  --force                  Skip confirmation prompts
-  --dry-run                Show what would be removed without acting
-  --scope=<user|project>   Limit uninstall to a specific scope
-
-Examples:
-  sidekick uninstall
-  sidekick uninstall --dry-run
-  sidekick uninstall --force --scope=project
-`
-      stdout.write(helpText)
-      return { exitCode: 0, stdout: helpText, stderr: '' }
-    }
     const { handleUninstallCommand } = await import('./commands/uninstall.js')
     const result = await handleUninstallCommand(runtime.projectRoot || process.cwd(), runtime.logger, stdout, {
       force: Boolean(parsed.force),
@@ -773,10 +784,11 @@ Examples:
     }).then((r) => ({ exitCode: r.exitCode, stdout: '', stderr: '' }))
   }
 
-  // Unknown command - show error and hint
-  const errorMsg = `Unknown command: ${parsed.command}\nRun 'sidekick help' for available commands.\n`
-  stdout.write(errorMsg)
-  return { exitCode: 1, stdout: errorMsg, stderr: '' }
+  // Unreachable in practice: the roster guard above admitted only COMMAND_NAMES
+  // and every one of them is handled. Kept so the function stays total for the
+  // type-checker, and so a name registered but never wired to a branch degrades
+  // to the same honest error instead of falling off the end.
+  return showUnknownCommand(parsed.command, stdout)
 }
 
 /**
@@ -855,15 +867,29 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
 
   const { runtime, hookInput, parsed } = initResult
 
-  // 2. Resolve the hidden-project verdict for the automatic surface.
+  // 2a. A usage question is not a session.
   //
-  // This has to happen HERE, not inside the hook handler, because runCli writes
-  // per-session state on BOTH sides of routeCommand — the session directory in
-  // step 3, cli-log-metrics.json in step 5 — and logEvent's SessionLogWriter
-  // writes a third file from inside the guard itself. A guard buried in the
-  // handler is bracketed by all three, so a hidden project still accrued one
-  // session directory per session; and because no daemon ever starts there, the
-  // sweep that normally prunes those directories never runs either.
+  // `--help` is answered inside routeCommand (step 4), but runCli writes
+  // per-session state on BOTH sides of it — the session directory in step 3,
+  // cli-log-metrics.json in step 5. Answering help without also declining those
+  // writes left `sidekick doctor --help --session-id=X` creating sessions/X/ and
+  // a metrics file for a session that never ran, which then shows up in
+  // `sidekick sessions` and feeds the statusline's {logs} token.
+  //
+  // Resolved from the same function the router answers with, so what is
+  // suppressed here cannot drift from what is printed there. False for every
+  // invocation that is not a usage question, which is what keeps real commands
+  // byte-identical through this path.
+  const answeringHelp = resolveHelpRequest(parsed.command, parsed.help) !== undefined
+
+  // 2b. Resolve the hidden-project verdict for the automatic surface.
+  //
+  // Here rather than inside the hook handler, for the same reason step 2a is
+  // here: the writes bracket routeCommand, and logEvent's SessionLogWriter adds
+  // a third from inside the guard itself. A guard buried in the handler is
+  // bracketed by all three, so a hidden project still accrued one session
+  // directory per session; and because no daemon ever starts there, the sweep
+  // that normally prunes those directories never runs either.
   //
   // Scoped to the AUTOMATIC surfaces, which is the line hiding draws: `persona`,
   // `sessions`, `doctor`, `project`, `config` and the rest are commands a human
@@ -886,31 +912,37 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
   // 3. Initialize session directory (async, no-throw)
   const sessionId = parsed.sessionIdArg ?? hookInput?.sessionId
 
+  // A hidden project and a usage question are the two reasons this invocation
+  // accrues no per-session state — one because the user opted the project out,
+  // the other because nothing ran.
+  const accruesSessionState = !hidden && !answeringHelp
+
   // Bind sessionId to logger context so all subsequent logs include it
   // Also load existing log counts for cross-invocation accumulation
   if (sessionId) {
     runtime.bindSessionId(sessionId)
-    // Skipped when hidden: nothing will be persisted in step 5, so the counters
-    // have no consumer and the file being read never exists.
-    if (!hidden) {
+    // Skipped otherwise: nothing will be persisted in step 5, so the counters
+    // have no consumer and the file being read need not exist.
+    if (accruesSessionState) {
       await runtime.loadExistingLogCounts(sessionId)
     }
   }
 
-  if (hidden) {
-    // Detach the per-session NDJSON writer. The suppression breadcrumb emitted
-    // by the guard downstream goes through logEvent, which would otherwise
-    // mkdir sessions/<id>/ and open sidekick.log inside it — recreating exactly
-    // the directory this branch exists to avoid. The breadcrumb survives: the
-    // logger.info half of logEvent still records it, carrying the bound
-    // sessionId, so "hidden on purpose" and "broken" stay distinguishable.
-    setSessionLogWriter(null)
-  } else {
+  if (accruesSessionState) {
     await initializeSession({
       sessionId,
       stateService: runtime.stateService,
       logger: runtime.logger,
     })
+  } else {
+    // Detach the per-session NDJSON writer. Anything downstream reaching
+    // logEvent — the hidden-project suppression breadcrumb, or a delegate on its
+    // help path — would otherwise mkdir sessions/<id>/ and open sidekick.log
+    // inside it, recreating exactly the directory this branch exists to avoid.
+    // Hidden keeps its breadcrumb regardless: the logger.info half of logEvent
+    // still records it, carrying the bound sessionId, so "hidden on purpose" and
+    // "broken" stay distinguishable.
+    setSessionLogWriter(null)
   }
 
   // 4. Route command to appropriate handler
@@ -927,10 +959,11 @@ export async function runCli(options: RunCliOptions): Promise<{ exitCode: number
   })
 
   // 5. Persist CLI log metrics (async, no-throw).
-  // Never in a hidden project: the file lives in the per-session directory that
-  // step 3 deliberately did not create, and its only consumer is the {logs}
-  // statusline token, which is blanked when hidden.
-  if (sessionId && !hidden) {
+  // Never when step 3 declined to create the session directory this file lives
+  // in — a hidden project, whose only consumer is the {logs} statusline token
+  // and that is blanked when hidden, or a usage question, which ran nothing
+  // worth counting.
+  if (sessionId && accruesSessionState) {
     await persistCliLogMetrics(runtime.stateService, sessionId, runtime.getLogCounts(), runtime.logger)
   }
 
