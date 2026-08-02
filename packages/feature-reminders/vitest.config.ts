@@ -1,14 +1,10 @@
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
-
-const pkgDir = dirname(fileURLToPath(import.meta.url))
+import { workspaceSourceAliases } from '../../vitest.workspace-aliases'
 
 export default defineConfig({
   resolve: {
-    alias: {
-      '@sidekick/testing-fixtures': resolve(pkgDir, '../testing-fixtures/src'),
-    },
+    // Resolves @sidekick/* to src/, never dist/ — see vitest.workspace-aliases.ts.
+    alias: workspaceSourceAliases(),
   },
   test: {
     globals: true,

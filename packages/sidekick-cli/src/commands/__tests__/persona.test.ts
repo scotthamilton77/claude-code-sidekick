@@ -45,7 +45,11 @@ const {
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
-    toErrorMessage: actual.toErrorMessage,
+    // `...actual` rather than an allow-list: the module graph behind persona.ts
+    // reaches back into @sidekick/core and reads exports at import time, so
+    // anything left undefined breaks module evaluation. Only the entries
+    // overridden below are stubbed, and nothing else is asserted on here.
+    ...actual,
     DaemonClient: vi.fn().mockImplementation(function () {
       return { start: mockDaemonStart }
     }),

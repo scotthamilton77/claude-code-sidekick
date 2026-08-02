@@ -1,9 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// Mock node:os
-vi.mock('node:os', () => ({
-  homedir: () => '/home/testuser',
-}))
+// Mock node:os. @sidekick/core's sidekick-paths.ts does `import os from
+// 'node:os'` (a default import), so the mocked homedir must be reachable
+// both as the named export (for `import { homedir }` callers) and via
+// `default.homedir` (for `import os from 'node:os'; os.homedir()` callers)
+// — otherwise the default-import interop fails with "No default export".
+// Spread the real module so every other os function stays real.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  const homedir = () => '/home/testuser'
+  // node:os is a CJS built-in: `actual`'s own properties are the same
+  // module.exports object Node's ESM interop uses as `default`, so mirror
+  // them there too rather than typing a `.default` that doesn't exist on
+  // `typeof import('node:os')`.
+  return {
+    ...actual,
+    homedir,
+    default: {
+      ...actual,
+      homedir,
+    },
+  }
+})
 
 // Mock node:fs/promises
 const mockReadFile = vi.fn()
