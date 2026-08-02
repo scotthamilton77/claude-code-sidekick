@@ -43,31 +43,36 @@ const colors = {
   reset: '\x1b[0m',
 } as const
 
+/**
+ * Single source of truth for hook wiring: which Claude Code hook types dev-mode
+ * registers, which dev-sidekick script backs each one, and any matcher.
+ *
+ * This MUST mirror packages/sidekick-plugin/hooks/hooks.json — the published
+ * plugin manifest is the reference for which hooks Claude Code actually invokes.
+ * HOOK_TYPES and HOOK_SCRIPTS below are derived from this array (not maintained
+ * by hand) so adding a hook here is the only edit required; a dev-mode.test.ts
+ * case cross-checks this list against hooks.json to keep the two files from
+ * drifting apart again.
+ */
+const HOOK_CONFIG = [
+  { type: 'SessionStart', script: 'session-start', matcher: undefined },
+  { type: 'SessionEnd', script: 'session-end', matcher: undefined },
+  { type: 'UserPromptSubmit', script: 'user-prompt-submit', matcher: undefined },
+  { type: 'PreToolUse', script: 'pre-tool-use', matcher: undefined },
+  { type: 'PostToolUse', script: 'post-tool-use', matcher: '*' },
+  { type: 'Stop', script: 'stop', matcher: undefined },
+  { type: 'PreCompact', script: 'pre-compact', matcher: undefined },
+  { type: 'PostCompact', script: 'post-compact', matcher: undefined },
+  { type: 'SubagentStart', script: 'subagent-start', matcher: '*' },
+  { type: 'SubagentStop', script: 'subagent-stop', matcher: '*' },
+] as const satisfies ReadonlyArray<{ type: string; script: string; matcher?: string }>
+
 // Hook type names matching Claude Code's settings structure
-const HOOK_TYPES = [
-  'SessionStart',
-  'SessionEnd',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'Stop',
-  'PreCompact',
-  'PostCompact',
-] as const
-type HookType = (typeof HOOK_TYPES)[number]
+type HookType = (typeof HOOK_CONFIG)[number]['type']
+const HOOK_TYPES = HOOK_CONFIG.map((c) => c.type)
 
 // All Claude Code hooks + statusline
-const HOOK_SCRIPTS = [
-  'session-start',
-  'session-end',
-  'user-prompt-submit',
-  'pre-tool-use',
-  'post-tool-use',
-  'stop',
-  'pre-compact',
-  'post-compact',
-  'statusline',
-]
+const HOOK_SCRIPTS = [...HOOK_CONFIG.map((c) => c.script), 'statusline']
 
 export interface DevModeCommandResult {
   exitCode: number
@@ -235,6 +240,45 @@ function isDevModeEnabled(settings: ClaudeSettings): boolean {
 }
 
 /**
+ * A hook entry's matcher, normalised for comparison. Claude Code treats an
+ * absent matcher and an empty one alike, so both read as `undefined` here.
+ */
+function normalizeMatcher(matcher: string | undefined): string | undefined {
+  return matcher === '' ? undefined : matcher
+}
+
+/**
+ * Whether any entry in `entries` already registers `command` under `matcher`.
+ *
+ * A Claude Code hook entry may hold several hooks in its `hooks` array, so this
+ * scans every hook of every entry — matching how isDevModeEnabled, doDisable and
+ * doStatus read the same structure.
+ *
+ * The matcher is part of the identity, not decoration: the same command under a
+ * different matcher fires on a different set of events, so it does not satisfy
+ * the HOOK_CONFIG row it superficially resembles.
+ */
+function hasHookEntry(entries: HookEntry[] | undefined, command: string, matcher: string | undefined): boolean {
+  return (entries ?? []).some(
+    (e) => normalizeMatcher(e.matcher) === normalizeMatcher(matcher) && e.hooks.some((h) => h.command === command)
+  )
+}
+
+/**
+ * Whether every hook in HOOK_CONFIG (plus statusLine) already has a correct
+ * entry in `settings`. Stricter than isDevModeEnabled — used solely to decide
+ * whether `enable` can no-op, so an install that is partially wired (one
+ * predating a HOOK_CONFIG addition) or wired under a stale matcher is repaired
+ * instead of reported as already done.
+ */
+function hasAllDevHooks(settings: ClaudeSettings, devHooksPath: string): boolean {
+  if (settings.statusLine?.command !== `${devHooksPath}/statusline`) return false
+  return HOOK_CONFIG.every(({ type, script, matcher }) =>
+    hasHookEntry(settings.hooks?.[type], `${devHooksPath}/${script}`, matcher)
+  )
+}
+
+/**
  * Create a backup of the settings file.
  */
 async function backupSettings(settingsPath: string, stdout: NodeJS.WritableStream): Promise<void> {
@@ -292,40 +336,37 @@ async function doEnable(
     log(stdout, 'warn', `Failed to install .gitignore entries: ${gitignoreResult.error}`)
   }
 
-  // Backup existing settings
-  await backupSettings(settingsPath, stdout)
+  // Use $CLAUDE_PROJECT_DIR for Docker compatibility
+  const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
 
   // Read current settings
   const settings = await readSettingsFile<ClaudeSettings>(settingsPath)
 
-  if (isDevModeEnabled(settings)) {
+  if (hasAllDevHooks(settings, devHooksPath)) {
     log(stdout, 'warn', 'Dev-mode hooks already enabled')
     return { exitCode: 0 }
   }
 
-  // Use $CLAUDE_PROJECT_DIR for Docker compatibility
-  const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
+  // Back up only once the settings are known to need changing: an enable that
+  // no-ops must not leave a fresh backup file behind on every invocation.
+  await backupSettings(settingsPath, stdout)
 
   // Initialize hooks object if missing
   settings.hooks ??= {}
 
-  // Map of hook type to script name (most use kebab-case of the type name)
-  const hookConfig: Array<{ type: HookType; script: string; matcher?: string }> = [
-    { type: 'SessionStart', script: 'session-start' },
-    { type: 'SessionEnd', script: 'session-end' },
-    { type: 'UserPromptSubmit', script: 'user-prompt-submit' },
-    { type: 'PreToolUse', script: 'pre-tool-use' },
-    { type: 'PostToolUse', script: 'post-tool-use', matcher: '*' },
-    { type: 'Stop', script: 'stop' },
-    { type: 'PreCompact', script: 'pre-compact' },
-    { type: 'PostCompact', script: 'post-compact' },
-  ]
-
-  for (const { type, script, matcher } of hookConfig) {
+  for (const { type, script, matcher } of HOOK_CONFIG) {
     const command = `${devHooksPath}/${script}`
-    const entries = settings.hooks[type] ?? []
-    const exists = entries.some((e) => e.hooks[0]?.command === command)
-    if (!exists) {
+    let entries = settings.hooks[type] ?? []
+    if (!hasHookEntry(entries, command, matcher)) {
+      // Drop the command from any entry holding it under a stale matcher, so a
+      // drifted install is corrected in place rather than left registered twice
+      // under two different matchers.
+      entries = entries.flatMap((e) => {
+        if (normalizeMatcher(e.matcher) === normalizeMatcher(matcher)) return [e]
+        const hooks = e.hooks.filter((h) => h.command !== command)
+        if (hooks.length === e.hooks.length) return [e]
+        return hooks.length > 0 ? [{ ...e, hooks }] : []
+      })
       const entry: HookEntry = { hooks: [{ type: 'command', command }] }
       if (matcher) entry.matcher = matcher
       entries.push(entry)
@@ -347,8 +388,7 @@ async function doEnable(
   log(stdout, 'info', `Dev-mode hooks enabled in ${settingsPath}`)
   log(stdout, 'info', '')
   log(stdout, 'info', 'Registered hooks:')
-  log(stdout, 'info', '  - SessionStart, SessionEnd, UserPromptSubmit')
-  log(stdout, 'info', '  - PreToolUse, PostToolUse, Stop, PreCompact')
+  log(stdout, 'info', `  - ${HOOK_TYPES.join(', ')}`)
   log(stdout, 'info', '  - statusLine')
   log(stdout, 'info', '')
   log(stdout, 'info', 'Next steps:')
