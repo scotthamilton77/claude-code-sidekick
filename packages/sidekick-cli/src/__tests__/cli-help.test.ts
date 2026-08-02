@@ -11,8 +11,9 @@
  * it is registered.
  *
  * NOTHING HERE IS MOCKED. Mocking the handlers would defeat the purpose: the
- * assertion is precisely that the real handler never runs, so a mock standing
- * in for it would make a broken command look fixed.
+ * assertion is precisely that the real command never does its work — a handler
+ * module may well be imported and entered on its help path, and that is fine —
+ * so a mock standing in for it would make a broken command look fixed.
  *
  * @see ../commands/help.ts — the roster and the help registry
  */

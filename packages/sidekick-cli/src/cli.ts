@@ -505,11 +505,17 @@ export async function routeCommand(context: {
     return showUnknownCommand(parsed.command, stdout)
   }
 
-  // The single answer to `--help` / `-h`, given before any handler is imported
-  // or run. Asking a command how to use it must never do the thing: `ui` used
-  // to start a Vite dev server on port 3000 and `doctor` used to run the full
-  // live health check, because each command decided this for itself and they
-  // did not agree.
+  // The single answer to `--help` / `-h`. Asking a command how to use it must
+  // never do the thing: `ui` used to start a Vite dev server on port 3000 and
+  // `doctor` used to run the full live health check, because each command
+  // decided this for itself and they did not agree.
+  //
+  // What this guarantees is that no command's work runs — not that no command
+  // module loads. Where the usage text is hand-written and lives beside its
+  // handler, `renderCommandHelp` reaches it by dynamic `import()` and calls
+  // that handler on its help path, which writes usage as its first statement
+  // and returns. Either way, the dispatch chain below — where the work
+  // actually happens — is never entered.
   if (parsed.help) {
     const helpText = await renderCommandHelp(parsed.command, {
       projectRoot: runtime.projectRoot || process.cwd(),
