@@ -13,15 +13,20 @@
  * the published bundle inside a dev-mode project.
  *
  * Every bail announces itself on stderr. Suppression is a legitimate state,
- * not an error — so the exit code stays 0 and the caller still writes its
- * protocol no-op ('{}' for hooks, a blank line for the statusline). But a
- * no-op payload with exit 0 is byte-identical to a successful render of
- * nothing, which makes suppression invisible to any script, harness, or
- * human driving these commands directly. stderr is the one channel that
- * resolves that: Claude Code reads stdout for the prompt line and never
- * renders stderr, so a notice here is observable to a caller without ever
- * touching the prompt. Emitted here rather than at the call sites so that
- * one decision lives in one place and no future bail path can forget it.
+ * not an error — so the exit code stays 0 and the caller still writes a
+ * stand-in payload on stdout rather than a rendered one. There are three,
+ * across the two callers: '{}' for hooks, a blank line for the text
+ * statusline, and '{"suppressed":"dev-mode"}' for `statusline --format=json`.
+ *
+ * Only that last one names the state, because it is the only stdout here that
+ * is neither the user's prompt line nor a fixed protocol no-op. The other two
+ * are byte-identical to a successful render of nothing, which makes
+ * suppression invisible to any script, harness, or human driving those
+ * commands directly. stderr is the one channel that resolves it uniformly:
+ * Claude Code reads stdout for the prompt line and never renders stderr, so a
+ * notice here is observable to a caller without ever touching the prompt.
+ * Emitted here rather than at the call sites so that one decision lives in one
+ * place and no future bail path can forget it.
  */
 import os from 'node:os'
 import type { Logger } from '@sidekick/core'

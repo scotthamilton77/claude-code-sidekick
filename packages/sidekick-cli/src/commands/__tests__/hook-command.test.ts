@@ -891,17 +891,29 @@ describe('handleUnifiedHookCommand', () => {
   })
 
   describe('devMode-based conflict detection', () => {
+    // The stderr spy lives in beforeEach/afterEach rather than inline in the one
+    // test that reads it, so the restore cannot be skipped by a failing
+    // assertion. An unrestored process.stderr.write would silently swallow
+    // stderr for every later test in the file.
+    let stderrLines: string[]
+
     beforeEach(() => {
       mockGetSetupState.mockResolvedValue('healthy')
-    })
-
-    test('returns empty response when devMode is true and forceDevMode not passed', async () => {
-      mockGetDevMode.mockResolvedValue(true)
-      const stderrLines: string[] = []
+      stderrLines = []
       vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
         stderrLines.push(String(chunk))
         return true
       })
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const notice = (): string | undefined => stderrLines.find((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))
+
+    test('returns empty response when devMode is true and forceDevMode not passed', async () => {
+      mockGetDevMode.mockResolvedValue(true)
 
       const stdout = new CollectingWritable()
       const result = await handleUnifiedHookCommand('SessionStart', baseOptions, mockLogger, stdout)
@@ -920,8 +932,12 @@ describe('handleUnifiedHookCommand', () => {
       // sidekick-6sjj: '{}' + exit 0 is the Claude Code no-op contract and is
       // indistinguishable from a hook that ran and had nothing to say. stderr
       // is what tells a direct caller which of the two happened.
-      expect(stderrLines.find((l) => l.startsWith(DEV_MODE_SUPPRESSION_PREFIX))).toContain('SessionStart')
-      vi.mocked(process.stderr.write).mockRestore()
+      //
+      // Assert the notice exists before reading it. A missing notice IS the
+      // regression this test guards, so it has to fail as "expected defined,
+      // got undefined" and not as a TypeError from dereferencing find()'s miss.
+      expect(notice()).toBeDefined()
+      expect(notice()).toContain('SessionStart')
     })
 
     test('proceeds normally when devMode is true but forceDevMode flag is true', async () => {

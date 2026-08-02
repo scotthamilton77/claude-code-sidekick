@@ -907,10 +907,21 @@ export async function runDoctor(
           // a shell renders nothing, because the plugin-channel invocation
           // defers. Naming it here is the difference between a state and a
           // mystery.
+          //
+          // Enumerate the stdout of every deferring path rather than
+          // generalising over them. `checkDevModeConflict` has exactly two
+          // callers — `statusline` and `hook` — and their three suppressed
+          // outputs are not the same shape: a blank line, '{}', and a JSON
+          // envelope. "emits nothing on stdout" was true of none of them, and
+          // a doctor that misdescribes a path is the same defect this notice
+          // exists to repair, one file over.
           if (status === 'both') {
             stdout.write(
-              '  Dev-mode hooks win. Plugin-channel invocations defer and emit nothing on stdout;\n' +
-                '  they say so on stderr. Add --force-dev-mode to run a command directly.\n'
+              "  Dev-mode hooks win. Plugin-channel 'sidekick statusline' and 'sidekick hook' defer rather than run:\n" +
+                '  each exits 0 and writes a stand-in payload on stdout, never a rendered one — a blank line for the\n' +
+                '  statusline, \'{}\' for hooks, {"suppressed":"dev-mode"} for statusline --format=json. Every deferral\n' +
+                "  also announces itself on stderr behind '[sidekick] suppressed:'.\n" +
+                '  Add --force-dev-mode to run a command directly.\n'
             )
           }
         }

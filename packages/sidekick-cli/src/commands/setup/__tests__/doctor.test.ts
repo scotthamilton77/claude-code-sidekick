@@ -123,6 +123,7 @@ vi.mock('../helpers.js', async (importOriginal) => {
 })
 
 import { runDoctor } from '../doctor.js'
+import { DEV_MODE_SUPPRESSION_PREFIX } from '../../../utils/dev-mode-guard.js'
 
 // ============================================================================
 // Test Helpers
@@ -576,6 +577,34 @@ describe('runDoctor', () => {
       const { stdout, getOutput } = createStdout()
       await runDoctor(projectDir, logger, stdout, { homeDir })
       expect(getOutput()).not.toContain('sidekick doctor --fix')
+    })
+
+    /**
+     * The consequence line is a claim about behaviour, so it is pinned to the
+     * behaviour and not to itself.
+     *
+     * `checkDevModeConflict` has exactly two callers, and between them three
+     * suppressed stdout shapes: a blank line (text statusline), '{}' (hooks),
+     * and the JSON envelope (`statusline --format=json`). Doctor previously
+     * said plugin-channel invocations "emit nothing on stdout", which was true
+     * of none of them — the same defect class the suppression notice exists to
+     * repair, one file over. The envelope is asserted via JSON.stringify rather
+     * than as a literal so that changing the payload in statusline.ts fails
+     * here instead of silently making doctor lie again.
+     */
+    it('names the stdout of every deferring path, including the json envelope', async () => {
+      const { stdout, getOutput } = createStdout()
+      await runDoctor(projectDir, logger, stdout, { homeDir })
+      const output = getOutput()
+
+      expect(output).toContain('blank line')
+      expect(output).toContain("'{}' for hooks")
+      expect(output).toContain(JSON.stringify({ suppressed: 'dev-mode' }))
+      expect(output).toContain(DEV_MODE_SUPPRESSION_PREFIX)
+      expect(output).toContain('--force-dev-mode')
+
+      // No suppressed path is silent on stdout, so doctor must not claim one is.
+      expect(output).not.toContain('nothing on stdout')
     })
   })
 
