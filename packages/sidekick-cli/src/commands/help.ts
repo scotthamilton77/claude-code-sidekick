@@ -5,24 +5,21 @@
  * of commands {@link routeCommand} dispatches, and the help each one answers
  * with.
  *
- * Before this module, every command decided for itself what `--help` meant.
- * Most converted it into a `'--help'` subcommand or passed a `help` flag to
- * their handler; `ui` and `doctor` never looked at it at all, so
- * `sidekick ui --help` started a real Vite dev server on port 3000 and
- * `sidekick doctor --help` ran the full live health check — spawning hooks and
- * probing daemon liveness — to answer a question about usage. Per-command fixes
- * would have left the next command added to the router equally free to be
- * wrong, so the decision is made in one place instead.
+ * Left to decide individually, commands did not agree: `sidekick ui --help`
+ * started a real Vite dev server and `sidekick doctor --help` ran the full live
+ * health check, because neither looked at the flag at all. Deciding it once
+ * here is what stops the next command added to the router being wrong the same
+ * way.
  *
- * The chain that makes a new command hard to get wrong:
+ * What holds a new command to it:
  *
- *  1. {@link routeCommand} rejects anything not in {@link COMMAND_NAMES} up
- *     front, so a new command must be registered here to run at all.
+ *  1. {@link routeCommand} rejects anything not in {@link COMMAND_NAMES} before
+ *     dispatch, so a new command must be registered here to run at all.
  *  2. {@link COMMAND_HELP} is a `Record<CommandName, …>`, so registering a name
- *     without help is a compile error.
- *  3. `cli-help.test.ts` enumerates {@link COMMAND_NAMES} and asserts each one
- *     answers `--help` with usage text and no side effects, so a registered but
- *     hollow entry fails the build.
+ *     without help does not compile.
+ *  3. `cli-help.test.ts` enumerates {@link COMMAND_NAMES} and asserts each entry
+ *     answers with real usage text and writes no session state. The compiler
+ *     accepts a hollow entry; that suite does not.
  *
  * @see ../cli.ts routeCommand — the single caller
  */
@@ -64,6 +61,32 @@ export function isCommandName(value: string | undefined): value is CommandName {
   return value !== undefined && COMMAND_NAME_SET.has(value)
 }
 
+/**
+ * An invocation that only asks how to use something: global usage, or one
+ * command's usage. `undefined` means the invocation is real work.
+ */
+export type HelpRequest = { scope: 'global' } | { scope: 'command'; command: CommandName }
+
+/**
+ * Decide whether an invocation is a usage question, before anything acts on it.
+ *
+ * Two callers need this verdict and must not disagree about it. `routeCommand`
+ * needs it to answer; `runCli` needs it *earlier*, because it writes per-session
+ * state on both sides of the router — the session directory before, the CLI log
+ * metrics after — and a usage question must not fabricate a session that never
+ * ran. Deriving both from this one function is what keeps the state a help
+ * request declines to write in step with the help it actually answers.
+ *
+ * An unrecognized command is deliberately not a help request even with `--help`
+ * on it: `sidekick not-a-command --help` is an error, not usage.
+ */
+export function resolveHelpRequest(command: string | undefined, help: boolean | undefined): HelpRequest | undefined {
+  if (!command || command === 'help') {
+    return { scope: 'global' }
+  }
+  return help && isCommandName(command) ? { scope: 'command', command } : undefined
+}
+
 /** What a help renderer is handed. Nothing here is read unless help is being rendered. */
 export interface HelpContext {
   projectRoot: string
@@ -73,14 +96,12 @@ export interface HelpContext {
 }
 
 /**
- * Either the usage text itself, or a delegate for the commands whose handler
- * already owns hand-written usage text worth more than anything generated.
+ * Either the usage text itself, or a delegate to the handler that already owns
+ * hand-written usage for that command.
  *
- * Delegating rather than re-exporting those strings keeps this registry from
- * duplicating text it does not own — three of those handlers
- * (`config`, `dev-mode`, `statusline`) belong to other work in flight — and
- * guarantees the output is byte-for-byte what it was before the chokepoint
- * existed. A delegate must render help and nothing else.
+ * Delegating rather than copying keeps this registry from duplicating text it
+ * does not own, and keeps the output identical to what the handler prints on its
+ * own help path. A delegate must render help and nothing else.
  */
 type HelpRenderer = string | ((ctx: HelpContext) => Promise<void>)
 
