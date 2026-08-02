@@ -8,10 +8,7 @@ const rootDir = dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   resolve: {
     alias: {
-      // Aliases every @sidekick/* workspace package to its src/ — see
-      // vitest.workspace-aliases.ts for why this can't be hand-maintained.
-      // (Previously aliased only @sidekick/types, though server/ also
-      // imports @sidekick/core directly.)
+      // Resolves @sidekick/* to src/, never dist/ — see vitest.workspace-aliases.ts.
       ...workspaceSourceAliases(),
       '@': resolve(rootDir, 'src'),
     },

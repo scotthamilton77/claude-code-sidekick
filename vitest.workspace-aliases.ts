@@ -6,34 +6,24 @@ const repoRoot = dirname(fileURLToPath(import.meta.url))
 const packagesDir = resolve(repoRoot, 'packages')
 
 /**
- * Vite/Vitest `resolve.alias` entries that point every `@sidekick/*` workspace
+ * Vite/Vitest `resolve.alias` entries pointing every `@sidekick/*` workspace
  * package at its `src` directory instead of the compiled `dist` that
  * `package.json#main` resolves to.
  *
- * Without this, a workspace import inside a test (e.g. `import { x } from
- * '@sidekick/core'`) resolves through the normal node_modules symlink to
- * `packages/sidekick-core/dist/index.js`. `dist` is gitignored and only
- * produced by `pnpm build`, so an ordinary `git pull` followed by
- * `pnpm test` — with no build in between — runs against whatever `dist`
- * happens to be sitting on disk: missing entirely (fresh clone/worktree,
- * "Failed to resolve entry" errors), or stale (an older checkout's build,
- * silently wrong results with no signal that they're meaningless).
+ * `dist` is gitignored and only produced by `pnpm build`, so resolving
+ * workspace imports through it makes test results a function of build state:
+ * missing (fresh clone or worktree — "Failed to resolve entry"), or stale (an
+ * older checkout's output — silently wrong, with no signal the results are
+ * meaningless). Vitest transpiles `src` on the fly, so aliasing there makes
+ * tests run against what is on disk right now, unconditionally.
  *
- * Vite/Vitest transpiles `src` on the fly, so aliasing to `src` makes tests
- * run against current source unconditionally — no build step required, and
- * no way for the result to reflect anything other than what's on disk right
- * now.
- *
- * The map is computed by scanning `packages/*` for a `package.json` with a
- * `src` directory, keyed by each package's declared `name`. A newly added
- * workspace package — or a newly added dependency on an existing one — is
- * covered automatically the next time this runs; nothing needs to be
- * hand-added here or in any package's `vitest.config.ts`. This also means
- * the map naturally includes the *transitive* closure of `@sidekick/*`
- * packages (e.g. a package that only directly depends on
- * `@sidekick/testing-fixtures`, which itself imports `@sidekick/core`,
- * still needs `@sidekick/core` aliased for that nested import to resolve to
- * source) without every consumer having to work that out by hand.
+ * Coverage must be the full *transitive* `@sidekick/*` closure, not a
+ * package's direct dependencies: one unaliased package anywhere in the graph
+ * re-resolves through its own `dist`, loading a second copy of it with its own
+ * module-level state. That is why the map is derived by scanning `packages/*`
+ * rather than hand-listed per consumer — new packages and new edges are
+ * covered without anyone having to re-derive the closure by hand.
+ * `test/tooling/vitest-workspace-aliases.test.ts` enforces that coverage.
  */
 export function workspaceSourceAliases(): Record<string, string> {
   const aliases: Record<string, string> = {}

@@ -28,13 +28,10 @@ const { mockStateServiceDelete, mockAccessorRead, mockAccessorWrite } = vi.hoist
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
-    // Spread everything else real: persona.ts imports CavemanModeDescriptor
-    // from @sidekick/feature-session-summary, whose own module graph (e.g.
-    // update-summary.ts) constructs a CoalescingGuard from @sidekick/core at
-    // module load time. SessionStateAccessor is mocked below and ignores its
-    // constructor args, so CavemanModeDescriptor's value never reaches an
-    // assertion here — it and CoalescingGuard just need to exist for the
-    // import chain to evaluate.
+    // `...actual` rather than an allow-list: the module graph behind persona.ts
+    // reaches back into @sidekick/core and reads exports at import time, so
+    // anything left undefined breaks module evaluation. Only the entries
+    // overridden below are stubbed, and nothing else is asserted on here.
     ...actual,
     DaemonClient: vi.fn().mockImplementation(function () {
       return { start: vi.fn() }

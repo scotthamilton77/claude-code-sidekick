@@ -9,12 +9,11 @@ import { projectStateDir } from '@sidekick/core'
 import { buildCLIContext } from '../context'
 import type { RuntimeShell } from '../runtime'
 
-// Mock the external dependencies (keep everything else real, including the
-// path helpers, so projectStateDir resolves the same encoded
-// ~/.sidekick/projects/<id> location production uses — and so that
-// @sidekick/feature-reminders, pulled in transitively via context.ts's
-// registerConsumptionHandlers import, can still evaluate its own
-// @sidekick/core imports like sessionState at module load time)
+// Replace only the two constructors this test asserts on; `...actual` keeps
+// everything else real. That matters twice over: projectStateDir must resolve
+// the same encoded ~/.sidekick/projects/<id> location production uses, and the
+// module graph context.ts pulls in reads other @sidekick/core exports at import
+// time, so stubbing them out to undefined breaks module evaluation.
 vi.mock('@sidekick/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sidekick/core')>()
   return {
