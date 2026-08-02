@@ -11,7 +11,7 @@
  * @see dev-mode.ts handleDevModeCommand
  */
 import { Writable } from 'node:stream'
-import { mkdir, writeFile, readFile, rm, access } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, rm, access } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
@@ -60,6 +60,30 @@ vi.mock('@sidekick/core', async (importOriginal) => {
   }
 })
 
+// Every script dev-mode expects under scripts/dev-sidekick/. Backs both the
+// fixture that creates them and the status assertion that they are all listed.
+const DEV_HOOK_SCRIPTS = [
+  'session-start',
+  'session-end',
+  'user-prompt-submit',
+  'pre-tool-use',
+  'post-tool-use',
+  'stop',
+  'pre-compact',
+  'post-compact',
+  'subagent-start',
+  'subagent-stop',
+  'statusline',
+]
+
+const DEV_HOOKS_PATH = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
+
+/** Shape of a Claude Code hook entry as it appears in settings and manifest fixtures. */
+interface HookEntryFixture {
+  matcher?: string
+  hooks: Array<{ type: string; command: string }>
+}
+
 describe('handleDevModeCommand', () => {
   let stdout: CollectingWritable
   let logger: Logger
@@ -89,20 +113,7 @@ describe('handleDevModeCommand', () => {
     await mkdir(path.join(tempDir, 'scripts', 'dev-sidekick'), { recursive: true })
     await mkdir(path.join(tempDir, 'packages', 'sidekick-cli', 'dist'), { recursive: true })
     // Create mock hook scripts
-    const hooks = [
-      'session-start',
-      'session-end',
-      'user-prompt-submit',
-      'pre-tool-use',
-      'post-tool-use',
-      'stop',
-      'pre-compact',
-      'post-compact',
-      'subagent-start',
-      'subagent-stop',
-      'statusline',
-    ]
-    for (const hook of hooks) {
+    for (const hook of DEV_HOOK_SCRIPTS) {
       const hookPath = path.join(tempDir, 'scripts', 'dev-sidekick', hook)
       await writeFile(hookPath, '#!/bin/bash\nexit 0')
     }
@@ -291,7 +302,9 @@ describe('handleDevModeCommand', () => {
 
       // Derive the fixture from a real install so it tracks HOOK_CONFIG automatically.
       await handleDevModeCommand('enable', tempDir, logger, stdout)
-      const installed = JSON.parse(await readFile(settingsPath, 'utf-8'))
+      const installed = JSON.parse(await readFile(settingsPath, 'utf-8')) as {
+        hooks: Record<string, HookEntryFixture[]>
+      }
 
       // Push every dev hook behind a co-located foreign hook in the same entry.
       for (const entries of Object.values(installed.hooks)) {
@@ -344,6 +357,81 @@ describe('handleDevModeCommand', () => {
       // Genuinely missing hooks were still added.
       expect(settings.hooks.SubagentStart).toHaveLength(1)
       expect(settings.hooks.SubagentStart[0].hooks[0].command).toBe(`${devHooksPath}/subagent-start`)
+    })
+
+    // A matcher decides which events a hook fires on, so an install carrying the
+    // right command under the wrong matcher is not a complete install — it is a
+    // hook wired to the wrong semantics. Completeness must be judged on both.
+    test('repairs a dev hook installed under a stale matcher instead of judging it complete', async () => {
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+
+      // Start from a real install, then drift two matchers in opposite
+      // directions: PostToolUse narrowed away from hooks.json's "*", and
+      // SessionStart given a matcher hooks.json does not declare at all.
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      const installed = JSON.parse(await readFile(settingsPath, 'utf-8'))
+      installed.hooks.PostToolUse[0].matcher = 'Bash'
+      installed.hooks.SessionStart[0].matcher = '*'
+      await writeFile(settingsPath, JSON.stringify(installed, null, 2))
+      stdout.data = ''
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).not.toContain('already enabled')
+
+      const settings = JSON.parse(await readFile(settingsPath, 'utf-8'))
+
+      // Corrected in place — one entry per type, no second copy of the command
+      // stranded under the stale matcher.
+      expect(settings.hooks.PostToolUse).toHaveLength(1)
+      expect(settings.hooks.PostToolUse[0].matcher).toBe('*')
+      expect(settings.hooks.PostToolUse[0].hooks).toEqual([
+        { type: 'command', command: `${DEV_HOOKS_PATH}/post-tool-use` },
+      ])
+
+      expect(settings.hooks.SessionStart).toHaveLength(1)
+      expect(settings.hooks.SessionStart[0].matcher).toBeUndefined()
+      expect(settings.hooks.SessionStart[0].hooks).toEqual([
+        { type: 'command', command: `${DEV_HOOKS_PATH}/session-start` },
+      ])
+
+      // The repaired install is now genuinely complete by the same predicate.
+      stdout.data = ''
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(stdout.data).toContain('already enabled')
+    })
+
+    test('a no-op enable writes no settings backup', async () => {
+      const backupCount = async (): Promise<number> =>
+        (await readdir(path.join(tempDir, '.claude'))).filter((f) => f.startsWith('settings.local.json.backup.')).length
+
+      // The first enable creates settings.local.json, so there is nothing to
+      // back up yet — any backup on disk afterwards came from the second run.
+      await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(await backupCount()).toBe(0)
+      stdout.data = ''
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      expect(stdout.data).toContain('already enabled')
+      expect(await backupCount()).toBe(0)
+    })
+
+    test('an enable that changes settings still backs up the previous file', async () => {
+      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
+      const original = JSON.stringify({ permissions: { allow: ['Bash(git:*)'] } }, null, 2)
+      await writeFile(settingsPath, original)
+
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+
+      expect(result.exitCode).toBe(0)
+      const backups = (await readdir(path.join(tempDir, '.claude'))).filter((f) =>
+        f.startsWith('settings.local.json.backup.')
+      )
+      expect(backups).toHaveLength(1)
+      expect(await readFile(path.join(tempDir, '.claude', backups[0]), 'utf-8')).toBe(original)
     })
 
     test('sets devMode flag to true in project setup-status.json', async () => {
@@ -476,6 +564,30 @@ describe('handleDevModeCommand', () => {
       // Should preserve autoConfigured
       expect(status.autoConfigured).toBe(true)
     })
+
+    // options.homeDir is dev-mode's only injection point for the user-scoped
+    // state root. Every other test lets it default to the mocked os.homedir(),
+    // which cannot tell "threaded through" apart from "silently dropped".
+    test('enable and disable honour an injected homeDir over the ambient one', async () => {
+      const injectedHome = `${homeDir}-injected`
+      await mkdir(injectedHome, { recursive: true })
+      const injectedStatusPath = path.join(projectStateDir(tempDir, injectedHome), PROJECT_STATUS_FILENAME)
+
+      try {
+        const enableResult = await handleDevModeCommand('enable', tempDir, logger, stdout, { homeDir: injectedHome })
+        expect(enableResult.exitCode).toBe(0)
+        expect(JSON.parse(await readFile(injectedStatusPath, 'utf-8')).devMode).toBe(true)
+        // Nothing leaked into the ambient home's project state dir.
+        await expect(access(setupStatusPathFor(tempDir), constants.F_OK)).rejects.toMatchObject({ code: 'ENOENT' })
+
+        const disableResult = await handleDevModeCommand('disable', tempDir, logger, stdout, { homeDir: injectedHome })
+        expect(disableResult.exitCode).toBe(0)
+        expect(JSON.parse(await readFile(injectedStatusPath, 'utf-8')).devMode).toBe(false)
+        await expect(access(setupStatusPathFor(tempDir), constants.F_OK)).rejects.toMatchObject({ code: 'ENOENT' })
+      } finally {
+        await rm(injectedHome, { recursive: true, force: true })
+      }
+    })
   })
 
   describe('disable subcommand', () => {
@@ -553,9 +665,7 @@ describe('handleDevModeCommand', () => {
 
     // Companion to the enable-side non-first-hook tests: status and disable must
     // agree with enable about what "installed" means for a multi-hook entry.
-    // Deliberately silent on the fate of the co-located foreign hook — doDisable
-    // drops the whole entry, which is pre-existing behaviour this test does not
-    // set out to bless either way.
+    // The fate of the co-located foreign hook is deliberately left unasserted.
     test('status reports and disable removes a dev hook that is not first in its entry', async () => {
       const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
       const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
@@ -707,16 +817,24 @@ describe('handleDevModeCommand', () => {
       expect(stdout.data).toContain('DISABLED')
     })
 
-    test('shows enabled when hooks present', async () => {
-      // Enable first
+    test('shows enabled and reports every hook type enable registered', async () => {
       await handleDevModeCommand('enable', tempDir, logger, stdout)
+      const settings = JSON.parse(await readFile(path.join(tempDir, '.claude', 'settings.local.json'), 'utf-8'))
       stdout.data = ''
 
       const result = await handleDevModeCommand('status', tempDir, logger, stdout)
 
       expect(result.exitCode).toBe(0)
       expect(stdout.data).toContain('ENABLED')
-      expect(stdout.data).toContain('SessionStart')
+      // Expectations are derived from what enable actually wrote, so a hook type
+      // added to HOOK_CONFIG is covered here without editing this test. The
+      // "- <type>: " prefix keeps Stop from being satisfied by SubagentStop.
+      const hookTypes = Object.keys(settings.hooks)
+      expect(hookTypes).toHaveLength(10)
+      for (const hookType of hookTypes) {
+        expect(stdout.data).toContain(`- ${hookType}: `)
+      }
+      expect(stdout.data).toContain('- statusLine: ')
     })
 
     test('shows CLI build status', async () => {
@@ -726,12 +844,15 @@ describe('handleDevModeCommand', () => {
       expect(stdout.data).toContain('CLI build:')
     })
 
-    test('lists hook scripts', async () => {
+    test('lists every dev hook script', async () => {
       const result = await handleDevModeCommand('status', tempDir, logger, stdout)
 
       expect(result.exitCode).toBe(0)
-      expect(stdout.data).toContain('session-start')
-      expect(stdout.data).toContain('statusline')
+      // Leading space anchors each name to its own line: " stop" cannot be
+      // satisfied by "subagent-stop".
+      for (const hook of DEV_HOOK_SCRIPTS) {
+        expect(stdout.data).toContain(` ${hook}`)
+      }
     })
   })
 
@@ -829,21 +950,38 @@ describe('handleDevModeCommand', () => {
     })
   })
 
+  // Guards dev-mode's hook wiring against packages/sidekick-plugin/hooks/hooks.json —
+  // what Claude Code actually invokes for published-plugin users. Drift between the
+  // two is silent: the hook simply never fires.
   describe('hook parity with the published plugin manifest', () => {
-    // Regression guard for the actual failure mode: dev-mode's hook wiring and
-    // packages/sidekick-plugin/hooks/hooks.json (what Claude Code invokes for
-    // real, published-plugin users) drifting apart silently. Without this test,
-    // adding a hook type to one and forgetting the other is invisible until
-    // someone notices a hook never fires locally (or never fires in prod).
+    const manifestPath = path.join(__dirname, '..', '..', '..', '..', 'sidekick-plugin', 'hooks', 'hooks.json')
+    const settingsPathFor = (dir: string): string => path.join(dir, '.claude', 'settings.local.json')
+
+    /**
+     * Matcher registered for each hook type, keyed by type. `marker` picks the
+     * entry belonging to the side under test (dev script vs published package),
+     * so a co-located foreign hook cannot stand in for it. Absent and empty
+     * matchers mean the same thing to Claude Code, so both normalise to
+     * undefined.
+     */
+    const matchersFor = (
+      hooks: Record<string, HookEntryFixture[]> | undefined,
+      marker: string
+    ): Record<string, string | undefined> =>
+      Object.fromEntries(
+        Object.entries(hooks ?? {}).map(([type, entries]) => [
+          type,
+          entries.find((e) => e.hooks.some((h) => h.command.includes(marker)))?.matcher || undefined,
+        ])
+      )
+
     test('every hook type registered by dev-mode enable matches hooks.json, and vice versa', async () => {
       const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
       expect(result.exitCode).toBe(0)
 
-      const settingsPath = path.join(tempDir, '.claude', 'settings.local.json')
-      const settings = JSON.parse(await readFile(settingsPath, 'utf-8'))
+      const settings = JSON.parse(await readFile(settingsPathFor(tempDir), 'utf-8'))
       const devModeHookTypes = new Set(Object.keys(settings.hooks ?? {}))
 
-      const manifestPath = path.join(__dirname, '..', '..', '..', '..', 'sidekick-plugin', 'hooks', 'hooks.json')
       const manifest = JSON.parse(await readFile(manifestPath, 'utf-8'))
       const manifestHookTypes = new Set(Object.keys(manifest.hooks ?? {}))
 
@@ -851,6 +989,27 @@ describe('handleDevModeCommand', () => {
 
       // Both must also agree on whether a statusLine is registered.
       expect(Boolean(settings.statusLine)).toBe(Boolean(manifest.statusLine))
+    })
+
+    // Agreeing on which hook types exist is not enough: a hook registered under
+    // the wrong matcher fires on a different set of events than the published
+    // plugin's, which is the same drift one level down.
+    test('every hook type registers the same matcher as hooks.json', async () => {
+      const result = await handleDevModeCommand('enable', tempDir, logger, stdout)
+      expect(result.exitCode).toBe(0)
+
+      const settings = JSON.parse(await readFile(settingsPathFor(tempDir), 'utf-8'))
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf-8'))
+
+      const devModeMatchers = matchersFor(settings.hooks, 'dev-sidekick')
+      const manifestMatchers = matchersFor(manifest.hooks, '@scotthamilton77/sidekick')
+
+      expect(devModeMatchers).toEqual(manifestMatchers)
+      // Guard the guard: an all-undefined map would pass the comparison above
+      // while asserting nothing about the matchers that actually matter.
+      expect(devModeMatchers.PostToolUse).toBe('*')
+      expect(devModeMatchers.SubagentStart).toBe('*')
+      expect(devModeMatchers.SubagentStop).toBe('*')
     })
   })
 })

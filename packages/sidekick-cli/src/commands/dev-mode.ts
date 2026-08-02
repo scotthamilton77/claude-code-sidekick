@@ -240,29 +240,42 @@ function isDevModeEnabled(settings: ClaudeSettings): boolean {
 }
 
 /**
- * Whether any entry in `entries` already registers `command`.
+ * A hook entry's matcher, normalised for comparison. Claude Code treats an
+ * absent matcher and an empty one alike, so both read as `undefined` here.
+ */
+function normalizeMatcher(matcher: string | undefined): string | undefined {
+  return matcher === '' ? undefined : matcher
+}
+
+/**
+ * Whether any entry in `entries` already registers `command` under `matcher`.
  *
  * A Claude Code hook entry may hold several hooks in its `hooks` array, so this
  * scans every hook of every entry — matching how isDevModeEnabled, doDisable and
- * doStatus read the same structure. Inspecting only `hooks[0]` made enable the
- * odd one out: a dev-sidekick hook sitting at a non-zero index read as absent,
- * so hasAllDevHooks reported a complete install as partial and the top-up loop
- * appended a second copy of a hook that was already installed. For the ordinary
- * one-hook-per-entry shape this is identical to the old `hooks[0]` check.
+ * doStatus read the same structure.
+ *
+ * The matcher is part of the identity, not decoration: the same command under a
+ * different matcher fires on a different set of events, so it does not satisfy
+ * the HOOK_CONFIG row it superficially resembles.
  */
-function hasHookEntry(entries: HookEntry[] | undefined, command: string): boolean {
-  return (entries ?? []).some((e) => e.hooks.some((h) => h.command === command))
+function hasHookEntry(entries: HookEntry[] | undefined, command: string, matcher: string | undefined): boolean {
+  return (entries ?? []).some(
+    (e) => normalizeMatcher(e.matcher) === normalizeMatcher(matcher) && e.hooks.some((h) => h.command === command)
+  )
 }
 
 /**
  * Whether every hook in HOOK_CONFIG (plus statusLine) already has a correct
  * entry in `settings`. Stricter than isDevModeEnabled — used solely to decide
- * whether `enable` can no-op, so a partially-wired install (e.g. one predating
- * a HOOK_CONFIG addition) is topped up instead of reported as already done.
+ * whether `enable` can no-op, so an install that is partially wired (one
+ * predating a HOOK_CONFIG addition) or wired under a stale matcher is repaired
+ * instead of reported as already done.
  */
 function hasAllDevHooks(settings: ClaudeSettings, devHooksPath: string): boolean {
   if (settings.statusLine?.command !== `${devHooksPath}/statusline`) return false
-  return HOOK_CONFIG.every(({ type, script }) => hasHookEntry(settings.hooks?.[type], `${devHooksPath}/${script}`))
+  return HOOK_CONFIG.every(({ type, script, matcher }) =>
+    hasHookEntry(settings.hooks?.[type], `${devHooksPath}/${script}`, matcher)
+  )
 }
 
 /**
@@ -326,31 +339,34 @@ async function doEnable(
   // Use $CLAUDE_PROJECT_DIR for Docker compatibility
   const devHooksPath = '$CLAUDE_PROJECT_DIR/scripts/dev-sidekick'
 
-  // Backup existing settings
-  await backupSettings(settingsPath, stdout)
-
   // Read current settings
   const settings = await readSettingsFile<ClaudeSettings>(settingsPath)
 
-  // Distinct from isDevModeEnabled (which only asks "is any dev hook present" —
-  // used by status/disable): this asks "does every hook this version of dev-mode
-  // wires up already have a correct entry". That distinction matters for an
-  // existing install that predates a HOOK_CONFIG addition (e.g. Subagent* hooks
-  // added later) — isDevModeEnabled would see the pre-existing hooks and report
-  // "already enabled" without ever adding the missing ones. Re-running enable
-  // must top up a partial install, not just no-op on it.
   if (hasAllDevHooks(settings, devHooksPath)) {
     log(stdout, 'warn', 'Dev-mode hooks already enabled')
     return { exitCode: 0 }
   }
+
+  // Back up only once the settings are known to need changing: an enable that
+  // no-ops must not leave a fresh backup file behind on every invocation.
+  await backupSettings(settingsPath, stdout)
 
   // Initialize hooks object if missing
   settings.hooks ??= {}
 
   for (const { type, script, matcher } of HOOK_CONFIG) {
     const command = `${devHooksPath}/${script}`
-    const entries = settings.hooks[type] ?? []
-    if (!hasHookEntry(entries, command)) {
+    let entries = settings.hooks[type] ?? []
+    if (!hasHookEntry(entries, command, matcher)) {
+      // Drop the command from any entry holding it under a stale matcher, so a
+      // drifted install is corrected in place rather than left registered twice
+      // under two different matchers.
+      entries = entries.flatMap((e) => {
+        if (normalizeMatcher(e.matcher) === normalizeMatcher(matcher)) return [e]
+        const hooks = e.hooks.filter((h) => h.command !== command)
+        if (hooks.length === e.hooks.length) return [e]
+        return hooks.length > 0 ? [{ ...e, hooks }] : []
+      })
       const entry: HookEntry = { hooks: [{ type: 'command', command }] }
       if (matcher) entry.matcher = matcher
       entries.push(entry)
