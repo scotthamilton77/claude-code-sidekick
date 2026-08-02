@@ -817,13 +817,43 @@ const FEATURE_DEFAULTS_DIR = 'defaults/features'
 const FEATURE_DEFAULTS_SUFFIX = '.defaults.yaml'
 
 /**
- * Relative asset path of a feature's bundled defaults file.
+ * A feature name is an identifier, never a path fragment.
+ *
+ * `FeaturesConfigSchema` is a `z.record(z.string(), ...)`, so a feature name is
+ * whatever a YAML key happened to be, and the name is interpolated straight
+ * into a relative asset path. Two untrusted sources reach it: keys read from
+ * `features.yaml`, which is committable and therefore attacker-chosen in a
+ * cloned repository, and the first segment of a `config get features.<name>`
+ * dot-path. Without this constraint a name of `../../..` escapes the asset
+ * cascade entirely.
+ *
+ * `.` is excluded along with the separators: `..` is the traversal primitive,
+ * and a name containing a dot could never be addressed through a dot-path
+ * anyway, since `parseDotPath` splits on exactly that character.
+ */
+const FEATURE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+
+/** Whether a string is usable as a feature name. See {@link FEATURE_NAME_PATTERN}. */
+export function isValidFeatureName(featureName: string): boolean {
+  return FEATURE_NAME_PATTERN.test(featureName)
+}
+
+/**
+ * Relative asset path of a feature's bundled defaults file, or null when the
+ * name is not a valid feature identifier.
  *
  * Per-feature defaults deliberately do NOT live in `features.defaults.yaml`
  * (see {@link EXTERNAL_DEFAULTS_FILES}), which is why loading the four domain
  * files is not enough to know a feature's effective configuration.
+ *
+ * Returning null rather than a path is what makes the unsafe lookup
+ * unrepresentable: this is the only place a feature name becomes a path, so a
+ * caller that cannot get a string cannot reach the filesystem with one.
  */
-export function featureDefaultsAssetPath(featureName: string): string {
+export function featureDefaultsAssetPath(featureName: string): string | null {
+  if (!isValidFeatureName(featureName)) {
+    return null
+  }
   return `${FEATURE_DEFAULTS_DIR}/${featureName}${FEATURE_DEFAULTS_SUFFIX}`
 }
 
@@ -842,6 +872,14 @@ function loadFeatureDefaults(
   }
 
   const filePath = featureDefaultsAssetPath(featureName)
+  if (filePath === null) {
+    // Not an error: a feature the user named oddly simply ships no bundled
+    // defaults, and its own config below still applies. Throwing here would let
+    // one junk key in `features.yaml` take down `config get features`.
+    logger?.debug('loadFeatureDefaults: not a valid feature name, no bundled defaults', { featureName })
+    return null
+  }
+
   const resolvedPath = assets.resolvePath(filePath)
   logger?.debug('loadFeatureDefaults: resolving YAML', {
     featureName,
@@ -891,8 +929,15 @@ export function listBundledFeatureNames(assets?: AssetResolver): string[] {
       continue
     }
     for (const entry of readdirSync(dir)) {
-      if (entry.endsWith(FEATURE_DEFAULTS_SUFFIX)) {
-        names.add(entry.slice(0, -FEATURE_DEFAULTS_SUFFIX.length))
+      if (!entry.endsWith(FEATURE_DEFAULTS_SUFFIX)) {
+        continue
+      }
+      const name = entry.slice(0, -FEATURE_DEFAULTS_SUFFIX.length)
+      // Never advertise a name that cannot be resolved back to its own file
+      // (`..defaults.yaml` would yield `.`), which keeps the null branch in
+      // `resolveFeaturesConfig` genuinely unreachable for enumerated names.
+      if (isValidFeatureName(name)) {
+        names.add(name)
       }
     }
   }

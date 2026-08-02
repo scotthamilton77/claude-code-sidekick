@@ -373,7 +373,11 @@ function definedInBundledDefaults(domain: ConfigDomain, keyPath: string[], asset
     if (keyPath.length === 0) {
       return listBundledFeatureNames(assets).length > 0
     }
-    const raw = assets.resolveYaml<Record<string, unknown>>(featureDefaultsAssetPath(keyPath[0]))
+    const assetPath = featureDefaultsAssetPath(keyPath[0])
+    if (assetPath === null) {
+      return false
+    }
+    const raw = assets.resolveYaml<Record<string, unknown>>(assetPath)
     return raw ? getNestedValue(raw, keyPath.slice(1)) !== undefined : false
   }
 

@@ -198,6 +198,8 @@ export type FeaturesConfig = z.infer<typeof FeaturesConfigSchema>;
 
 Features define their own `settings` schema in their feature LLD. The config system treats `settings` as opaque `Record<string, unknown>` and passes it to the feature for validation. Use `configService.getFeature<T>(name)` for type-safe access to feature settings.
 
+**Feature names are identifiers, not paths.** A name is interpolated into the relative asset path `defaults/features/<name>.defaults.yaml`, so only `/^[A-Za-z0-9][A-Za-z0-9_-]*$/` is accepted (`isValidFeatureName`). The record key itself stays an unconstrained `z.string()` — a name outside the pattern parses, appears in `config list`, and resolves against the user's own config; it simply cannot address a bundled defaults file. This matters because both sources of a feature name are untrusted: keys read from the committable `features.yaml`, and the leading segment of a `config get features.<name>` dot-path. Independently, the asset cascade refuses to resolve any relative path that leaves the layer it was joined to, so no caller can turn runtime data into a read of an arbitrary file.
+
 ### 5.5 Unified Config Type
 
 ```typescript

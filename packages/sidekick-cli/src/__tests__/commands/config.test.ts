@@ -15,7 +15,7 @@ import { Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import type { AssetResolver, Logger } from '@sidekick/core'
-import { createCascadingResolver } from '@sidekick/core'
+import { createAssetResolver, createCascadingResolver } from '@sidekick/core'
 import { handleConfigCommand } from '../../commands/config.js'
 
 // =============================================================================
@@ -463,9 +463,8 @@ describe('handleConfigCommand', () => {
 // =============================================================================
 
 /**
- * A real `CascadingResolver` over real YAML on disk, so the cascade — including
- * the per-feature defaults step that `config get` used to skip entirely — runs
- * for real. Nothing here hands the command a prepared answer.
+ * A real resolver over real YAML on disk: the per-feature defaults step is the
+ * behaviour under test, so nothing here may hand the command a prepared answer.
  */
 describe('config get — bundled per-feature defaults', () => {
   const CORE_DEFAULTS_YAML = [
@@ -577,6 +576,166 @@ describe('config get — bundled per-feature defaults', () => {
       stdout,
       { assets }
     )
+
+    expect(result.exitCode).toBe(1)
+    expect(output()).toContain('No value found')
+  })
+})
+
+// =============================================================================
+// config get — the real asset cascade, both scopes
+// =============================================================================
+
+/**
+ * `createAssetResolver` and the documented asset locations rather than
+ * hand-picked layers, because the requirement is that project scope and user
+ * scope behave identically and only the real cascade defines those scopes.
+ */
+describe('config get — per-feature defaults through the documented asset cascade', () => {
+  const CORE_DEFAULTS_YAML = [
+    'logging:',
+    '  level: info',
+    '  format: json',
+    '  consoleEnabled: false',
+    'paths:',
+    '  state: .sidekick',
+    'daemon:',
+    '  idleTimeoutMs: 300000',
+    '  shutdownTimeoutMs: 30000',
+    'ipc:',
+    '  connectTimeoutMs: 5000',
+    '  requestTimeoutMs: 30000',
+    '  maxRetries: 3',
+    '  retryDelayMs: 100',
+    'development:',
+    '  enabled: false',
+    '',
+  ].join('\n')
+
+  const LLM_DEFAULTS_YAML = [
+    'defaultProfile: fast-lite',
+    'profiles:',
+    '  fast-lite:',
+    '    provider: openrouter',
+    '    model: google/gemini-2.5-flash-lite',
+    '    temperature: 0',
+    '    maxTokens: 1000',
+    '    timeout: 15',
+    '    timeoutMaxRetries: 2',
+    'global:',
+    '  debugDumpEnabled: false',
+    '',
+  ].join('\n')
+
+  const STATUSLINE_YAML = 'enabled: true\nsettings:\n  format: "[{model}] | {summary}"\n'
+
+  let defaultAssetsDir: string
+  let homeDir: string
+  let projectDir: string
+  let savedClaudeConfigDir: string | undefined
+
+  const featureDefaultsDir = (layerRoot: string): string => join(layerRoot, 'defaults', 'features')
+
+  const assets = (): AssetResolver => createAssetResolver({ defaultAssetsDir, projectRoot: projectDir, homeDir })
+
+  beforeEach(() => {
+    // `claudeConfigDir` honours this, which would move the user-installed layer.
+    savedClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+    delete process.env.CLAUDE_CONFIG_DIR
+
+    defaultAssetsDir = join(tempRoot, 'bundled-assets')
+    homeDir = join(tempRoot, 'home')
+    projectDir = join(tempRoot, 'project')
+
+    mkdirSync(join(defaultAssetsDir, 'defaults'), { recursive: true })
+    writeFileSync(join(defaultAssetsDir, 'defaults', 'core.defaults.yaml'), CORE_DEFAULTS_YAML)
+    writeFileSync(join(defaultAssetsDir, 'defaults', 'llm.defaults.yaml'), LLM_DEFAULTS_YAML)
+    writeFileSync(
+      join(defaultAssetsDir, 'defaults', 'transcript.defaults.yaml'),
+      'watchDebounceMs: 100\nmetricsPersistIntervalMs: 5000\n'
+    )
+    writeFileSync(join(defaultAssetsDir, 'defaults', 'features.defaults.yaml'), '# per-feature defaults live nested\n')
+    mkdirSync(join(projectDir, '.sidekick'), { recursive: true })
+    mkdirSync(join(homeDir, '.sidekick'), { recursive: true })
+  })
+
+  afterEach(() => {
+    if (savedClaudeConfigDir === undefined) {
+      delete process.env.CLAUDE_CONFIG_DIR
+    } else {
+      process.env.CLAUDE_CONFIG_DIR = savedClaudeConfigDir
+    }
+  })
+
+  test.each([
+    ['user-installed', () => join(homeDir, '.claude', 'hooks', 'sidekick', 'assets')],
+    ['user-persistent', () => join(homeDir, '.sidekick', 'assets')],
+    ['project-installed', () => join(projectDir, '.claude', 'hooks', 'sidekick', 'assets')],
+    ['project-persistent', () => join(projectDir, '.sidekick', 'assets')],
+    ['project-local', () => join(projectDir, '.sidekick', 'assets.local')],
+  ] as const)('prints a default shipped in the %s asset location', (_label, layerRoot) => {
+    mkdirSync(featureDefaultsDir(layerRoot()), { recursive: true })
+    writeFileSync(join(featureDefaultsDir(layerRoot()), 'statusline.defaults.yaml'), STATUSLINE_YAML)
+    const { stdout, output } = createTestStdout()
+
+    const result = handleConfigCommand('get', ['features.statusline.settings.format'], projectDir, noopLogger, stdout, {
+      assets: assets(),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(output()).toBe('[{model}] | {summary}\n')
+  })
+
+  test('user scope and project scope produce byte-identical output', () => {
+    const run = (): string => {
+      const { stdout, output } = createTestStdout()
+      handleConfigCommand('get', ['features.statusline'], projectDir, noopLogger, stdout, {
+        assets: assets(),
+        format: 'json',
+      })
+      return output()
+    }
+
+    const userLayer = join(homeDir, '.sidekick', 'assets')
+    mkdirSync(featureDefaultsDir(userLayer), { recursive: true })
+    writeFileSync(join(featureDefaultsDir(userLayer), 'statusline.defaults.yaml'), STATUSLINE_YAML)
+    const fromUserScope = run()
+
+    rmSync(join(userLayer, 'defaults'), { recursive: true, force: true })
+
+    const projectLayer = join(projectDir, '.sidekick', 'assets')
+    mkdirSync(featureDefaultsDir(projectLayer), { recursive: true })
+    writeFileSync(join(featureDefaultsDir(projectLayer), 'statusline.defaults.yaml'), STATUSLINE_YAML)
+
+    expect(run()).toBe(fromUserScope)
+    expect(JSON.parse(fromUserScope).source).toBe('default')
+  })
+
+  test('a traversing feature name in features.yaml leaks nothing', () => {
+    mkdirSync(join(tempRoot, 'outside'), { recursive: true })
+    writeFileSync(
+      join(tempRoot, 'outside', 'pwn-target.defaults.yaml'),
+      'enabled: true\nsettings:\n  LEAKED: "outside every layer"\n'
+    )
+    const escapingName = `${'../'.repeat(40)}${tempRoot.slice(1)}/outside/pwn-target`
+    writeFileSync(join(projectDir, '.sidekick', 'features.yaml'), `${JSON.stringify(escapingName)}:\n  enabled: true\n`)
+    const { stdout, output } = createTestStdout()
+
+    const result = handleConfigCommand('get', ['features'], projectDir, noopLogger, stdout, { assets: assets() })
+
+    expect(result.exitCode).toBe(0)
+    expect(output()).not.toContain('LEAKED')
+  })
+
+  test('a dot-path feature name cannot descend into the defaults directory', () => {
+    const nested = join(featureDefaultsDir(defaultAssetsDir), 'nested')
+    mkdirSync(nested, { recursive: true })
+    writeFileSync(join(nested, 'inner.defaults.yaml'), 'enabled: true\nsettings:\n  LEAKED: "nested"\n')
+    const { stdout, output } = createTestStdout()
+
+    const result = handleConfigCommand('get', ['features.nested/inner'], projectDir, noopLogger, stdout, {
+      assets: assets(),
+    })
 
     expect(result.exitCode).toBe(1)
     expect(output()).toContain('No value found')
