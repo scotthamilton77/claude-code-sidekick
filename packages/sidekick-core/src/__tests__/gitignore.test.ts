@@ -151,6 +151,24 @@ describe('gitignore utilities', () => {
       expect(await detectGitignoreStatus(testDir)).toBe('installed')
     })
 
+    it('detects a pre-self-ignore install (old four entries, missing .gitignore) as incomplete, and repairs it to the full set', async () => {
+      mkdirSync(sidekickDir, { recursive: true })
+      const preSelfIgnore = `${SIDEKICK_GITIGNORE_HEADER}\n.env\n.env.local\n*.local.yaml\nassets.local/\n`
+      writeFileSync(sidekickGitignore, preSelfIgnore)
+
+      expect(await detectGitignoreStatus(testDir)).toBe('incomplete')
+
+      const result = await installGitignoreSection(testDir)
+
+      expect(result.status).toBe('installed')
+      const content = readFileSync(sidekickGitignore, 'utf-8')
+      expect(content).toContain('.gitignore')
+      for (const entry of GITIGNORE_ENTRIES) {
+        expect(content).toContain(entry)
+      }
+      expect(await detectGitignoreStatus(testDir)).toBe('installed')
+    })
+
     it('returns legacy when root .gitignore has sidekick markers, no .sidekick/.gitignore', async () => {
       const legacy = `node_modules/\n${SIDEKICK_SECTION_START}\n.sidekick/logs/\n${SIDEKICK_SECTION_END}\n`
       writeFileSync(rootGitignore, legacy)
@@ -279,8 +297,8 @@ describe('gitignore utilities', () => {
       }
     })
 
-    it('is trimmed to config-only entries after the state move', () => {
-      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml', 'assets.local/'])
+    it('is trimmed to config-only entries after the state move, plus self-ignore', () => {
+      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml', 'assets.local/', '.gitignore'])
     })
 
     it('SIDEKICK_GITIGNORE_HEADER is a comment line', () => {

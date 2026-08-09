@@ -22,7 +22,10 @@ export const SIDEKICK_GITIGNORE_HEADER = '# Sidekick — managed file, do not ed
 // under ~/.sidekick/projects/<id>/, so only secrets/local overrides remain ignored.
 // assets.local/ is the machine-local layer of the asset cascade; '*.local.yaml' does
 // not cover it because assets there are not all *.local.yaml-named.
-export const GITIGNORE_ENTRIES = ['.env', '.env.local', '*.local.yaml', 'assets.local/']
+// '.gitignore' makes the managed file ignore itself: it lives inside the
+// committable .sidekick/ config tree, but as a generated, fully-overwritten
+// artifact it belongs with the rest of what this list excludes from git.
+export const GITIGNORE_ENTRIES = ['.env', '.env.local', '*.local.yaml', 'assets.local/', '.gitignore']
 
 // Pre-split managed entries that are no longer written. An existing on-disk section
 // containing any of these is stale and must be rewritten to the trimmed set. Used by
