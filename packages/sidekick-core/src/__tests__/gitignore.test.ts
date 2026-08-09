@@ -162,9 +162,7 @@ describe('gitignore utilities', () => {
 
       expect(result.status).toBe('installed')
       const content = readFileSync(sidekickGitignore, 'utf-8')
-      for (const entry of GITIGNORE_ENTRIES) {
-        expect(content).toContain(entry)
-      }
+      expect(content).toBe([SIDEKICK_GITIGNORE_HEADER, ...GITIGNORE_ENTRIES].join('\n') + '\n')
       expect(await detectGitignoreStatus(testDir)).toBe('installed')
     })
 
