@@ -162,7 +162,6 @@ describe('gitignore utilities', () => {
 
       expect(result.status).toBe('installed')
       const content = readFileSync(sidekickGitignore, 'utf-8')
-      expect(content).toContain('.gitignore')
       for (const entry of GITIGNORE_ENTRIES) {
         expect(content).toContain(entry)
       }
@@ -297,8 +296,8 @@ describe('gitignore utilities', () => {
       }
     })
 
-    it('is trimmed to config-only entries after the state move, plus self-ignore', () => {
-      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml', 'assets.local/', '.gitignore'])
+    it('contains exactly the managed config entries', () => {
+      expect(GITIGNORE_ENTRIES).toEqual(['.env', '.env.local', '*.local.yaml', 'assets.local/', '/.gitignore'])
     })
 
     it('SIDEKICK_GITIGNORE_HEADER is a comment line', () => {

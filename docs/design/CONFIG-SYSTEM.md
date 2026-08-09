@@ -52,12 +52,12 @@ Sidekick uses two distinct per-project directories with opposite lifecycles:
 
 | Location | Holds | Lifecycle |
 | --- | --- | --- |
-| `<projectRoot>/.sidekick/` | **Committable config** — `core.yaml`, `llm.yaml`, `transcript.yaml`, `features.yaml`, `assets/`, plus gitignored secrets/overrides/self (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`, `.gitignore`) | Versioned with the repo; shareable with teammates |
+| `<projectRoot>/.sidekick/` | **Committable config** — `core.yaml`, `llm.yaml`, `transcript.yaml`, `features.yaml`, `assets/`, plus gitignored secrets/overrides/self (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`, `/.gitignore`) | Versioned with the repo; shareable with teammates |
 | `~/.sidekick/projects/<encoded-id>/` | **Per-project runtime state** — `sessions/`, `state/`, `logs/`, daemon `sidekickd.pid` / `sidekickd.token` / `sidekickd.lock`, `daemon-health.json`, `setup-status.json`, session `state-history.jsonl` | Per-machine, ephemeral; regenerates on demand; never committed |
 
 `<encoded-id>` is the absolute project root path encoded with the same encoder Claude Code uses for `~/.claude/projects/` (`/Users/x/y` → `-Users-x-y`). This is the existing project-registry directory: `registry.json` coexists with the runtime-state subdirectories under the same per-project dir.
 
-The managed `.sidekick/.gitignore` section is **config-only**: it ignores `.env`, `.env.local`, `*.local.yaml`, `assets.local/`, and itself (`.gitignore`). (Runtime state lives outside the project tree, so it needs no gitignore entries.)
+The managed `.sidekick/.gitignore` section is **config-only**: it ignores `.env`, `.env.local`, `*.local.yaml`, `assets.local/`, and itself (`/.gitignore`). (Runtime state lives outside the project tree, so it needs no gitignore entries.)
 
 **No-project / user scope**: when there is no project context, runtime state resolves to `~/.sidekick/` directly (the user root), preserving the dual-scope contract.
 

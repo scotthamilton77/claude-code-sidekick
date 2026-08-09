@@ -19,7 +19,17 @@ import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest'
 import { handleSetupCommand } from '../setup'
 import { detectInstalledScope, ensurePluginInstalled } from '../setup/plugin-installer.js'
 import type { Logger } from '@sidekick/types'
-import { USER_STATUS_FILENAME, PROJECT_STATUS_FILENAME, projectStateDir } from '@sidekick/core'
+import {
+  USER_STATUS_FILENAME,
+  PROJECT_STATUS_FILENAME,
+  projectStateDir,
+  SIDEKICK_GITIGNORE_HEADER,
+  GITIGNORE_ENTRIES,
+} from '@sidekick/core'
+
+// The complete, healthy .sidekick/.gitignore content — built from the same constants
+// installGitignoreSection writes, so these fixtures can't drift from the real entry set.
+const COMPLETE_GITIGNORE_CONTENT = [SIDEKICK_GITIGNORE_HEADER, ...GITIGNORE_ENTRIES].join('\n') + '\n'
 
 // Mock plugin scope detection AND installation so tests never invoke the real
 // `claude` CLI. ensurePluginInstalled's default executor shells out via execFile
@@ -290,15 +300,7 @@ describe('handleSetupCommand', () => {
       const sidekickGitignoreDir = path.join(projectDir, '.sidekick')
       await mkdir(sidekickGitignoreDir, { recursive: true })
       const sidekickGitignorePath = path.join(sidekickGitignoreDir, '.gitignore')
-      const completeGitignore = [
-        '# Sidekick — managed file, do not edit manually',
-        '.env',
-        '.env.local',
-        '*.local.yaml',
-        'assets.local/',
-        '.gitignore',
-      ].join('\n')
-      await writeFile(sidekickGitignorePath, completeGitignore + '\n')
+      await writeFile(sidekickGitignorePath, COMPLETE_GITIGNORE_CONTENT)
 
       const result = await handleSetupCommand(projectDir, logger, output, { checkOnly: true, homeDir })
 
@@ -351,15 +353,7 @@ describe('handleSetupCommand', () => {
       const sidekickGitignoreDir2 = path.join(projectDir, '.sidekick')
       await mkdir(sidekickGitignoreDir2, { recursive: true })
       const sidekickGitignorePath2 = path.join(sidekickGitignoreDir2, '.gitignore')
-      const completeGitignore2 = [
-        '# Sidekick — managed file, do not edit manually',
-        '.env',
-        '.env.local',
-        '*.local.yaml',
-        'assets.local/',
-        '.gitignore',
-      ].join('\n')
-      await writeFile(sidekickGitignorePath2, completeGitignore2 + '\n')
+      await writeFile(sidekickGitignorePath2, COMPLETE_GITIGNORE_CONTENT)
 
       const result = await handleSetupCommand(projectDir, logger, output, { checkOnly: true, homeDir })
 
@@ -926,17 +920,7 @@ describe('handleSetupCommand', () => {
       // Complete .sidekick/.gitignore (new format — required for healthy status)
       const healthySidekickDir = path.join(projectDir, '.sidekick')
       await mkdir(healthySidekickDir, { recursive: true })
-      await writeFile(
-        path.join(healthySidekickDir, '.gitignore'),
-        [
-          '# Sidekick — managed file, do not edit manually',
-          '.env',
-          '.env.local',
-          '*.local.yaml',
-          'assets.local/',
-          '.gitignore',
-        ].join('\n') + '\n'
-      )
+      await writeFile(path.join(healthySidekickDir, '.gitignore'), COMPLETE_GITIGNORE_CONTENT)
 
       const result = await handleSetupCommand(projectDir, logger, output, {
         checkOnly: true,
