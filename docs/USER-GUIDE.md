@@ -40,7 +40,7 @@ The wizard walks through seven steps:
 
 1. **Plugin installation** -- installs the marketplace and plugin (offers scope selection: user, project, or local).
 2. **Statusline** -- configures the Claude Code status bar (user or project scope).
-3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets and machine-local overrides (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
+3. **Git configuration** -- writes a managed `.sidekick/.gitignore` that ignores secrets, machine-local overrides, and itself (`.env`, `.env.local`, `*.local.yaml`, `assets.local/`, `/.gitignore`). The rest of `.sidekick/` is committable config; runtime state lives outside the repo, so it needs no ignore rules.
 4. **API key configuration** -- configures your OpenRouter API key for all LLM features.
 5. **Persona features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-configuration** -- whether Sidekick should auto-configure when you enter a new project.
@@ -80,7 +80,7 @@ The wizard walks through seven steps:
 
 1. **Plugin Installation** -- verifies the marketplace and plugin are installed; offers to install if missing.
 2. **Statusline Configuration** -- user-level (`~/.claude/settings.json`, works everywhere) or project-level (`.claude/settings.local.json`, this project only).
-3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, `*.local.yaml`, and `assets.local/`. Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
+3. **Git Configuration** -- writes a managed `.sidekick/.gitignore` containing exactly `.env`, `.env.local`, `*.local.yaml`, `assets.local/`, and `/.gitignore` (it ignores itself). Everything else in `.sidekick/` is committable configuration and is meant to be shared with your team. If a pre-split `# >>> sidekick` section is still present in the project root `.gitignore`, it is detected as legacy and removed.
 4. **API Key Configuration** -- configures your OpenRouter API key for all LLM features (session titles, topic classification, completion detection, and persona messages).
 5. **Persona Features** -- enable/disable AI personas (Marvin, Skippy, etc.).
 6. **Auto-Configuration** -- whether Sidekick should auto-configure when you enter a new project. Only available when the plugin is installed at user scope, since auto-configure relies on hooks firing globally.
@@ -1010,7 +1010,7 @@ is per-machine and lives outside it.
 
 ```
 .sidekick/
-  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml, assets.local/
+  .gitignore                # Managed by Sidekick: .env, .env.local, *.local.yaml, assets.local/, /.gitignore
   core.yaml                 # Config overrides (also llm/transcript/features.yaml)
   core.local.yaml           # Machine-local overrides (untracked)
   assets/                   # Project asset overrides: reminders/, prompts/, personas/
