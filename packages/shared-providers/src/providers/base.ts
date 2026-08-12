@@ -7,6 +7,7 @@
  */
 
 import type { Logger, LLMProvider, LLMRequest, LLMResponse } from '@sidekick/types'
+import { redactSecrets } from '../errors'
 
 /**
  * Result of API key validation.
@@ -68,7 +69,9 @@ export abstract class AbstractProvider implements LLMProvider {
   protected logError(error: Error): void {
     this.logger.error('LLM request failed', {
       provider: this.id,
-      error: error.message,
+      // The raw SDK message, unlike a ProviderError's, has not been through
+      // redaction yet, and providers echo the offending credential back in it.
+      error: redactSecrets(error.message),
       name: error.name,
     })
   }

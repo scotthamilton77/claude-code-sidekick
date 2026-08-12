@@ -11,7 +11,14 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MockLogger } from '@sidekick/testing-fixtures'
-import { OpenAINativeProvider, AuthError, RateLimitError, QuotaError, ProviderError } from '../../index'
+import {
+  OpenAINativeProvider,
+  AuthError,
+  RateLimitError,
+  QuotaError,
+  ProviderError,
+  accountStateMemory,
+} from '../../index'
 import OpenAI from 'openai'
 
 const mockCreate = vi.fn()
@@ -121,6 +128,8 @@ function quotaLog(): { msg: string; meta?: Record<string, unknown> } | undefined
 
 beforeEach(() => {
   mockCreate.mockClear()
+  // Account readings are held process-wide, so one test's must not reach another's.
+  accountStateMemory.clear()
   logger = new MockLogger()
   fetchMock = vi.fn<FetchStub>(() => jsonResponse(KEY_ENDPOINT_BODY))
   vi.stubGlobal('fetch', fetchMock)
@@ -177,6 +186,10 @@ describe('status to error class mapping', () => {
   })
 
   it('maps 401 to AuthError', async () => {
+    // The shared fixture carries a fixed expires_at, and a 401 is now assessed
+    // against it — so this case pins a key the provider says never expires,
+    // keeping the assertion about classification rather than about today's date.
+    fetchMock.mockImplementation(() => jsonResponse({ data: { ...KEY_ENDPOINT_BODY.data, expires_at: null } }))
     mockCreate.mockRejectedValue(new APIErrorCtor(401, { message: 'No auth credentials found' }))
 
     const error = await completeAndCatch(makeProvider())

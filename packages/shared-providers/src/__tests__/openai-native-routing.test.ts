@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createLogManager } from '@sidekick/core'
 import { OpenAINativeProvider } from '../providers/openai-native'
+import { accountStateMemory } from '../account-state-memory'
 
 // Mock the OpenAI client
 vi.mock('openai', () => {
@@ -53,10 +54,20 @@ describe('OpenAINativeProvider - Provider Routing', () => {
         },
       } as any
     })
+
+    // A successful OpenRouter completion schedules a key-expiry check against
+    // GET /api/v1/key. Stubbed so this suite never reaches the network, and
+    // cleared so its throttle state cannot leak between tests.
+    accountStateMemory.clear()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }))
+    )
   })
 
   afterEach(() => {
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
   })
 
   describe('OpenRouter provider routing', () => {
