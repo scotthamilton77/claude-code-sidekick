@@ -32,6 +32,7 @@ import {
   LLMSessionTotalsSchema,
   LLMMetricsStateSchema,
   createDefaultLLMMetrics,
+  DEFAULT_LATENCY_STATS,
 } from '../state.js'
 
 // ============================================================================
@@ -743,9 +744,31 @@ describe('LLMLatencyStatsSchema', () => {
       p90: 0,
       p95: 0,
     })
-    // Note: DEFAULT_LATENCY_STATS uses Infinity but Zod z.number() rejects it.
-    // This is a known discrepancy -- the default is used in-memory only, not persisted.
+    // These stats are persisted, so a non-finite value must be rejected rather than
+    // written: readers (UI, metrics consumers) rely on every latency field being a
+    // finite number. Producers must therefore never use Infinity as a first-value
+    // sentinel -- see the DEFAULT_LATENCY_STATS test below.
     expect(result.success).toBe(false)
+  })
+
+  it('rejects NaN for min', () => {
+    const result = LLMLatencyStatsSchema.safeParse({
+      min: NaN,
+      max: 0,
+      sum: 0,
+      count: 0,
+      p50: 0,
+      p90: 0,
+      p95: 0,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('accepts DEFAULT_LATENCY_STATS, which is what a never-succeeded provider persists', () => {
+    const result = LLMLatencyStatsSchema.safeParse(DEFAULT_LATENCY_STATS)
+    expect(result.success).toBe(true)
+    expect(DEFAULT_LATENCY_STATS.min).toBe(0)
+    expect(DEFAULT_LATENCY_STATS.count).toBe(0)
   })
 
   it('rejects non-number values', () => {
