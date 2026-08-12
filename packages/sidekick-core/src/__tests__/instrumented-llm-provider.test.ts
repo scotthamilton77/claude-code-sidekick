@@ -833,9 +833,11 @@ describe('InstrumentedLLMProvider', () => {
       })
 
     /**
-     * Real StateService (schema-validated atomic writes) rooted inside the test temp dir.
-     * The in-memory mock skips validation, so only the real service shows whether the
-     * persisted payload actually satisfies LLMMetricsStateSchema.
+     * Real StateService rooted inside the test temp dir. The mock above validates against
+     * the schema but keeps the parsed object in memory; only the real service serialises to
+     * JSON, writes atomically via temp-and-rename, and resolves the session state path on
+     * disk. Tests using it therefore assert against the bytes a session actually leaves
+     * behind, including whether a write landed at all.
      */
     const createRealStateService = (name: string): StateService =>
       new StateService(join(tempDir, name), { stateDir: '' })
