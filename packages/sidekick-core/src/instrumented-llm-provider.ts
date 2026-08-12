@@ -474,9 +474,15 @@ export class InstrumentedLLMProvider implements LLMProvider {
 
   /**
    * Update latency statistics with a new value.
+   *
+   * `count === 0` identifies the first sample, so `min` starts at 0 rather than at an
+   * `Infinity` sentinel. Only successful calls reach here, so a provider whose calls all
+   * failed keeps `count === 0` and persists a finite, zeroed latency record — which the
+   * schema accepts, where a sentinel would have failed validation and dropped the write.
+   * Reading `count` also survives a resume: metrics loaded from disk carry no sentinel.
    */
   private updateLatencyStats(stats: LLMLatencyStats, latencyMs: number): void {
-    stats.min = Math.min(stats.min === Infinity ? latencyMs : stats.min, latencyMs)
+    stats.min = stats.count === 0 ? latencyMs : Math.min(stats.min, latencyMs)
     stats.max = Math.max(stats.max, latencyMs)
     stats.sum += latencyMs
     stats.count++

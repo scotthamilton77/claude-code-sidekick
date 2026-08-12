@@ -208,9 +208,13 @@ export const DEFAULT_PROJECT_METRICS: ProjectContextMetrics = {
 
 /**
  * Latency statistics for LLM calls.
+ *
+ * Every field is a finite number: `z.number()` rejects `Infinity` and `NaN`, and this
+ * state is persisted, so producers must never carry a non-finite sentinel into it.
+ * `count === 0` — not a sentinel value in `min` — is what marks "no samples recorded yet".
  */
 export const LLMLatencyStatsSchema = z.object({
-  /** Minimum latency in ms */
+  /** Minimum latency in ms (0 while `count` is 0) */
   min: z.number(),
   /** Maximum latency in ms */
   max: z.number(),
@@ -313,9 +317,15 @@ export type LLMMetricsState = z.infer<typeof LLMMetricsStateSchema>
 
 /**
  * Default latency stats for initialization.
+ *
+ * All zeroes, including `min`: these stats are persisted as soon as any call is recorded,
+ * including a call that failed and therefore contributed no latency sample. An `Infinity`
+ * first-value sentinel in `min` would fail `LLMLatencyStatsSchema` validation on write and
+ * silently drop the whole metrics file for a provider that never succeeded. Recorders detect
+ * the first sample with `count === 0` instead.
  */
 export const DEFAULT_LATENCY_STATS: LLMLatencyStats = {
-  min: Infinity,
+  min: 0,
   max: 0,
   sum: 0,
   count: 0,

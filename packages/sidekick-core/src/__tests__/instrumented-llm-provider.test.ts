@@ -1,10 +1,11 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LLMProvider, LLMRequest, LLMResponse, Logger, MinimalStateService, Telemetry } from '@sidekick/types'
 import { LLMMetricsStateSchema, type LLMMetricsState, type StateReadResult } from '@sidekick/types'
 import { InstrumentedLLMProvider } from '../instrumented-llm-provider.js'
+import { StateService } from '../state/state-service.js'
 
 // Mock logger
 const createMockLogger = (): Logger => ({
@@ -33,8 +34,10 @@ const createMockStateService = (): MinimalStateService & { store: Map<string, un
       }
       return Promise.reject(new Error(`File not found: ${path}`))
     }) as any,
-    write: vi.fn((path: string, data: unknown, _schema: unknown): Promise<void> => {
-      store.set(path, data)
+    // Mirrors StateService.write: validate before storing, so a schema-invalid payload
+    // rejects here exactly as it would on disk instead of being silently accepted.
+    write: vi.fn((path: string, data: unknown, schema: { parse(value: unknown): unknown }): Promise<void> => {
+      store.set(path, schema.parse(data))
       return Promise.resolve()
     }),
     delete: vi.fn((path: string): Promise<void> => {
@@ -806,6 +809,174 @@ describe('InstrumentedLLMProvider', () => {
       await instrumented.complete({ messages: [{ role: 'user', content: 'test' }] })
 
       expect(existsSync(join(sessionDir, 'llm-debug'))).toBe(false)
+    })
+  })
+
+  describe('failure-only metrics', () => {
+    const ZEROED_LATENCY = { min: 0, max: 0, sum: 0, count: 0, p50: 0, p90: 0, p95: 0 }
+
+    /** Latency the slow mock provider spends before resolving; large enough to survive timer jitter. */
+    const SLOW_CALL_MS = 40
+
+    const createSlowProvider = (id: string, model: string): LLMProvider =>
+      createMockProvider({
+        id,
+        complete: async () => {
+          await new Promise((resolve) => setTimeout(resolve, SLOW_CALL_MS))
+          return {
+            content: 'response',
+            model,
+            usage: { inputTokens: 10, outputTokens: 5 },
+            rawResponse: { status: 200, body: '{}' },
+          }
+        },
+      })
+
+    /**
+     * Real StateService rooted inside the test temp dir. The mock above validates against
+     * the schema but keeps the parsed object in memory; only the real service serialises to
+     * JSON, writes atomically via temp-and-rename, and resolves the session state path on
+     * disk. Tests using it therefore assert against the bytes a session actually leaves
+     * behind, including whether a write landed at all.
+     */
+    const createRealStateService = (name: string): StateService =>
+      new StateService(join(tempDir, name), { stateDir: '' })
+
+    it('persists a provider whose calls have all failed, with no warning', async () => {
+      const realStateService = createRealStateService('failure-only')
+      const provider = createMockProvider({
+        id: 'flaky-provider',
+        complete: () => Promise.reject(new Error('upstream 503')),
+      })
+
+      const instrumented = new InstrumentedLLMProvider(provider, {
+        sessionId: 'test-session',
+        stateService: realStateService,
+        sessionDir: tempDir,
+        logger,
+        persistDebounceMs: 10,
+      })
+
+      for (let i = 0; i < 3; i++) {
+        await expect(
+          instrumented.complete({ messages: [{ role: 'user', content: `test${i}` }], model: 'flaky-model' })
+        ).rejects.toThrow('upstream 503')
+      }
+      await instrumented.shutdown()
+
+      expect(logger.warn).not.toHaveBeenCalledWith('Failed to persist LLM metrics', expect.anything())
+
+      const statePath = realStateService.sessionStatePath('test-session', 'llm-metrics.json')
+      const saved = JSON.parse(readFileSync(statePath, 'utf-8')) as LLMMetricsState
+
+      // The write must be schema-clean, not merely present on disk.
+      expect(LLMMetricsStateSchema.safeParse(saved).success).toBe(true)
+
+      const providerMetrics = saved.byProvider['flaky-provider']
+      expect(providerMetrics.callCount).toBe(3)
+      expect(providerMetrics.failedCount).toBe(3)
+      expect(providerMetrics.successCount).toBe(0)
+
+      // Latency must be finite and coherent with zero successes, at both levels.
+      expect(providerMetrics.latency).toEqual(ZEROED_LATENCY)
+      expect(providerMetrics.byModel['flaky-model'].latency).toEqual(ZEROED_LATENCY)
+    })
+
+    it('records the first successful call latency as the minimum', async () => {
+      const instrumented = new InstrumentedLLMProvider(createSlowProvider('slow-provider', 'slow-model'), {
+        sessionId: 'test-session',
+        stateService,
+        sessionDir: tempDir,
+        logger,
+        persistDebounceMs: 10,
+      })
+
+      await instrumented.complete({ messages: [{ role: 'user', content: 'test' }] })
+
+      const latency = instrumented.getMetrics().byProvider['slow-provider'].latency
+      expect(latency.count).toBe(1)
+      // A first-call minimum of 0 would mean the initial value was treated as a real sample.
+      expect(latency.min).toBeGreaterThanOrEqual(SLOW_CALL_MS / 2)
+      expect(latency.min).toBe(latency.max)
+    })
+
+    it('records the first successful latency as the minimum after earlier failures', async () => {
+      let shouldFail = true
+      const provider = createMockProvider({
+        id: 'recovering-provider',
+        complete: async () => {
+          if (shouldFail) {
+            throw new Error('upstream 503')
+          }
+          await new Promise((resolve) => setTimeout(resolve, SLOW_CALL_MS))
+          return {
+            content: 'response',
+            model: 'recovering-model',
+            usage: { inputTokens: 10, outputTokens: 5 },
+            rawResponse: { status: 200, body: '{}' },
+          }
+        },
+      })
+
+      const instrumented = new InstrumentedLLMProvider(provider, {
+        sessionId: 'test-session',
+        stateService,
+        sessionDir: tempDir,
+        logger,
+        persistDebounceMs: 10,
+      })
+
+      await expect(
+        instrumented.complete({ messages: [{ role: 'user', content: 'fail' }], model: 'recovering-model' })
+      ).rejects.toThrow('upstream 503')
+
+      shouldFail = false
+      await instrumented.complete({ messages: [{ role: 'user', content: 'ok' }], model: 'recovering-model' })
+
+      const providerMetrics = instrumented.getMetrics().byProvider['recovering-provider']
+      expect(providerMetrics.latency.count).toBe(1)
+      expect(providerMetrics.latency.min).toBeGreaterThanOrEqual(SLOW_CALL_MS / 2)
+      expect(providerMetrics.byModel['recovering-model'].latency.min).toBe(providerMetrics.latency.min)
+    })
+
+    it('records the first successful latency after resuming a failure-only session', async () => {
+      const realStateService = createRealStateService('resume-after-failures')
+
+      const failing = new InstrumentedLLMProvider(
+        createMockProvider({ id: 'resumed-provider', complete: () => Promise.reject(new Error('upstream 503')) }),
+        {
+          sessionId: 'test-session',
+          stateService: realStateService,
+          sessionDir: tempDir,
+          logger,
+          persistDebounceMs: 10,
+        }
+      )
+      await expect(
+        failing.complete({ messages: [{ role: 'user', content: 'fail' }], model: 'resumed-model' })
+      ).rejects.toThrow('upstream 503')
+      await failing.shutdown()
+
+      // Resume: the persisted zero-success record must not poison the next minimum.
+      const resumed = new InstrumentedLLMProvider(createSlowProvider('resumed-provider', 'resumed-model'), {
+        sessionId: 'test-session',
+        stateService: realStateService,
+        sessionDir: tempDir,
+        logger,
+        persistDebounceMs: 10,
+      })
+      await resumed.initialize()
+      await resumed.complete({ messages: [{ role: 'user', content: 'ok' }] })
+      await resumed.shutdown()
+
+      const statePath = realStateService.sessionStatePath('test-session', 'llm-metrics.json')
+      const saved = JSON.parse(readFileSync(statePath, 'utf-8')) as LLMMetricsState
+      const providerMetrics = saved.byProvider['resumed-provider']
+
+      expect(providerMetrics.callCount).toBe(2)
+      expect(providerMetrics.latency.count).toBe(1)
+      expect(providerMetrics.latency.min).toBeGreaterThanOrEqual(SLOW_CALL_MS / 2)
+      expect(providerMetrics.byModel['resumed-model'].latency.min).toBe(providerMetrics.latency.min)
     })
   })
 })
