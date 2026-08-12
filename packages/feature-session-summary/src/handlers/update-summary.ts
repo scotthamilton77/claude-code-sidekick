@@ -388,7 +388,12 @@ export async function callSummaryLLM(
       ctx.logger.warn('Failed to parse LLM response', { sessionId, content: response.content.slice(0, 200) })
     }
   } catch (err) {
-    ctx.logger.error('LLM call failed', { sessionId, error: String(err) })
+    // errorName separates a billing outage from a bad key without reading the message.
+    ctx.logger.error('LLM call failed', {
+      sessionId,
+      error: err instanceof Error ? err.message : String(err),
+      errorName: err instanceof Error ? err.name : 'unknown',
+    })
   }
 
   return { parsedResponse, tokenCount }

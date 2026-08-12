@@ -115,6 +115,54 @@ describe('FallbackProvider', () => {
     expect(primary.complete).toHaveBeenCalledTimes(1)
   })
 
+  describe('non-Error rejections', () => {
+    /**
+     * A provider is free to reject with anything. Propagating that value
+     * unchanged hands the caller something with no message and no stack, which
+     * defeats the point of a wrapper whose job is to carry the cause outward.
+     */
+    const rejectingPrimary = (value: unknown): LLMProvider => ({
+      id: 'primary',
+      complete: vi.fn().mockRejectedValue(value),
+    })
+
+    it('throws an Error carrying the detail when the primary rejects with a string', async () => {
+      const provider = new FallbackProvider(rejectingPrimary('upstream exploded'), [], logger)
+
+      const error = await provider.complete(mockRequest).catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toContain('upstream exploded')
+    })
+
+    it('throws an Error carrying the detail when the primary rejects with an object', async () => {
+      const provider = new FallbackProvider(rejectingPrimary({ code: 'ECONNRESET', attempt: 2 }), [], logger)
+
+      const error = await provider.complete(mockRequest).catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toContain('ECONNRESET')
+    })
+
+    it('throws an Error when the primary rejects with undefined', async () => {
+      const provider = new FallbackProvider(rejectingPrimary(undefined), [], logger)
+
+      const error = await provider.complete(mockRequest).catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message.length).toBeGreaterThan(0)
+    })
+
+    it('passes a real Error through unchanged, preserving its identity', async () => {
+      const original = new ProviderError('Primary failed', 'primary', true)
+      const provider = new FallbackProvider(rejectingPrimary(original), [], logger)
+
+      const error = await provider.complete(mockRequest).catch((e: unknown) => e)
+
+      expect(error).toBe(original)
+    })
+  })
+
   describe('fallback tracking', () => {
     it('tracks lastUsedProviderId as primary on primary success', async () => {
       const primary: LLMProvider = {
