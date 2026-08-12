@@ -144,6 +144,11 @@ function expiryWarning(): LogRecord | undefined {
   return findLog((log) => log.level === 'warn' && log.msg.includes('reported expiry'))
 }
 
+/** The check's terminal log when it does not warn. Waited on so quiet is proven, not assumed. */
+function expiryCheckedLog(): LogRecord | undefined {
+  return findLog((log) => log.msg === 'Provider API key expiry checked')
+}
+
 beforeEach(() => {
   mockCreate.mockClear()
   accountStateMemory.clear()
@@ -178,12 +183,12 @@ describe('warning before the key stops working', () => {
     mockCreate.mockResolvedValue(okCompletion())
 
     await completeAndCatch(makeProvider())
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    // Waits for the check to finish, not merely to start: `expect(...).toBeUndefined()`
+    // on a check still in flight would pass without proving anything.
+    await vi.waitFor(() => expect(expiryCheckedLog()).toBeDefined())
 
     expect(expiryWarning()).toBeUndefined()
-    expect(findLog((log) => log.msg === 'Provider API key expiry checked')?.meta).toMatchObject({
-      keyExpiryStatus: 'active',
-    })
+    expect(expiryCheckedLog()?.meta).toMatchObject({ keyExpiryStatus: 'active' })
   })
 
   it('honours a widened warning window', async () => {
@@ -228,11 +233,15 @@ describe('warning before the key stops working', () => {
     mockCreate.mockResolvedValue(okCompletion())
 
     const startedAt = Date.now()
-    const result = await completeAndCatch(makeProvider({ accountLookupTimeoutMs: 5000 }))
+    const result = await completeAndCatch(makeProvider({ accountLookupTimeoutMs: 300 }))
 
-    // The check is not awaited, so a five-second lookup cannot show up here.
-    expect(Date.now() - startedAt).toBeLessThan(1000)
+    // The check is not awaited, so the lookup's own timeout cannot show up here.
+    expect(Date.now() - startedAt).toBeLessThan(150)
     expect(result).toMatchObject({ content: 'hi' })
+
+    // Settle the abort before leaving: it marks an attempt on the process-wide
+    // memory, and a stray one landing inside a later test would unthrottle it.
+    await vi.waitFor(() => expect(expiryCheckedLog()).toBeDefined(), { timeout: 2000 })
   })
 
   it('drops a rejection from the unawaited check rather than leaving it unhandled', async () => {
@@ -261,10 +270,11 @@ describe('warning before the key stops working', () => {
     mockCreate.mockResolvedValue(okCompletion())
 
     const result = await completeAndCatch(makeProvider())
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await vi.waitFor(() => expect(expiryCheckedLog()).toBeDefined())
 
     expect(result).toMatchObject({ content: 'hi' })
     expect(expiryWarning()).toBeUndefined()
+    expect(expiryCheckedLog()?.meta?.keyExpiryStatus).toBe('unknown')
   })
 
   it('remembers the reading, so a later failure has a provider-reported expiry to name', async () => {

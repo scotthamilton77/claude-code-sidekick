@@ -10,11 +10,11 @@
  * provider's reported `expires_at` separates them, so that is the sole input.
  *
  * No date is ever derived here. `expiresAt` is the provider's own string passed
- * through unchanged, and it is surfaced only once it has parsed as a timestamp
- * — a provider string we cannot interpret is not a date, and echoing
- * uninterpreted provider text into a log is how credential material leaks.
- * `daysRemaining` is arithmetic on that reported instant, never a substitute
- * for it.
+ * through unchanged, and it is surfaced only once it has matched the ISO-8601
+ * shape and resolved to a real instant — a provider string we cannot interpret
+ * is not a date, and echoing uninterpreted provider text into a log is how
+ * credential material leaks. `daysRemaining` is arithmetic on that reported
+ * instant, never a substitute for it.
  */
 
 import type { AccountLimitState } from './errors'
@@ -54,6 +54,14 @@ export const DEFAULT_EXPIRY_WARNING_DAYS = 7
 
 const MS_PER_DAY = 86_400_000
 
+/**
+ * The provider reports an ISO-8601 instant, and only that shape is accepted.
+ * `Date.parse` alone would not do: its fallback parser also accepts plenty that
+ * is not a date, key-shaped strings among them (`Date.parse('sk-2026')` yields a
+ * number), and this gate is what keeps uninterpreted provider text out of a log.
+ */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+
 // Frozen because they are returned by reference: a caller that mutated one
 // would rewrite the answer every later call gets.
 const NOTHING_KNOWN: KeyExpiry = Object.freeze({ status: 'unknown', expiresAt: null, daysRemaining: null })
@@ -85,9 +93,11 @@ export function describeKeyExpiry(
   const reported = state.expiresAt
   if (reported === null || reported === undefined) return NO_EXPIRY
 
-  const expiresAtMs = Date.parse(reported)
   // An `expires_at` that is not a timestamp tells us nothing and must not be
   // repeated into a log; the account state was read, but its expiry is unusable.
+  if (!ISO_INSTANT.test(reported)) return NOTHING_KNOWN
+  const expiresAtMs = Date.parse(reported)
+  // Shape alone does not make it real: '2026-13-45T00:00:00Z' passes the regex.
   if (Number.isNaN(expiresAtMs)) return NOTHING_KNOWN
 
   const msRemaining = expiresAtMs - now

@@ -85,6 +85,22 @@ describe('describeKeyExpiry', () => {
     expect(JSON.stringify(expiry)).not.toContain('0123456789abcdef')
   })
 
+  it('rejects key-shaped text that Date.parse would happily accept as a date', () => {
+    // Date.parse's fallback parser turns these into real numbers, so the shape
+    // check, not the parse, is what keeps them out of a log.
+    expect(Number.isNaN(Date.parse('sk-2026'))).toBe(false)
+
+    for (const bogus of ['sk-2026', 'pk-01-01', 'api-2026-08']) {
+      const expiry = describeKeyExpiry(stateWith(bogus), 7, NOW)
+      expect(expiry.status).toBe('unknown')
+      expect(expiry.expiresAt).toBeNull()
+    }
+  })
+
+  it('rejects a well-shaped timestamp that names no real instant', () => {
+    expect(describeKeyExpiry(stateWith('2026-13-45T00:00:00Z'), 7, NOW).status).toBe('unknown')
+  })
+
   it('reports no date whenever it reports no expiry it can stand behind', () => {
     for (const state of [null, undefined, stateWith(null), stateWith('not a date')]) {
       const expiry = describeKeyExpiry(state, 7, NOW)
