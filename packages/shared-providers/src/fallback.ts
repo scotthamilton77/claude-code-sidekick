@@ -7,6 +7,21 @@
  */
 
 import type { Logger, LLMProvider, LLMRequest, LLMResponse } from '@sidekick/types'
+import { ProviderError } from './errors'
+
+/**
+ * What a failure is, not just what it said. Without the class name and
+ * retryability, a billing outage and a bad key read identically in the logs.
+ */
+function describeFailure(err: unknown): Record<string, unknown> {
+  if (err instanceof ProviderError) {
+    return { error: err.message, errorName: err.name, retryable: err.retryable }
+  }
+  if (err instanceof Error) {
+    return { error: err.message, errorName: err.name }
+  }
+  return { error: String(err), errorName: 'unknown' }
+}
 
 export class FallbackProvider implements LLMProvider {
   readonly id = 'fallback-wrapper'
@@ -51,7 +66,7 @@ export class FallbackProvider implements LLMProvider {
       primaryError = err as Error
       this.logger.warn('Primary provider failed, attempting fallback', {
         primary: this.primary.id,
-        error: primaryError.message,
+        ...describeFailure(err),
       })
     }
 
@@ -65,7 +80,7 @@ export class FallbackProvider implements LLMProvider {
       } catch (err) {
         this.logger.warn('Fallback provider failed', {
           provider: fallback.id,
-          error: (err as Error).message,
+          ...describeFailure(err),
         })
         // Continue to next fallback
       }
@@ -75,6 +90,7 @@ export class FallbackProvider implements LLMProvider {
     this.logger.error('All providers failed', {
       primary: this.primary.id,
       fallbackCount: this.fallbacks.length,
+      ...describeFailure(primaryError),
     })
     throw primaryError
   }

@@ -26,7 +26,18 @@
 export type { Message, LLMRequest, LLMResponse, LLMProvider } from '@sidekick/types'
 
 // Error types
-export { ProviderError, RateLimitError, AuthError, TimeoutError, MalformedResponseError } from './errors'
+export {
+  ProviderError,
+  RateLimitError,
+  AuthError,
+  QuotaError,
+  TimeoutError,
+  MalformedResponseError,
+  type AccountLimitState,
+} from './errors'
+
+// Account state lookup (used to explain quota failures)
+export { fetchOpenRouterAccountState, type AccountStateLookupOptions } from './openrouter-account'
 
 // Factory
 export { ProviderFactory, type ProviderConfig, type ProviderType, type EmulatedProviderType } from './factory'
