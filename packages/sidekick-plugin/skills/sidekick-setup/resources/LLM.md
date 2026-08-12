@@ -47,7 +47,7 @@ global:
 | Model | Input $/M | Output $/M | Context | Notes |
 |-------|-----------|------------|---------|-------|
 | `google/gemma-3-4b-it` | $0.05 | $0.10 | 131k | Cheapest |
-| `google/gemini-2.5-flash-lite` | $0.10 | $0.40 | 1000k | Fast, large context |
+| `google/gemini-2.5-flash-lite` | $0.10 | $0.40 | 1049k | Fast, large context |
 | `mistralai/mistral-small-2603` | $0.15 | $0.60 | 262k | Reasoning off by default |
 | `deepseek/deepseek-v3.2` | $0.27 | $0.40 | 164k | |
 | `qwen/qwen3-235b-a22b-2507` | $0.09 | $0.55 | 262k | Long-form content |
