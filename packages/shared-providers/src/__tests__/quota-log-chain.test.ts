@@ -10,7 +10,7 @@
  * (verbatim from sidekickd.158.log during the 2026-08-11 outage).
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MockLogger } from '@sidekick/testing-fixtures'
 import { FallbackProvider, OpenAINativeProvider, QuotaError } from '../index'
 import OpenAI from 'openai'
@@ -63,6 +63,12 @@ beforeEach(() => {
     },
   }
   vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(accountPayload) }))
+})
+
+// Vitest's per-file isolation contains a stubbed global today, but that is an
+// unconfigured default: turn isolation off for speed and the stub outlives the file.
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('quota failure log chain', () => {

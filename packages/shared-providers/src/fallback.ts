@@ -9,6 +9,36 @@
 import type { Logger, LLMProvider, LLMRequest, LLMResponse } from '@sidekick/types'
 import { ProviderError } from './errors'
 
+/** Renders a non-Error rejection readably; a provider may reject with anything. */
+function renderRejection(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === undefined) return 'undefined'
+  if (value === null) return 'null'
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  try {
+    // Anything left is an object, symbol or function: JSON keeps object detail
+    // and yields undefined for the rest. Never String() them — that renders
+    // every object as '[object Object]', which is worse than saying nothing.
+    return JSON.stringify(value) ?? '[unserializable value]'
+  } catch {
+    return '[unserializable value]'
+  }
+}
+
+/**
+ * Guarantees the caller receives an Error carrying whatever detail the
+ * rejection had. Propagating a raw value out of `complete()` would hand callers
+ * something with no message and no stack — the opposite of this wrapper's job,
+ * which is to carry the true cause outward. A real Error passes through
+ * untouched, so `instanceof` checks on the original class still work.
+ */
+function toError(value: unknown, providerId: string): Error {
+  if (value instanceof Error) return value
+  return new ProviderError(`Provider rejected with a non-Error value: ${renderRejection(value)}`, providerId, false)
+}
+
 /**
  * What a failure is, not just what it said. Without the class name and
  * retryability, a billing outage and a bad key read identically in the logs.
@@ -20,7 +50,7 @@ function describeFailure(err: unknown): Record<string, unknown> {
   if (err instanceof Error) {
     return { error: err.message, errorName: err.name }
   }
-  return { error: String(err), errorName: 'unknown' }
+  return { error: renderRejection(err), errorName: 'unknown' }
 }
 
 export class FallbackProvider implements LLMProvider {
@@ -56,14 +86,14 @@ export class FallbackProvider implements LLMProvider {
     this._fallbackWasUsed = false
     this._lastUsedProviderId = null
 
-    let primaryError: Error | undefined
+    let primaryError: Error
 
     try {
       const response = await this.primary.complete(request)
       this._lastUsedProviderId = this.primary.id
       return response
     } catch (err) {
-      primaryError = err as Error
+      primaryError = toError(err, this.primary.id)
       this.logger.warn('Primary provider failed, attempting fallback', {
         primary: this.primary.id,
         ...describeFailure(err),

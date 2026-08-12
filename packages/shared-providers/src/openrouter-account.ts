@@ -5,8 +5,10 @@
  * can be logged with the account state that caused it.
  *
  * This runs on a path that is already failing, so it never throws and never
- * blocks: any error, non-2xx or unusable payload yields `null`, and the request
- * is bounded by a short timeout. The caller reports the unenriched failure.
+ * blocks indefinitely: any error, non-2xx or unusable payload yields `null`.
+ * It does cost the caller wall-clock time — up to `timeoutMs` (2s by default)
+ * before the abort fires — so the failure it is explaining is delayed by that
+ * much at most. The caller reports the unenriched failure.
  *
  * `limit_reset` is a cadence word ('weekly', 'monthly', ...) or null — the API
  * exposes no next-reset timestamp, and quota responses carry no `X-RateLimit-*`
