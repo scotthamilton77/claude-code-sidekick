@@ -80,8 +80,7 @@ const DEFAULT_LLM: LlmConfig = {
   fallbackProfiles: {
     'cheap-fallback': {
       provider: 'openrouter',
-      model: 'x-ai/grok-4.1-fast',
-      reasoning: false,
+      model: 'mistralai/mistral-small-2603',
       temperature: 0,
       maxTokens: 1000,
       timeout: 30,

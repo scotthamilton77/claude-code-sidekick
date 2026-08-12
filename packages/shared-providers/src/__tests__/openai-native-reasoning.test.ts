@@ -68,7 +68,7 @@ describe('OpenAINativeProvider - OpenRouter reasoning parameter', () => {
         {
           apiKey: 'test-key',
           baseURL: 'https://openrouter.ai/api/v1',
-          model: 'x-ai/grok-4.1-fast',
+          model: 'mistralai/mistral-small-2603',
           reasoning: false,
         },
         logger
@@ -88,7 +88,7 @@ describe('OpenAINativeProvider - OpenRouter reasoning parameter', () => {
         {
           apiKey: 'test-key',
           baseURL: 'https://openrouter.ai/api/v1',
-          model: 'x-ai/grok-4.1-fast',
+          model: 'mistralai/mistral-small-2603',
           reasoning: true,
         },
         logger

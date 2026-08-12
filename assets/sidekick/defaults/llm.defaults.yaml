@@ -3,7 +3,7 @@
 # Override in ~/.sidekick/llm.yaml or .sidekick/llm.yaml
 #
 # ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-# │ AVAILABLE MODELS                                                              Last Updated: 2025-11-09     │
+# │ AVAILABLE MODELS                                                              Last Updated: 2026-08-12     │
 # ├─────────────┬─────────────────────────────────────┬──────────┬───────────┬─────────┬───────────────────────┤
 # │ Provider    │ Model                               │ Input$/M │ Output$/M │ Context │ Notes                 │
 # ├─────────────┼─────────────────────────────────────┼──────────┼───────────┼─────────┼───────────────────────┤
@@ -19,13 +19,13 @@
 # │ OpenRouter  │ google/gemini-2.5-flash-lite        │    $0.10 │     $0.40 │   1000k │                       │
 # │ OpenRouter  │ google/gemini-3-flash-preview       │    $0.50 │     $0.00 │   1000k │                       │
 # │ OpenRouter  │ mistralai/mistral-small-creative    │    $0.10 │     $0.30 │    131k │                       │
+# │ OpenRouter  │ mistralai/mistral-small-2603        │    $0.15 │     $0.60 │    262k │ default reasoning off │
 # | OpenRouter  | gryphe/mythomax-l2-13b              │    $0.06 │     $0.06 │    4096 │ small ctx!            │
 # │ OpenRouter  │ openai/gpt-oss-20b                  │    $0.03 │     $0.14 │    128k │                       │
 # │ OpenRouter  │ openai/gpt-5-nano                   │    $0.05 │     $0.40 │    400k │                       │
 # │ OpenRouter  │ openai/gpt-5-chat                   │    $1.25 │    $10.00 │    128k │                       │
 # │ OpenRouter  │ qwen/qwen3-235b-a22b-2507           │    $0.08 │     $0.55 │    250k │                       │
 # │ OpenRouter  │ x-ai/grok-4                         │    $3.00 │    $15.00 │    256k │                       │
-# │ OpenRouter  │ x-ai/grok-4.1-fast                  │    $0.20 │     $0.50 │      2M │ reasoning switch api  │
 # └─────────────┴─────────────────────────────────────┴──────────┴───────────┴─────────┴───────────────────────┘
 
 # Default profile used when no specific profile is requested
@@ -95,10 +95,10 @@ fallbackProfiles:
     provider: openrouter
     # Different vendor from `fast-lite` for genuine provider diversity (the
     # Gemini family shares a self-stop pathology — see sidekick-eo4z, eva0).
-    # `reasoning: false` is required because grok-4.1-fast defaults reasoning
-    # ON (~9s avg latency); fast-fallback semantics need it OFF.
-    model: x-ai/grok-4.1-fast
-    reasoning: false
+    # No `reasoning` field: mistral-small-2603 already defaults reasoning OFF
+    # (verified live — a bare request returns `"reasoning": null`), so the
+    # flag isn't needed to get fast-fallback semantics.
+    model: mistralai/mistral-small-2603
     temperature: 0
     maxTokens: 1000
     timeout: 30
