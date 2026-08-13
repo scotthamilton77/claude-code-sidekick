@@ -246,7 +246,6 @@ describe('quota failure logging', () => {
     expect(log?.meta).toMatchObject({
       provider: 'openrouter',
       status: 403,
-      accountStateAvailable: true,
       limit: 100,
       limitRemaining: 54.68124079,
       usage: 259.892846369,
@@ -255,7 +254,9 @@ describe('quota failure logging', () => {
       usageMonthly: 200.033194398,
       limitResetCadence: 'weekly',
       keyExpiresAt: '2026-08-15T05:20:12.204Z',
+      isFreeTier: false,
     })
+    expect(log?.meta).not.toHaveProperty('accountStateAvailable')
     expect(log?.meta?.providerMessage).toContain('Key limit exceeded')
     expect(error.accountState?.limitResetCadence).toBe('weekly')
   })
@@ -274,6 +275,57 @@ describe('quota failure logging', () => {
     expect(String(meta.resetNote)).toContain('cadence')
   })
 
+  it('reports an uncapped key as uncapped, never as a missing reading', async () => {
+    mockCreate.mockRejectedValue(new APIErrorCtor(402, OPENROUTER_402_BODY))
+    fetchMock.mockImplementation(() =>
+      jsonResponse({ data: { ...KEY_ENDPOINT_BODY.data, limit: null, limit_remaining: null } })
+    )
+
+    await completeAndCatch(makeProvider())
+    const meta = quotaLog()?.meta ?? {}
+
+    expect(meta.limit).toBe('uncapped')
+    expect(meta.isFreeTier).toBe(false)
+    // Read, and the provider reported no figure: null, which is not what an
+    // unread account says.
+    expect(meta.limitRemaining).toBeNull()
+  })
+
+  it('reports every account field as unknown when no account state could be read', async () => {
+    mockCreate.mockRejectedValue(new APIErrorCtor(402, OPENROUTER_402_BODY))
+    fetchMock.mockImplementation(() => jsonResponse({}, false, 401))
+
+    await completeAndCatch(makeProvider())
+    const meta = quotaLog()?.meta ?? {}
+
+    expect(meta.limit).toBe('unknown')
+    expect(meta.isFreeTier).toBe('unknown')
+    expect(meta.limitRemaining).toBe('unknown')
+    expect(meta.usage).toBe('unknown')
+    expect(meta.usageDaily).toBe('unknown')
+    expect(meta.usageWeekly).toBe('unknown')
+    expect(meta.usageMonthly).toBe('unknown')
+    expect(meta.limitResetCadence).toBe('unknown')
+    expect(meta.keyExpiresAt).toBe('unknown')
+    // Each field says on its own whether it means anything, so no companion
+    // flag is left to cross-reference.
+    expect(meta).not.toHaveProperty('accountStateAvailable')
+  })
+
+  it('keeps a figure the provider did not report distinct from one it could not read', async () => {
+    mockCreate.mockRejectedValue(new APIErrorCtor(402, OPENROUTER_402_BODY))
+    fetchMock.mockImplementation(() => jsonResponse({ data: { limit: 100, usage: 12.5 } }))
+
+    await completeAndCatch(makeProvider())
+    const meta = quotaLog()?.meta ?? {}
+
+    expect(meta.limit).toBe(100)
+    expect(meta.usage).toBe(12.5)
+    expect(meta.isFreeTier).toBeNull()
+    expect(meta.usageDaily).toBeNull()
+    expect(meta.limitResetCadence).toBeNull()
+  })
+
   it('queries the account endpoint derived from the configured baseURL', async () => {
     mockCreate.mockRejectedValue(new APIErrorCtor(402, OPENROUTER_402_BODY))
 
@@ -290,7 +342,8 @@ describe('quota failure logging', () => {
 
     expect(error).toBeInstanceOf(QuotaError)
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(quotaLog()?.meta?.accountStateAvailable).toBe(false)
+    expect(quotaLog()?.meta?.limit).toBe('unknown')
+    expect(quotaLog()?.meta?.isFreeTier).toBe('unknown')
   })
 })
 
@@ -304,7 +357,8 @@ describe('account lookup must never become a new failure mode', () => {
     expect(error).toBeInstanceOf(QuotaError)
     expect(error.accountState).toBeUndefined()
     expect(error.message).toContain('Key limit exceeded (monthly limit)')
-    expect(quotaLog()?.meta?.accountStateAvailable).toBe(false)
+    expect(quotaLog()?.meta?.limit).toBe('unknown')
+    expect(quotaLog()?.meta?.isFreeTier).toBe('unknown')
   })
 
   it('degrades to the unenriched QuotaError when the lookup returns a non-2xx', async () => {
