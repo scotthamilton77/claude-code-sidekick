@@ -67,6 +67,43 @@ vi.mock('@sidekick/core', async (importOriginal) => {
 import { handleStatuslineCommand } from '../statusline'
 import { DEV_MODE_SUPPRESSION_PREFIX } from '../../utils/dev-mode-guard.js'
 
+/** Mirrors the persona poll deadline in statusline.ts. */
+const POLL_TIMEOUT_MS = 1000
+/** Mirrors the persona poll interval in statusline.ts — one timer per pump step. */
+const POLL_INTERVAL_MS = 25
+
+/**
+ * Advance the fake clock in poll-sized slices until `promise` settles.
+ *
+ * A single `advanceTimersByTimeAsync(...)` cannot drive this poll: the loop is
+ * reached only after `handleStatuslineCommand` awaits a dynamic import, which
+ * no fake clock resolves. One big advance therefore spends its whole budget
+ * before the first `setTimeout` exists, and the loop then waits on a clock
+ * nobody advances again — the command hangs until the test timeout kills it.
+ * Slicing yields real event-loop turns for the import between advances, then
+ * walks the poll to its deadline in virtual time with no wall-clock wait.
+ */
+async function pumpFakeTimersUntilSettled(promise: Promise<unknown>, maxSteps = 200): Promise<void> {
+  let settled = false
+  // Two handlers, so this observer never rejects and never needs its own catch.
+  void promise.then(
+    () => {
+      settled = true
+    },
+    () => {
+      settled = true
+    }
+  )
+
+  for (let step = 0; step < maxSteps && !settled; step++) {
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+  }
+
+  if (!settled) {
+    throw new Error(`Promise did not settle after ${maxSteps} fake-timer steps of ${POLL_INTERVAL_MS}ms`)
+  }
+}
+
 describe('handleStatuslineCommand', () => {
   let stdout: CollectingWritable
   let logger: Logger
@@ -587,16 +624,18 @@ describe('handleStatuslineCommand', () => {
         sessionId: 'test-session',
       })
 
-      await vi.advanceTimersByTimeAsync(1100)
+      await pumpFakeTimersUntilSettled(promise)
       await promise
 
-      expect(logger.info).toHaveBeenCalledWith(
-        'Persona file poll timed out',
-        expect.objectContaining({
-          sessionId: 'test-session',
-          waitedMs: expect.any(Number),
-        })
+      const timeoutCall = (logger.info as ReturnType<typeof vi.fn>).mock.calls.find(
+        (call: unknown[]) => call[0] === 'Persona file poll timed out'
       )
+      expect(timeoutCall).toBeDefined()
+      expect(timeoutCall![1]).toMatchObject({ sessionId: 'test-session' })
+      // waitedMs is measured with the faked performance clock, so a full
+      // timeout here proves the poll ran to its deadline in virtual time —
+      // not that the test out-waited a real one.
+      expect((timeoutCall![1] as { waitedMs: number }).waitedMs).toBeGreaterThanOrEqual(POLL_TIMEOUT_MS)
     })
   })
 })
