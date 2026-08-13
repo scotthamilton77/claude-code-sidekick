@@ -11,6 +11,7 @@ import type { Logger, LLMRequest, LLMResponse } from '@sidekick/types'
 import { AbstractProvider } from './base'
 import {
   AuthError,
+  KeyExpiredError,
   RateLimitError,
   TimeoutError,
   ProviderError,
@@ -19,6 +20,8 @@ import {
   type AccountLimitState,
 } from '../errors'
 import { fetchOpenRouterAccountState } from '../openrouter-account'
+import { accountStateMemory } from '../account-state-memory'
+import { describeKeyExpiry, DEFAULT_EXPIRY_WARNING_DAYS, EXPIRY_REMEDY } from '../key-expiry'
 
 /**
  * Statuses that can carry an exhausted spend cap or an empty account.
@@ -113,8 +116,10 @@ export interface OpenAINativeConfig {
   providerBlocklist?: string[]
   // OpenRouter-specific: toggle the model's reasoning mode (maps to reasoning.enabled).
   reasoning?: boolean
-  /** Upper bound on the account-state lookup that enriches a quota failure. */
+  /** Upper bound on the account-state lookup that enriches a quota or auth failure. */
   accountLookupTimeoutMs?: number
+  /** How many days ahead of a reported key expiry to start warning. Defaults to 7. */
+  keyExpiryWarningDays?: number
 }
 
 export class OpenAINativeProvider extends AbstractProvider {
@@ -126,10 +131,11 @@ export class OpenAINativeProvider extends AbstractProvider {
   private readonly providerAllowlist?: string[]
   private readonly providerBlocklist?: string[]
   private readonly reasoning?: boolean
-  /** Held only to read the account's limit state when a quota failure needs explaining. */
+  /** Held only to read the account's limit state, and to key that reading in process memory. */
   private readonly apiKey: string
   private readonly baseURL?: string
   private readonly accountLookupTimeoutMs?: number
+  private readonly keyExpiryWarningDays: number
 
   constructor(config: OpenAINativeConfig, logger: Logger) {
     super(logger)
@@ -143,6 +149,7 @@ export class OpenAINativeProvider extends AbstractProvider {
     this.apiKey = config.apiKey
     this.baseURL = config.baseURL
     this.accountLookupTimeoutMs = config.accountLookupTimeoutMs
+    this.keyExpiryWarningDays = config.keyExpiryWarningDays ?? DEFAULT_EXPIRY_WARNING_DAYS
 
     this.client = new OpenAI({
       apiKey: config.apiKey,
@@ -228,11 +235,137 @@ export class OpenAINativeProvider extends AbstractProvider {
       }
 
       this.logResponse(response, Date.now() - startTime)
+      this.watchKeyExpiry()
       return response
     } catch (error) {
       this.logError(error as Error)
       const mapped = this.mapError(error)
-      throw mapped instanceof QuotaError ? await this.explainQuotaFailure(mapped) : mapped
+      if (mapped instanceof QuotaError) throw await this.explainQuotaFailure(mapped)
+      // Only 401. HTTP 403 from OpenRouter carries moderation flags and missing
+      // endpoint permissions, which no amount of account state explains, and
+      // the provider's own error table lists a lapsed or disabled key under 401.
+      if (mapped instanceof AuthError && mapped.status === 401) throw await this.explainAuthFailure(mapped)
+      throw mapped
+    }
+  }
+
+  /**
+   * Report a nearing key expiry while there is still time to issue a new one.
+   *
+   * Deliberately not awaited: the completion has already succeeded, and a
+   * diagnostic must not delay or fail it. Throttled process-wide per credential
+   * because providers are constructed per call, so an unthrottled check here
+   * would add a request to every completion.
+   */
+  private watchKeyExpiry(): void {
+    if (this.id !== 'openrouter') return
+    if (!accountStateMemory.isRefreshDue(this.apiKey)) return
+    // Claimed synchronously, so two completions in the same tick cannot both
+    // decide a refresh is due.
+    accountStateMemory.markAttempt(this.apiKey)
+    // Nothing is awaiting this promise, so a rejection would surface as an
+    // unhandled one and could take the process down. There is nowhere left to
+    // report a diagnostic that failed while diagnosing, so it is dropped.
+    void this.reportKeyExpiry().catch(() => undefined)
+  }
+
+  private async reportKeyExpiry(): Promise<void> {
+    const state = await this.lookupAccountState()
+    const expiry = describeKeyExpiry(state, this.keyExpiryWarningDays)
+    const meta = {
+      provider: this.id,
+      keyExpiryStatus: expiry.status,
+      keyExpiresAt: expiry.expiresAt,
+      daysUntilKeyExpiry: expiry.daysRemaining,
+    }
+
+    if (expiry.status === 'expired' || expiry.status === 'expiring-soon') {
+      this.logger.warn('Provider API key is at or near its reported expiry', {
+        ...meta,
+        remedy: EXPIRY_REMEDY[expiry.status],
+      })
+      return
+    }
+    this.logger.debug('Provider API key expiry checked', meta)
+  }
+
+  /**
+   * Log an auth failure against what the provider itself reported about the
+   * key's expiry, and name it a lapsed key when that expiry has passed.
+   *
+   * A lapsed key and a wrong one both arrive as HTTP 401 carrying the same body,
+   * and their remedies differ — replace the key, or correct the configured
+   * value. The live lookup is tried first; a rejected key often cannot read its
+   * own account state either, so the last reading taken while it still worked
+   * stands in, labelled as remembered rather than live.
+   *
+   * Like the quota path, this runs on a path that is already failing: it cannot
+   * throw, is bounded by the lookup's own timeout, and returns the original
+   * error whenever it learns nothing.
+   */
+  private async explainAuthFailure(error: AuthError): Promise<AuthError> {
+    // Only OpenRouter exposes an account endpoint here, and without one there is
+    // nothing to add beyond what logError already recorded.
+    if (this.id !== 'openrouter') return error
+
+    const live = await this.lookupAccountState()
+    const remembered = live ? null : accountStateMemory.recall(this.apiKey)
+    const state = live ?? remembered?.state ?? null
+    const expiry = describeKeyExpiry(state, this.keyExpiryWarningDays)
+
+    this.logger.error('Provider rejected the credential', {
+      provider: this.id,
+      status: error.status,
+      providerMessage: error.providerMessage,
+      keyExpiryStatus: expiry.status,
+      keyExpiresAt: expiry.expiresAt,
+      daysUntilKeyExpiry: expiry.daysRemaining,
+      accountStateSource: live ? 'live' : remembered ? 'remembered' : 'unavailable',
+      // Null, not zero, when there is nothing to age: an absence must not be
+      // readable as a fresh measurement, the way 'unknown' is kept off 'never'
+      // and a missing date is kept off day zero.
+      accountStateAgeMs: live ? 0 : remembered ? Date.now() - remembered.observedAt : null,
+      remedy: EXPIRY_REMEDY[expiry.status],
+    })
+
+    if (expiry.status === 'expired' && expiry.expiresAt !== null) {
+      return new KeyExpiredError(
+        this.id,
+        expiry.expiresAt,
+        error.providerMessage,
+        error.cause,
+        error.status,
+        state ?? undefined
+      )
+    }
+    return state ? error.withAccountState(state) : error
+  }
+
+  /**
+   * Read the account's limit state, remembering whatever comes back.
+   *
+   * Never throws and never hangs: every caller is either on a failing path or
+   * off the response path entirely, and neither may acquire a new failure mode.
+   */
+  private async lookupAccountState(): Promise<AccountLimitState | null> {
+    if (this.id !== 'openrouter') return null
+
+    try {
+      const state = await fetchOpenRouterAccountState(this.apiKey, {
+        baseURL: this.baseURL,
+        timeoutMs: this.accountLookupTimeoutMs,
+        logger: this.logger,
+      })
+      if (state) accountStateMemory.record(this.apiKey, state)
+      else accountStateMemory.markAttempt(this.apiKey)
+      return state
+    } catch (lookupError) {
+      this.logger.warn('Account state lookup threw; continuing without it', {
+        provider: this.id,
+        error: lookupError instanceof Error ? lookupError.message : String(lookupError),
+      })
+      accountStateMemory.markAttempt(this.apiKey)
+      return null
     }
   }
 
@@ -242,22 +375,7 @@ export class OpenAINativeProvider extends AbstractProvider {
    * the original error is what surfaces.
    */
   private async explainQuotaFailure(error: QuotaError): Promise<QuotaError> {
-    let accountState: AccountLimitState | null = null
-
-    try {
-      if (this.id === 'openrouter') {
-        accountState = await fetchOpenRouterAccountState(this.apiKey, {
-          baseURL: this.baseURL,
-          timeoutMs: this.accountLookupTimeoutMs,
-          logger: this.logger,
-        })
-      }
-    } catch (lookupError) {
-      this.logger.warn('Account state lookup threw; reporting the quota failure without it', {
-        provider: this.id,
-        error: lookupError instanceof Error ? lookupError.message : String(lookupError),
-      })
-    }
+    const accountState = await this.lookupAccountState()
 
     this.logger.error('Provider quota exhausted (spend cap or account credit)', {
       provider: this.id,
@@ -348,7 +466,7 @@ export class OpenAINativeProvider extends AbstractProvider {
       }
 
       if (status === 401 || status === 403) {
-        return new AuthError(this.id, error, providerMessage)
+        return new AuthError(this.id, error, providerMessage, status)
       }
       if (status === 429) {
         const headers = apiError.headers as Record<string, string | null | undefined> | undefined

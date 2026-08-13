@@ -30,14 +30,30 @@ export {
   ProviderError,
   RateLimitError,
   AuthError,
+  KeyExpiredError,
   QuotaError,
   TimeoutError,
   MalformedResponseError,
   type AccountLimitState,
 } from './errors'
 
-// Account state lookup (used to explain quota failures)
+// Account state lookup (used to explain quota and auth failures)
 export { fetchOpenRouterAccountState, type AccountStateLookupOptions } from './openrouter-account'
+
+// Key expiry assessment (used to separate a lapsed key from a wrong one)
+export {
+  describeKeyExpiry,
+  DEFAULT_EXPIRY_WARNING_DAYS,
+  EXPIRY_REMEDY,
+  type KeyExpiry,
+  type KeyExpiryStatus,
+} from './key-expiry'
+export {
+  AccountStateMemory,
+  accountStateMemory,
+  DEFAULT_REFRESH_INTERVAL_MS,
+  type RememberedAccountState,
+} from './account-state-memory'
 
 // Factory
 export { ProviderFactory, type ProviderConfig, type ProviderType, type EmulatedProviderType } from './factory'

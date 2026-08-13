@@ -38,7 +38,12 @@ export interface AccountLimitState {
  */
 const SECRET_TOKEN = /\b((?:sk|pk|api)[-_][A-Za-z0-9]{2,8})[-_]?[A-Za-z0-9_-]{16,}/g
 
-function redactSecrets(text: string | undefined): string | undefined {
+/**
+ * Strips key-shaped tokens from provider text. Exported because raw SDK error
+ * messages are logged elsewhere too, and every such point needs this one regex
+ * rather than a second, weaker one of its own.
+ */
+export function redactSecrets(text: string | undefined): string | undefined {
   return text?.replace(SECRET_TOKEN, '$1-[REDACTED]')
 }
 
@@ -84,11 +89,76 @@ export class RateLimitError extends ProviderError {
 }
 
 export class AuthError extends ProviderError {
-  constructor(provider: string, cause?: Error, providerMessage?: string) {
+  /** HTTP status that carried the failure (401 or 403), when one did. */
+  public readonly status?: number
+  /** Account limit state, when the account API could be reached or a prior reading was held. */
+  public readonly accountState?: AccountLimitState
+
+  constructor(
+    provider: string,
+    cause?: Error,
+    providerMessage?: string,
+    status?: number,
+    accountState?: AccountLimitState
+  ) {
     const detail = upstreamDetail(providerMessage, cause)
     super(withDetail('Authentication failed', detail), provider, false, cause, detail)
     this.name = 'AuthError'
+    this.status = status
+    this.accountState = accountState
     Object.setPrototypeOf(this, AuthError.prototype)
+  }
+
+  /** Returns a copy carrying the account state, leaving the original untouched. */
+  withAccountState(accountState: AccountLimitState): AuthError {
+    return new AuthError(this.provider, this.cause, this.providerMessage, this.status, accountState)
+  }
+}
+
+/**
+ * A credential the provider reports as lapsed, rather than as wrong.
+ *
+ * OpenRouter answers both with HTTP 401 and, verified against the live API on
+ * 2026-08-12, with the same body — so the status and the upstream words cannot
+ * separate them. Only the provider's reported `expires_at` can, and it is
+ * carried here verbatim so the remedy is legible from the message alone: a
+ * lapsed key needs replacing, a wrong one needs correcting.
+ *
+ * Still an AuthError, because the credential genuinely did not authenticate.
+ * Callers that refuse to retry auth failures keep refusing to retry this one.
+ */
+export class KeyExpiredError extends AuthError {
+  /** The provider's own `expires_at`, verbatim. Never derived from a cadence or extrapolated. */
+  public readonly expiresAt: string
+
+  constructor(
+    provider: string,
+    expiresAt: string,
+    providerMessage?: string,
+    cause?: Error,
+    status?: number,
+    accountState?: AccountLimitState
+  ) {
+    super(provider, cause, providerMessage, status, accountState)
+    this.name = 'KeyExpiredError'
+    this.expiresAt = expiresAt
+    // Overwriting the prefix is this class's whole purpose: 'Authentication
+    // failed' reads identically for a key that was never right, and that is the
+    // conflation this error exists to break.
+    this.message = withDetail(`API key expired at ${expiresAt}`, this.providerMessage)
+    Object.setPrototypeOf(this, KeyExpiredError.prototype)
+  }
+
+  /** Overridden so enriching a lapsed key does not quietly demote it back to a plain auth failure. */
+  override withAccountState(accountState: AccountLimitState): KeyExpiredError {
+    return new KeyExpiredError(
+      this.provider,
+      this.expiresAt,
+      this.providerMessage,
+      this.cause,
+      this.status,
+      accountState
+    )
   }
 }
 

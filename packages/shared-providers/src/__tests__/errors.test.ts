@@ -11,6 +11,7 @@ import {
   ProviderError,
   RateLimitError,
   AuthError,
+  KeyExpiredError,
   QuotaError,
   TimeoutError,
   MalformedResponseError,
@@ -136,6 +137,77 @@ describe('provider error classes', () => {
     it('QuotaError is not an AuthError and AuthError is not a QuotaError', () => {
       expect(new QuotaError('p')).not.toBeInstanceOf(AuthError)
       expect(new AuthError('p')).not.toBeInstanceOf(QuotaError)
+    })
+  })
+
+  describe('KeyExpiredError', () => {
+    it('states the provider-reported expiry in the message, where a bare auth failure said nothing', () => {
+      const err = new KeyExpiredError('openrouter', '2026-08-15T05:20:12.204Z', 'User not found.')
+
+      expect(err.message).toBe('API key expired at 2026-08-15T05:20:12.204Z: User not found.')
+      expect(err.expiresAt).toBe('2026-08-15T05:20:12.204Z')
+      expect(err.message).not.toContain('Authentication failed')
+    })
+
+    it('still reads as an expiry when the provider offered no words of its own', () => {
+      const err = new KeyExpiredError('openrouter', '2026-08-15T05:20:12.204Z')
+
+      expect(err.message).toBe('API key expired at 2026-08-15T05:20:12.204Z')
+    })
+
+    it('remains an AuthError, so callers that refuse to retry auth failures still refuse', () => {
+      const err = new KeyExpiredError('openrouter', '2026-08-15T05:20:12.204Z', 'User not found.', undefined, 401)
+
+      expect(err).toBeInstanceOf(KeyExpiredError)
+      expect(err).toBeInstanceOf(AuthError)
+      expect(err).toBeInstanceOf(ProviderError)
+      expect(err.retryable).toBe(false)
+      expect(err.name).toBe('KeyExpiredError')
+      expect(err.status).toBe(401)
+    })
+
+    it('is not produced by a plain AuthError, so a wrong key never reads as a lapsed one', () => {
+      expect(new AuthError('openrouter', undefined, 'User not found.', 401)).not.toBeInstanceOf(KeyExpiredError)
+    })
+
+    it('redacts a credential the provider echoed back, exactly as AuthError does', () => {
+      const err = new KeyExpiredError(
+        'openrouter',
+        '2026-08-15T05:20:12.204Z',
+        'Incorrect API key provided: sk-or-v1-0123456789abcdef0123456789abcdef'
+      )
+
+      expect(err.message).not.toContain('0123456789abcdef0123456789abcdef')
+      expect(err.message).toContain('[REDACTED]')
+      expect(err.message).toContain('API key expired at 2026-08-15T05:20:12.204Z')
+    })
+
+    it('keeps its class when enriched with account state', () => {
+      const enriched = new KeyExpiredError(
+        'openrouter',
+        '2026-08-15T05:20:12.204Z',
+        'User not found.'
+      ).withAccountState(accountState)
+
+      expect(enriched).toBeInstanceOf(KeyExpiredError)
+      expect(enriched.expiresAt).toBe('2026-08-15T05:20:12.204Z')
+      expect(enriched.accountState).toEqual(accountState)
+      expect(enriched.message).toBe('API key expired at 2026-08-15T05:20:12.204Z: User not found.')
+    })
+  })
+
+  describe('AuthError account state', () => {
+    it('withAccountState returns a copy carrying the state and the same message', () => {
+      const err = new AuthError('openrouter', undefined, 'User not found.', 401)
+      const enriched = err.withAccountState(accountState)
+
+      expect(enriched).not.toBe(err)
+      expect(enriched).toBeInstanceOf(AuthError)
+      expect(enriched).not.toBeInstanceOf(KeyExpiredError)
+      expect(enriched.message).toBe(err.message)
+      expect(enriched.status).toBe(401)
+      expect(enriched.accountState).toEqual(accountState)
+      expect(err.accountState).toBeUndefined()
     })
   })
 
