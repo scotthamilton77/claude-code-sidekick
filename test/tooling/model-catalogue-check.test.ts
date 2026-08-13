@@ -4,10 +4,13 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import {
+  CATALOGUE_URL,
   DOCUMENTED_TABLE_FILES,
+  FETCH_TIMEOUT_MS,
   PROFILE_FILE,
   checkDocumentedRows,
   checkProfileModels,
+  describeFetchFailure,
   extractPriceTableRows,
   extractProfileModels,
   indexCatalogue,
@@ -293,5 +296,45 @@ describe('indexCatalogue', () => {
 
   it('rejects an empty catalogue', () => {
     expect(() => indexCatalogue({ data: [] })).toThrow(/empty/)
+  })
+})
+
+describe('describeFetchFailure', () => {
+  // The shape Node actually rejects with when AbortSignal.timeout fires on a
+  // fetch: a DOMException whose own message names neither the endpoint nor the
+  // budget, which is why it gets rewritten rather than rethrown.
+  const timeoutError = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+
+  it('names the endpoint and the budget when the fetch times out', () => {
+    const described = describeFetchFailure(timeoutError)
+
+    expect(described.message).toContain(CATALOGUE_URL)
+    expect(described.message).toContain(`${FETCH_TIMEOUT_MS}ms`)
+    expect(described.message).toMatch(/timed out/)
+  })
+
+  it('recognises a timeout reported as the cause of a wrapper error', () => {
+    const wrapped = new TypeError('fetch failed', { cause: timeoutError })
+
+    expect(describeFetchFailure(wrapped).message).toMatch(/timed out after \d+ms/)
+  })
+
+  it('recognises a plain abort as well as a timeout', () => {
+    const aborted = new DOMException('This operation was aborted', 'AbortError')
+
+    expect(describeFetchFailure(aborted).message).toMatch(/timed out/)
+  })
+
+  it('leaves a non-2xx status error to speak for itself', () => {
+    const httpError = new Error('GET https://openrouter.ai/api/v1/models returned HTTP 503')
+
+    expect(describeFetchFailure(httpError)).toBe(httpError)
+  })
+
+  it('turns a non-Error rejection into an Error', () => {
+    const described = describeFetchFailure('socket hang up')
+
+    expect(described).toBeInstanceOf(Error)
+    expect(described.message).toBe('socket hang up')
   })
 })

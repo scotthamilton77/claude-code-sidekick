@@ -30,6 +30,19 @@ import { parse as parseYaml } from 'yaml'
 
 export const CATALOGUE_URL = 'https://openrouter.ai/api/v1/models'
 
+/**
+ * Wall-clock budget for the whole fetch — connect, headers and the ~670KB body,
+ * which the abort signal covers to the last byte. Without it a stalled endpoint
+ * wedges the command indefinitely instead of failing.
+ *
+ * 15s, not the 2s that `fetchOpenRouterAccountState` spends on a 1KB response:
+ * this payload is three orders of magnitude larger, and 2s would demand ~2.7Mbps
+ * sustained, false-failing on any merely slow link. 15s clears a ~360Kbps link
+ * while still bounding a wedge to something a maintainer will wait through. The
+ * fetch takes ~0.1s on a healthy connection, so the budget is pure headroom.
+ */
+export const FETCH_TIMEOUT_MS = 15000
+
 /** The shipped defaults, and the only place profiles are declared. */
 export const PROFILE_FILE = 'assets/sidekick/defaults/llm.defaults.yaml'
 
@@ -79,12 +92,36 @@ export function indexCatalogue(payload) {
   return index
 }
 
-async function fetchCatalogue() {
-  const response = await fetch(CATALOGUE_URL, { headers: { accept: 'application/json' } })
-  if (!response.ok) {
-    throw new Error(`GET ${CATALOGUE_URL} returned HTTP ${response.status}`)
+/**
+ * Renders a fetch rejection as one actionable line. An abort must name its
+ * budget: `AbortError` on its own tells a maintainer nothing about why the
+ * command stopped, or how long it waited. Anything else passes through, so a
+ * non-2xx status keeps its own message.
+ */
+export function describeFetchFailure(error, timeoutMs = FETCH_TIMEOUT_MS, url = CATALOGUE_URL) {
+  const names = [error?.name, error?.cause?.name]
+  if (names.includes('TimeoutError') || names.includes('AbortError')) {
+    return new Error(`GET ${url} timed out after ${timeoutMs}ms — the endpoint is unreachable or stalled`)
   }
-  const index = indexCatalogue(await response.json())
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+async function fetchCatalogue() {
+  let payload
+  try {
+    const response = await fetch(CATALOGUE_URL, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    if (!response.ok) {
+      throw new Error(`GET ${CATALOGUE_URL} returned HTTP ${response.status}`)
+    }
+    payload = await response.json()
+  } catch (error) {
+    throw describeFetchFailure(error)
+  }
+
+  const index = indexCatalogue(payload)
   if (index.size < 50) {
     throw new Error(`catalogue returned only ${index.size} models — refusing to trust it`)
   }
