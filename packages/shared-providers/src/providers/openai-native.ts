@@ -321,7 +321,10 @@ export class OpenAINativeProvider extends AbstractProvider {
       keyExpiresAt: expiry.expiresAt,
       daysUntilKeyExpiry: expiry.daysRemaining,
       accountStateSource: live ? 'live' : remembered ? 'remembered' : 'unavailable',
-      accountStateAgeMs: remembered ? Date.now() - remembered.observedAt : 0,
+      // Null, not zero, when there is nothing to age: an absence must not be
+      // readable as a fresh measurement, the way 'unknown' is kept off 'never'
+      // and a missing date is kept off day zero.
+      accountStateAgeMs: live ? 0 : remembered ? Date.now() - remembered.observedAt : null,
       remedy: EXPIRY_REMEDY[expiry.status],
     })
 

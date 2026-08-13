@@ -303,6 +303,9 @@ describe('telling a lapsed key from a wrong one', () => {
       keyExpiryStatus: 'expired',
       keyExpiresAt: LAPSED,
       accountStateSource: 'live',
+      // Zero because the reading was just taken — a real measurement, and one the
+      // 'unavailable' case must not be able to produce.
+      accountStateAgeMs: 0,
     })
   })
 
@@ -347,6 +350,9 @@ describe('telling a lapsed key from a wrong one', () => {
       keyExpiresAt: null,
       daysUntilKeyExpiry: null,
       accountStateSource: 'unavailable',
+      // Null, not zero: no reading was taken, and an absence must not read as a
+      // fresh measurement without consulting accountStateSource to tell them apart.
+      accountStateAgeMs: null,
     })
     expect(String(credentialLog()?.meta?.remedy)).toContain('cannot be told apart')
   })
