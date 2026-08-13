@@ -102,6 +102,68 @@ function extractProviderMessage(error: ApiErrorFields): string | undefined {
  */
 const RESET_NOTE = 'limitResetCadence is a cadence, not a date; the provider exposes no next-reset timestamp'
 
+/**
+ * Written when no account state could be read, and for nothing else, so a field
+ * carrying it says the reading is missing rather than that the provider reported
+ * nothing. `null` is the opposite: the account was read and said nothing about
+ * that field. Letting the two share a value leaves a field unreadable without a
+ * companion flag beside it to interpret, which is how a log line comes to need a
+ * second field before its first one means anything.
+ */
+const UNREAD = 'unknown'
+
+/**
+ * Written when the account reports no spend cap, because null is a real answer
+ * for `limit` — the provider returns it for an uncapped key — and it must not
+ * land on the value that means nothing was read. The same split `keyExpiryStatus`
+ * keeps between 'never' and 'unknown'.
+ */
+const UNCAPPED = 'uncapped'
+
+/** A figure the provider may not have reported, from an account that may not have been read. */
+type Reported<T> = T | null | typeof UNREAD
+
+interface AccountStateLogFields {
+  limit: number | typeof UNCAPPED | typeof UNREAD
+  limitRemaining: Reported<number>
+  usage: Reported<number>
+  usageDaily: Reported<number>
+  usageWeekly: Reported<number>
+  usageMonthly: Reported<number>
+  limitResetCadence: Reported<string>
+  keyExpiresAt: Reported<string>
+  isFreeTier: Reported<boolean>
+}
+
+/** Renders account state for a log, keeping an unread account off every reported value. */
+function describeAccountStateForLog(state: AccountLimitState | null): AccountStateLogFields {
+  if (!state) {
+    return {
+      limit: UNREAD,
+      limitRemaining: UNREAD,
+      usage: UNREAD,
+      usageDaily: UNREAD,
+      usageWeekly: UNREAD,
+      usageMonthly: UNREAD,
+      limitResetCadence: UNREAD,
+      keyExpiresAt: UNREAD,
+      isFreeTier: UNREAD,
+    }
+  }
+
+  return {
+    limit: state.limit ?? UNCAPPED,
+    limitRemaining: state.limitRemaining,
+    usage: state.usage,
+    usageDaily: state.usageDaily,
+    usageWeekly: state.usageWeekly,
+    usageMonthly: state.usageMonthly,
+    limitResetCadence: state.limitResetCadence,
+    keyExpiresAt: state.expiresAt,
+    isFreeTier: state.isFreeTier,
+  }
+}
+
 export interface OpenAINativeConfig {
   profileName?: string
   apiKey: string
@@ -381,16 +443,7 @@ export class OpenAINativeProvider extends AbstractProvider {
       provider: this.id,
       status: error.status,
       providerMessage: error.providerMessage,
-      accountStateAvailable: accountState !== null,
-      limit: accountState?.limit ?? null,
-      limitRemaining: accountState?.limitRemaining ?? null,
-      usage: accountState?.usage ?? null,
-      usageDaily: accountState?.usageDaily ?? null,
-      usageWeekly: accountState?.usageWeekly ?? null,
-      usageMonthly: accountState?.usageMonthly ?? null,
-      limitResetCadence: accountState?.limitResetCadence ?? null,
-      keyExpiresAt: accountState?.expiresAt ?? null,
-      isFreeTier: accountState?.isFreeTier ?? null,
+      ...describeAccountStateForLog(accountState),
       resetNote: RESET_NOTE,
     })
 
