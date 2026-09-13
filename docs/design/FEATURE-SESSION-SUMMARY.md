@@ -430,8 +430,8 @@ Snarky and resume generation — the two side-effects spawned by
 `orchestrateSideEffects` (§3.2.4) — are skipped when nothing would render them:
 no sidekick statusline in any settings file **and** no statusline render in the
 last 7 days. Either signal alone permits generation; the render heartbeat is
-what keeps plugin-installed users working, since the plugin ships its own
-statusline command with no settings-file footprint.
+what keeps generation alive for users whose configured command renders sidekick
+without naming it — a wrapper script, a shell function.
 
 **The session summary itself is never gated.** Title and intent feed the web UI
 session picker and SummaryStrip and the `sidekick sessions` table, none of

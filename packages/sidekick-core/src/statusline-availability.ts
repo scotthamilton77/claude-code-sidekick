@@ -13,10 +13,10 @@
  *    `<project>/.claude/settings.local.json`. This signal supplies the
  *    definitive NO.
  * 2. **Render heartbeat** — {@link hasRecentStatuslineRender}. This supplies
- *    the definitive YES, and it is the ONLY signal a plugin-channel user
- *    produces: the plugin ships its own `statusLine` command inside
- *    `hooks.json`, so no settings file names it and configuration inspection
- *    alone would suppress those users permanently.
+ *    the definitive YES, and it is the ONLY signal produced by a user whose
+ *    `statusLine.command` does not spell "sidekick" — a wrapper script, a shell
+ *    function. That command still executes `sidekick statusline`, so
+ *    configuration inspection alone would suppress those users permanently.
  *
  * ## Fail-open
  *
@@ -100,8 +100,8 @@ export interface ClaudeCodeStatuslineProbeOptions {
    * Override the render-heartbeat probe (test injection).
    *
    * Defaults to {@link hasRecentStatuslineRender}. This is the SECOND signal: a
-   * definitive-YES that config inspection cannot provide, because a
-   * plugin-installed statusline leaves no settings-file footprint.
+   * definitive-YES that config inspection cannot provide, because a command that
+   * renders sidekick need not name it.
    */
   hasRecentRender?: (projectDir: string, homeDir: string) => Promise<boolean>
 }
@@ -215,9 +215,9 @@ export class ClaudeCodeStatuslineProbe implements StatuslineAvailabilityProbe {
         this.logger?.warn('Statusline settings unreadable; failing open (will generate)', { error })
         value = { available: true, scope: 'unknown', reason: 'detection-error', error }
       } else if (status === 'none') {
-        // Config says no. That is NOT sufficient to suppress: a plugin-installed
-        // user has a live statusline and no settings-file footprint for the
-        // detector to find, so this branch is reached for every one of them.
+        // Config says no. That is NOT sufficient to suppress: a command the
+        // detector cannot recognise — a wrapper script, a shell function — still
+        // executes `sidekick statusline` and still renders, and lands here.
         // Consult the second signal before taking work away.
         if (await this.checkRecentRender()) {
           value = { available: true, scope: 'unknown', reason: 'recent-render' }

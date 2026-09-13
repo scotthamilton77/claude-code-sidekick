@@ -1,13 +1,13 @@
 /**
  * Tests for the statusline render heartbeat and the two-signal availability gate.
  *
- * The gate's original evidence was configuration alone, which is a PROXY for
- * "will a statusline render" and is false on the published plugin channel:
- * `sidekick-plugin/hooks/hooks.json` ships its own `statusLine` command, so
- * plugin-installed users have a live statusline and no settings-file footprint.
- * Config inspection returns a confident 'none' for every one of them.
+ * Configuration alone is a PROXY for "will a statusline render": it matches the
+ * configured command string, not what the command does. A wrapper script or
+ * shell function whose text omits "sidekick" still executes
+ * `sidekick statusline` and still renders, and config inspection returns a
+ * confident 'none' for it.
  *
- * The decisive test here is `plugin-installed user`: config says none, a
+ * The decisive test here is the unrecognised-command case: config says none, a
  * heartbeat exists, and generation MUST proceed. Remove the heartbeat consult
  * from `statusline-availability.ts` and that test fails while every other test
  * in this repo still passes — which is precisely the bug it guards.
@@ -126,11 +126,11 @@ describe('two-signal availability gate', () => {
     await fs.rm(homeDir, { recursive: true, force: true })
   })
 
-  test('THE PLUGIN CASE: settings say none but a statusline rendered — must NOT suppress', async () => {
-    // A plugin-installed user: hooks.json supplies the statusLine command, so no
-    // settings file mentions sidekick and the detector is definitively 'none'.
-    // Deleting the heartbeat consult in statusline-availability.ts makes this the
-    // only failing test in the repo.
+  test('THE WRAPPER CASE: settings say none but a statusline rendered — must NOT suppress', async () => {
+    // A wrapper script or shell function runs `sidekick statusline` under a
+    // command string that omits "sidekick", so no settings file mentions sidekick
+    // and the detector is definitively 'none'. Deleting the heartbeat consult in
+    // statusline-availability.ts makes this the only failing test in the repo.
     await touchStatuslineHeartbeat(projectDir, homeDir)
 
     const probe = new ClaudeCodeStatuslineProbe({ projectDir, homeDir, ttlMs: 0, detect: detectsNone })

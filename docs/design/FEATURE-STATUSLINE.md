@@ -513,19 +513,21 @@ settings cannot silently switch their messages off.
 
 #### Why configuration alone cannot satisfy this contract
 
-Reading settings files is a **proxy** for "will a statusline render", and the
-proxy is false on the published distribution channel.
-`packages/sidekick-plugin/hooks/hooks.json` ships its own `statusLine` command:
+Reading settings files is a **proxy** for "will a statusline render": it matches
+the configured command *string*, not what the command does.
 
-```json
-"statusLine": { "type": "command", "command": "npx --yes @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR" }
-```
+Every sidekick statusline that renders comes from a `statusLine` entry in a
+settings file — written by the setup wizard, by `doctor --fix`, by dev-mode, or
+by hand. A plugin cannot supply one: Claude Code accepts only `hooks` and
+`modules` in a plugin's `hooks/hooks.json`, and only `agent` and
+`subagentStatusLine` in a plugin's bundled `settings.json`.
 
-A plugin-installed user therefore has a live, rendering statusline and **zero
-settings-file footprint**. Config inspection returns a confident, definitive
-`none` for every one of them. `--plugin-dir` installs are invisible even to
-`claude plugin list`. Adding scopes does not help — no settings file mentions
-the plugin's statusline, because none exists.
+But a settings entry can name anything that ends up running
+`sidekick statusline` — a wrapper script, a shell function, a dispatcher that
+composes several tools. Detection matches the `sidekick` substring, so every one
+of those yields a confident, definitive `none` while the statusline renders
+perfectly. Adding scopes or hardening the reader does not help: the settings file
+genuinely does not mention sidekick.
 
 #### The two-signal gate
 
@@ -542,14 +544,13 @@ Config detection is the **definitive-NO**. A render heartbeat is the
 logic and before the dev-mode bail — deliberately, because the command's error
 path returns `exitCode 0` and still renders, so completing successfully is not
 the fact worth recording. Every mechanism that can put a sidekick statusline on
-screen — settings, plugin `hooks.json`, `--plugin-dir`, dev-mode, a wrapper
-script — funnels through that one process, so a single signal covers all of
-them uniformly.
+screen — a settings entry, a wrapper script, dev-mode — funnels
+through that one process, so a single signal covers all of them uniformly.
 
 The window is **7 days**, because the heartbeat answers a *capability* question
 ("does this install have a rendering statusline"), not a liveness one. A
-liveness-length window would suppress the resume summary for plugin users after
-any absence longer than the window — and resume fires at session start,
+liveness-length window would suppress the resume summary after any absence
+longer than the window — and resume fires at session start,
 precisely when a returning user's heartbeat is stalest. The opposite error is
 bounded and self-correcting: someone who removes their statusline keeps
 generating for at most a week.

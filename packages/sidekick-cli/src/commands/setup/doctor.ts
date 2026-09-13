@@ -631,10 +631,10 @@ const HEARTBEAT_TTL_DAYS = Math.round(STATUSLINE_HEARTBEAT_TTL_MS / (24 * 60 * 6
  * ## Both signals, or this reintroduces the bug it reports on
  *
  * The gate has TWO inputs, and consulting only the settings files would fire a
- * false warning at every plugin-channel user — whose statusline renders
- * perfectly and whose command appears in no settings file, because the plugin
- * ships it in `hooks.json`. That is precisely the proxy error the gate itself
- * was rebuilt to avoid. So this reuses {@link ClaudeCodeStatuslineProbe}, the
+ * false warning at every user whose statusline renders perfectly under a command
+ * the detector cannot recognise — a wrapper script, a shell function, anything
+ * whose command string omits "sidekick". That is precisely the proxy error the
+ * gate itself was rebuilt to avoid. So this reuses {@link ClaudeCodeStatuslineProbe}, the
  * same probe the daemon gates on: same settings-file detection, same render
  * heartbeat, same fail-open rule. Anything that makes the daemon generate makes
  * this stay quiet.
@@ -905,16 +905,16 @@ export async function runDoctor(
           // real configuration a developer chooses, and the hooks resolve it
           // correctly on their own. What the bare label does not say is the
           // consequence a human hits by hand — `sidekick statusline` typed at
-          // a shell renders nothing, because the plugin-channel invocation
-          // defers. Naming it here is the difference between a state and a
-          // mystery.
+          // a shell renders nothing, because a published-package invocation
+          // defers unless forced (--force-dev-mode, or SIDEKICK_FORCE_PUBLISHED=1).
+          // Naming it here is the difference between a state and a mystery.
           //
           // The suppressed stdout differs per path, so enumerate rather than
           // generalise. The envelope and the stderr prefix come from the guard's
           // own constants, so this line cannot drift from what it describes.
           if (status === 'both') {
             stdout.write(
-              "  Dev-mode hooks win. Plugin-channel 'sidekick statusline' and 'sidekick hook' defer rather than run:\n" +
+              "  Dev-mode hooks win. Published-package 'sidekick statusline' and 'sidekick hook' defer rather than run:\n" +
                 '  each exits 0 and writes a stand-in payload on stdout, never a rendered one — a blank line for the\n' +
                 `  statusline, '{}' for hooks, ${DEV_MODE_SUPPRESSED_JSON} for statusline --format=json. A deferral\n` +
                 `  also announces itself on stderr behind '${DEV_MODE_SUPPRESSION_PREFIX}', unless stderr is closed or\n` +

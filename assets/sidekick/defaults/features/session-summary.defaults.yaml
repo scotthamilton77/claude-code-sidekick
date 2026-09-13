@@ -83,10 +83,10 @@ settings:
   #     statusline (e.g. `starship prompt`).
   #  2. Render heartbeat (the definitive YES). Any `sidekick statusline`
   #     invocation in the last 7 days permits generation on its own, whatever
-  #     the settings files say. This is what keeps plugin-installed users
-  #     working: the plugin ships its own statusline inside hooks.json, so no
-  #     settings file names it and configuration alone would suppress them
-  #     permanently.
+  #     the settings files say. This is what keeps users working whose
+  #     configured command renders sidekick without naming it (a wrapper
+  #     script, a shell function): no settings file says "sidekick", so
+  #     configuration alone would suppress them permanently.
   #
   # Fails open where it genuinely cannot find out: a settings file that exists
   # but is unreadable or malformed generates anyway, as does any detection

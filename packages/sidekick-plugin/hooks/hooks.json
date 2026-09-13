@@ -33,9 +33,5 @@
       "matcher": "*",
       "hooks": [{ "type": "command", "command": "npx --yes @scotthamilton77/sidekick hook subagent-stop --project-dir=$CLAUDE_PROJECT_DIR" }]
     }]
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "npx --yes @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR"
   }
 }
