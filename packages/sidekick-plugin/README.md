@@ -28,6 +28,8 @@ claude plugin enable sidekick@claude-code-sidekick --scope project
 
 After installation, hooks use `npx @scotthamilton77/sidekick` to run commands. The npm package is fetched automatically on first use.
 
+The statusline is a Claude Code settings entry, not part of the plugin. Run `npx @scotthamilton77/sidekick setup` (or the `/sidekick-setup` skill) to configure it.
+
 ### Manual Installation (via --plugin-dir)
 
 For development or testing, you can point Claude Code directly at the plugin:

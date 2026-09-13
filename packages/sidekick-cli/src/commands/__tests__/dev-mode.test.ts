@@ -988,8 +988,8 @@ describe('handleDevModeCommand', () => {
       expect(devModeHookTypes).toEqual(manifestHookTypes)
 
       // The statusline is a settings-file concern and only a settings-file
-      // concern: Claude Code accepts only `hooks` in a plugin's hooks.json, so a
-      // statusLine there is silently ignored. Dev-mode registers one in
+      // concern: Claude Code accepts only `hooks` and `modules` in a plugin's
+      // hooks.json, so a statusLine there is silently ignored. Dev-mode registers one in
       // settings.local.json; the manifest must not grow one.
       expect(settings.statusLine).toBeDefined()
       expect(manifest.statusLine).toBeUndefined()

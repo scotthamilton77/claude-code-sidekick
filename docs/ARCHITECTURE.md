@@ -59,7 +59,7 @@ Hooks are registered as **JSON command entries** in the Claude Code plugin file 
 npx --yes @scotthamilton77/sidekick hook <name> --project-dir=$CLAUDE_PROJECT_DIR
 ```
 
-Claude Code's plugin system executes these commands natively — no bash wrapper scripts are involved. The plugin file also registers the statusline command.
+Claude Code's plugin system executes these commands natively — no bash wrapper scripts are involved. The statusline is not a plugin concern: it is a `statusLine` entry in a Claude Code settings file, written by `sidekick setup` or `sidekick doctor --fix`.
 
 See **docs/design/CLI.md §3.1** for hook dispatch details.
 

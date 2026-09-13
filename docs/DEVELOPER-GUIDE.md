@@ -183,13 +183,11 @@ Each hook entry invokes the Sidekick CLI:
     "UserPromptSubmit": [{
       "hooks": [{ "type": "command", "command": "npx @scotthamilton77/sidekick hook user-prompt-submit --project-dir=$CLAUDE_PROJECT_DIR" }]
     }]
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "npx @scotthamilton77/sidekick statusline --project-dir=$CLAUDE_PROJECT_DIR"
   }
 }
 ```
+
+The statusline is not part of the plugin. Claude Code accepts only `hooks` and `modules` in a plugin's `hooks.json`, so the `statusLine` entry lives in a settings file, written by `sidekick setup` or `sidekick doctor --fix`.
 
 ### Hook Lifecycle Events
 

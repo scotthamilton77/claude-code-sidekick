@@ -518,9 +518,9 @@ the configured command *string*, not what the command does.
 
 Every sidekick statusline that renders comes from a `statusLine` entry in a
 settings file — written by the setup wizard, by `doctor --fix`, by dev-mode, or
-by hand. A plugin cannot supply one: Claude Code accepts only `hooks` in a
-plugin's `hooks/hooks.json`, and only `agent` and `subagentStatusLine` in a
-plugin's bundled `settings.json`.
+by hand. A plugin cannot supply one: Claude Code accepts only `hooks` and
+`modules` in a plugin's `hooks/hooks.json`, and only `agent` and
+`subagentStatusLine` in a plugin's bundled `settings.json`.
 
 But a settings entry can name anything that ends up running
 `sidekick statusline` — a wrapper script, a shell function, a dispatcher that

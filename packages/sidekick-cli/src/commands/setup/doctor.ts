@@ -905,9 +905,9 @@ export async function runDoctor(
           // real configuration a developer chooses, and the hooks resolve it
           // correctly on their own. What the bare label does not say is the
           // consequence a human hits by hand — `sidekick statusline` typed at
-          // a shell renders nothing, because any invocation without
-          // --force-dev-mode defers. Naming it here is the difference between a
-          // state and a mystery.
+          // a shell renders nothing, because a published-package invocation
+          // defers unless forced (--force-dev-mode, or SIDEKICK_FORCE_PUBLISHED=1).
+          // Naming it here is the difference between a state and a mystery.
           //
           // The suppressed stdout differs per path, so enumerate rather than
           // generalise. The envelope and the stderr prefix come from the guard's

@@ -51,9 +51,8 @@ import { toErrorMessage } from './error-utils.js'
  *
  * A short window would be actively harmful. The resume summary fires at session
  * start — precisely when a returning user's heartbeat is stalest — so a
- * liveness-length window (minutes) would suppress it for every plugin user
- * coming back from any break longer than the window, which is nearly every new
- * session. The failure in the other direction is bounded and self-correcting:
+ * liveness-length window (minutes) would suppress it for every user coming back
+ * from any break longer than the window, which is nearly every new session. The failure in the other direction is bounded and self-correcting:
  * someone who removes their statusline keeps generating for at most a week.
  */
 export const STATUSLINE_HEARTBEAT_TTL_MS = 7 * 24 * 60 * 60 * 1000
