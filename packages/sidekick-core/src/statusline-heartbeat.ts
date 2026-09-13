@@ -18,8 +18,8 @@
  * So the gate takes a second signal. Config detection remains the
  * definitive-NO; this heartbeat is the definitive-YES. Every mechanism that can
  * put a sidekick statusline on screen — a settings entry, a wrapper script,
- * `--plugin-dir`, dev-mode — funnels through the same `sidekick statusline`
- * process, so one signal covers all of them uniformly.
+ * dev-mode — funnels through the same `sidekick statusline` process, so one
+ * signal covers all of them uniformly.
  *
  * ## Why not reuse the `statusline:rendered` log event
  *

@@ -544,7 +544,7 @@ Config detection is the **definitive-NO**. A render heartbeat is the
 logic and before the dev-mode bail — deliberately, because the command's error
 path returns `exitCode 0` and still renders, so completing successfully is not
 the fact worth recording. Every mechanism that can put a sidekick statusline on
-screen — a settings entry, a wrapper script, `--plugin-dir`, dev-mode — funnels
+screen — a settings entry, a wrapper script, dev-mode — funnels
 through that one process, so a single signal covers all of them uniformly.
 
 The window is **7 days**, because the heartbeat answers a *capability* question
