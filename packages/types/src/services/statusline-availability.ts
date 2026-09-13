@@ -21,8 +21,9 @@
  * strategy can be swapped without touching any call site. Today the only
  * implementation is `@sidekick/core`'s `ClaudeCodeStatuslineProbe`, which
  * combines two signals: Claude Code's three settings files (the definitive NO)
- * and a render heartbeat (the definitive YES, and the only evidence a
- * plugin-installed statusline leaves anywhere on disk). A future harness
+ * and a render heartbeat (the definitive YES, and the only evidence left
+ * anywhere on disk by a statusline whose configured command does not name
+ * sidekick). A future harness
  * supplies its own implementation; call sites are unaffected.
  *
  * ## Fail-open contract
@@ -69,10 +70,10 @@ export type StatuslineAvailabilityReason =
   /**
    * Settings name no statusline, but one has rendered recently — so one exists.
    *
-   * This is the plugin channel: `sidekick-plugin/hooks/hooks.json` ships its own
-   * `statusLine` command, giving those users a live statusline with zero
-   * settings-file footprint. Config inspection returns a confident 'none' for
-   * them, so a render heartbeat is the only evidence that they have one.
+   * A configured command need not name sidekick to run it: a wrapper script or
+   * shell function executes `sidekick statusline` under a name the detector
+   * cannot recognise. Config inspection returns a confident 'none' for those
+   * users, so a render heartbeat is the only evidence that they have one.
    */
   | 'recent-render'
   /** Detection threw or returned an unrecognised value — failing open. */

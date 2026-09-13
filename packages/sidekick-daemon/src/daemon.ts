@@ -260,8 +260,8 @@ export class Daemon {
     // Statusline availability probe. Two independent signals behind a short
     // TTL cache: settings-file detection across ~/.claude/settings.json,
     // <project>/.claude/settings.json and <project>/.claude/settings.local.json;
-    // and a render heartbeat, which independently permits generation for
-    // plugin-channel users whose command appears in no settings file.
+    // and a render heartbeat, which independently permits generation for users
+    // whose configured command renders sidekick without naming it.
     // ConfigWatcher is deliberately not used for invalidation: it watches
     // .sidekick/ and the assets dir, never .claude/settings*.json. The TTL
     // bounds how long a mid-session statusline addition goes unnoticed.

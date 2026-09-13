@@ -938,7 +938,8 @@ describe('runDoctor', () => {
   // doctor reported `snarky ✓` from config while a gate it never consulted
   // silently skipped every snarky call — and the trap in fixing it is consulting
   // only ONE of the gate's two signals, which would fire a false warning at
-  // every plugin-channel user. A stubbed probe could not tell those apart, so
+  // every user whose statusline renders under a command the detector cannot
+  // recognise. A stubbed probe could not tell those apart, so
   // these run the real ClaudeCodeStatuslineProbe against a temp project + temp
   // home and drive it by real files: settings files for one signal, an on-disk
   // heartbeat for the other.
@@ -1013,8 +1014,8 @@ describe('runDoctor', () => {
       mockConfigGet.mockReturnValue({
         value: { enabled: true, settings: { snarkyMessages: true, resumeMessages: false } },
       })
-      // The plugin-channel user: statusline renders, settings files never
-      // mention it. Only the heartbeat can tell doctor that.
+      // The wrapper case: the statusline renders, but no settings file names
+      // sidekick. Only the heartbeat can tell doctor that.
       await writeHeartbeat(new Date())
 
       const { stdout, getOutput } = createStdout()

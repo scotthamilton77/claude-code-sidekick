@@ -269,10 +269,11 @@ export async function handleStatuslineCommand(
 
   // Record that SOMETHING asked sidekick for a statusline, before any render logic
   // and before the dev-mode bail below. This is the availability gate's only
-  // evidence for plugin-installed users, who have a live statusline and no
-  // settings-file footprint for config detection to find. Invocation is the honest
-  // proof: the error path at the bottom of this function still returns exitCode 0
-  // and still renders, so success would be the wrong thing to record.
+  // evidence for users whose configured command does not spell "sidekick" — a
+  // wrapper script, a shell function — leaving config detection nothing to find.
+  // Invocation is the honest proof: the error path at the bottom of this function
+  // still returns exitCode 0 and still renders, so success would be the wrong
+  // thing to record.
   // Fire-and-forget: never block the prompt, never fail it. See statusline-heartbeat.ts.
   //
   // Never when hidden. The gate's only consumers are snark and resume generation,

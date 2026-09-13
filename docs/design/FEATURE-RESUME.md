@@ -186,8 +186,8 @@ feeds both is never gated.
 
 The 7-day window matters most here. Resume fires at session start — precisely
 when a returning user's render heartbeat is stalest — so a liveness-length
-window would suppress resume for every plugin-installed user coming back from
-any break, which is nearly every new session.
+window would suppress resume for every user coming back from any break, which is
+nearly every new session.
 
 The gate **fails open**. A definitive "no statusline configured" is the only
 input that suppresses generation — detection errors, a `.claude/settings*.json`

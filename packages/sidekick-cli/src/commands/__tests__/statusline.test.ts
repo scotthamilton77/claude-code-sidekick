@@ -180,8 +180,8 @@ describe('handleStatuslineCommand', () => {
   })
 
   /**
-   * A plugin-channel statusline inside a dev-mode project defers to the
-   * dev-mode hooks. Prompt-line safety shapes what it may say about that:
+   * A published-package statusline invocation inside a dev-mode project defers
+   * to the dev-mode hooks. Prompt-line safety shapes what it may say about that:
    * stdout keeps getting a harmless blank and the exit code stays 0, so the
    * notice goes to stderr instead. dev-mode-guard.ts explains why that is the
    * only channel left.
@@ -190,7 +190,7 @@ describe('handleStatuslineCommand', () => {
     let stderrLines: string[]
 
     beforeEach(() => {
-      mockGetDevMode.mockResolvedValue(true) // plugin invocation inside a dev-mode project
+      mockGetDevMode.mockResolvedValue(true) // published-package invocation inside a dev-mode project
       stderrLines = []
       vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
         stderrLines.push(String(chunk))

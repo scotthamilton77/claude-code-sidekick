@@ -4,23 +4,22 @@
  * ## Why this exists
  *
  * The availability gate suppresses snark and resume generation when no
- * statusline will display it. Its original evidence was configuration: read
+ * statusline will display it. The obvious evidence is configuration: read
  * Claude Code's settings files, and if none names a sidekick statusline,
  * conclude none exists.
  *
- * That is a *proxy*, and it is false on the published distribution channel.
- * `packages/sidekick-plugin/hooks/hooks.json` ships its own `statusLine`
- * command, so every plugin-installed user has a live, rendering statusline with
- * **zero settings-file footprint** — and config inspection returns a confident,
- * definitive "none" for them. `--plugin-dir` installs are invisible even to
- * `claude plugin list`. Hardening the config reader does not fix this; no
- * settings file mentions the plugin's statusline, because there isn't one.
+ * That is a *proxy*. It matches the configured command string, not what the
+ * command does. A `statusLine.command` naming a wrapper script, a shell
+ * function, or any path whose text omits "sidekick" still executes
+ * `sidekick statusline` and still renders — and config inspection returns a
+ * confident, definitive "none" for it. Hardening the config reader cannot fix
+ * that: the settings file genuinely does not mention sidekick.
  *
  * So the gate takes a second signal. Config detection remains the
  * definitive-NO; this heartbeat is the definitive-YES. Every mechanism that can
- * put a sidekick statusline on screen — settings, plugin `hooks.json`,
- * `--plugin-dir`, dev-mode, a wrapper script — funnels through the same
- * `sidekick statusline` process, so one signal covers all of them uniformly.
+ * put a sidekick statusline on screen — a settings entry, a wrapper script,
+ * `--plugin-dir`, dev-mode — funnels through the same `sidekick statusline`
+ * process, so one signal covers all of them uniformly.
  *
  * ## Why not reuse the `statusline:rendered` log event
  *
