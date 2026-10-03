@@ -15,6 +15,14 @@ additionalContext: |
   - The verification evidence is done just before this reminder was triggered.
   - You're not claiming "done" but stopping to give an update or ask for more info.
 
+  If a listed step genuinely does not apply to this project (e.g. it has no linter), never fake it and never disable it on your own. Tell the user which step does not apply and why, and ask for their explicit consent to turn it off. Only after they agree, add this to `.sidekick/features.yaml` in the project root (merge into any existing `reminders:` key; use `.sidekick/features.local.yaml` instead for a machine-local override):
+
+    reminders:
+      settings:
+        verification_tools:
+          lint:  # the step that does not apply: build, typecheck, test or lint
+            enabled: false
+
   Otherwise, this step is mandatory. The following verification steps are outstanding:
   </completion-verification-required>
 
