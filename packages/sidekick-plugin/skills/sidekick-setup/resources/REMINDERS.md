@@ -75,20 +75,7 @@ reminders:
 
 **Purpose:** Enforce verification (build, test, lint) before claiming done.
 
-**Default content:**
-```
-COMPLETION VERIFICATION REQUIRED
-
-Before claiming this task is complete, you must verify:
-
-For Code Changes:
-- Run type-check: `pnpm typecheck`
-- Run build: `pnpm build`
-- Run lint: `pnpm lint`
-- Run relevant tests: `pnpm test`
-
-Evidence before assertions. Don't claim success without verification.
-```
+**Content:** the `verify-completion` wrapper (`<completion-verification-required>`) followed by one per-tool reminder (`vc-build`, `vc-typecheck`, `vc-test`, `vc-lint`) for each outstanding category. The wrapper lists when verification may be skipped and how to handle a step that does not apply to the project: tell the user, get their explicit consent, and only then disable that category (see "Disable a whole category" in [VERIFICATION-TOOLS.md](VERIFICATION-TOOLS.md)).
 
 **Configuration (features.yaml):**
 ```yaml

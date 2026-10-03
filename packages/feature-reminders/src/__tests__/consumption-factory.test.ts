@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import {
   createMockCLIContext,
   createMockDaemonContext,
+  MockConfigService,
   MockLogger,
   MockHandlerRegistry,
 } from '@sidekick/testing-fixtures'
@@ -705,6 +706,93 @@ describe('createConsumptionHandler', () => {
       const consumedNames = consumedLogs.map((log) => log.meta?.reminderName)
       expect(consumedNames).toContain('high-priority')
       expect(consumedNames).toContain('low-priority')
+    })
+  })
+
+  describe('disabled verification categories', () => {
+    const stopDir = (): string => join(testStateDir, 'sessions', sessionId, 'stage', 'Stop')
+
+    /** Stage the VC wrapper plus the given per-tool reminders, as the daemon does. */
+    function stageVC(toolReminders: string[]): void {
+      writeFileSync(
+        join(stopDir(), 'verify-completion.json'),
+        JSON.stringify(
+          createReminder({
+            name: 'verify-completion',
+            blocking: true,
+            priority: 51,
+            reason: 'Verify completion',
+            additionalContext: '<wrapper>',
+          })
+        )
+      )
+      for (const name of toolReminders) {
+        writeFileSync(
+          join(stopDir(), `${name}.json`),
+          JSON.stringify(createReminder({ name, blocking: true, priority: 50, additionalContext: `<${name}>` }))
+        )
+      }
+    }
+
+    /** Resolve verification_tools the way a project features.yaml override would. */
+    function setToolsEnabled(enabled: Record<string, boolean>): void {
+      const config = new MockConfigService()
+      config.set({
+        features: {
+          reminders: {
+            enabled: true,
+            settings: {
+              verification_tools: Object.fromEntries(
+                Object.entries(enabled).map(([tool, on]) => [
+                  tool,
+                  { enabled: on, patterns: [], clearing_threshold: 1, clearing_patterns: [] },
+                ])
+              ),
+            },
+          },
+        },
+      })
+      ctx = createMockCLIContext({ logger, handlers, config, paths: ctx.paths })
+    }
+
+    async function consumeStop(): Promise<unknown> {
+      createConsumptionHandler(ctx, { id: 'test:consume', hook: 'Stop', supportsBlocking: true })
+      return handlers
+        .getHandler('test:consume')
+        ?.handler(createStopEvent(), ctx as unknown as import('@sidekick/types').HandlerContext)
+    }
+
+    it('does not block once the only outstanding category is disabled', async () => {
+      stageVC(['vc-lint'])
+      setToolsEnabled({ lint: false, typecheck: true })
+
+      const result = await consumeStop()
+
+      expect(result).toEqual({ response: {} })
+      // Withdrawn, not consumed: no live file and no consumption history left behind
+      expect(readdirSync(stopDir())).toEqual([])
+    })
+
+    it('still blocks on an enabled category and omits the disabled one', async () => {
+      stageVC(['vc-lint', 'vc-typecheck'])
+      setToolsEnabled({ lint: false, typecheck: true })
+
+      const result = (await consumeStop()) as { response: { blocking?: boolean; additionalContext?: string } }
+
+      expect(result.response.blocking).toBe(true)
+      expect(result.response.additionalContext).toBe('<wrapper>\n\n<vc-typecheck>')
+      expect(result.response.additionalContext).not.toContain('vc-lint')
+      expect(existsSync(join(stopDir(), 'vc-lint.json'))).toBe(false)
+    })
+
+    it('blocks on the category again once it is re-enabled', async () => {
+      stageVC(['vc-lint'])
+      setToolsEnabled({ lint: true })
+
+      const result = (await consumeStop()) as { response: { blocking?: boolean; additionalContext?: string } }
+
+      expect(result.response.blocking).toBe(true)
+      expect(result.response.additionalContext).toBe('<wrapper>\n\n<vc-lint>')
     })
   })
 })

@@ -4,7 +4,8 @@
  * All consumption handlers follow the same pattern:
  * 1. CLI context guard
  * 2. Create staging reader
- * 3. Get all reminders sorted by priority (highest first)
+ * 3. Get all reminders sorted by priority (highest first), minus session-type-gated
+ *    ones and VC reminders whose verification category is now disabled
  * 4. Rename all non-persistent reminders (preserves consumption history)
  * 5. Build HookResponse from primary (highest priority) reminder
  * 6. Append additionalContext from secondary reminders
@@ -21,6 +22,8 @@ import type { CLIContext, HookName, StagedReminder, HookEvent } from '@sidekick/
 import { isCLIContext, isHookEvent } from '@sidekick/types'
 import { CLIStagingReader } from '../../cli-staging-reader.js'
 import { suppressReminderForSessionType, type SessionTypeGateConfig } from './session-type-gate.js'
+import { partitionDisabledVerificationReminders } from './verification-tool-gate.js'
+import { getRemindersConfig } from '../../types.js'
 
 /** Parameters passed to the onConsume callback */
 export interface OnConsumeParams {
@@ -128,9 +131,27 @@ export function createConsumptionHandler(context: RuntimeContext, config: Consum
       // caveman reminders that this session type should not receive (e.g. claude -p).
       const personaConfig =
         cliCtx.config.getFeature<{ personas?: SessionTypeGateConfig }>('session-summary').settings?.personas ?? {}
-      const reminders = reader
+      const listed = reader
         .listReminders(hook)
         .filter((r) => !suppressReminderForSessionType(r.name, event.context.sessionType, personaConfig))
+
+      // Withdraw VC reminders for categories disabled since they were staged. They are
+      // deleted rather than renamed: nothing was delivered, so no consumption history.
+      const { kept: reminders, withdrawn } = partitionDisabledVerificationReminders(
+        listed,
+        getRemindersConfig(cliCtx.config).verification_tools ?? {}
+      )
+      for (const reminder of withdrawn) {
+        reader.deleteReminder(hook, reminder.name)
+      }
+      if (withdrawn.length > 0) {
+        cliCtx.logger.info('Withdrew reminders for disabled verification categories', {
+          sessionId,
+          hook,
+          reminderNames: withdrawn.map((r) => r.name),
+        })
+      }
+
       if (reminders.length === 0) {
         return { response: {} }
       }

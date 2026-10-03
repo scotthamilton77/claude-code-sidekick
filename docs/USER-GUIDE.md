@@ -320,6 +320,9 @@ reminders:
       - "**/*.py"
       - "!**/assets/**/*.yaml"         # "!" excludes; exclusions always win
       # ... (see defaults for full list)
+    verification_tools:                # Categories: build, typecheck, test, lint
+      lint:
+        enabled: false                 # Stop tracking a step the project doesn't have
     completion_detection:
       enabled: true
       confidence_threshold: 0.7
