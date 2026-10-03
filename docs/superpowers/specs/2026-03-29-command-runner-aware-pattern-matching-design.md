@@ -86,6 +86,46 @@ Pattern: ["pnpm", "--filter", "*", "build"]
 Scan -> "pnpm" at 1, "--filter" at 2, "*" matches "@scope/pkg" at 3, "build" at 4 -> match
 ```
 
+### Version-pinned tokens
+
+Runners routinely take a pinned package spec (`npx pnpm@12.8.1 typecheck`,
+`pnpm dlx vitest@4 run`). A command token of the form `name@spec` equals the
+pattern token `name`, in both anchored and unanchored matching and at every
+token position, so every pattern — default or user/project-supplied — accepts
+pinned invocations without a versioned duplicate:
+
+```
+Segment: "npx pnpm@12.8.1 typecheck"
+Runner prefix "npx" detected -> drop anchor
+
+Tokens: ["npx", "pnpm@12.8.1", "typecheck"]
+Pattern: ["pnpm", "typecheck"]
+
+"pnpm@12.8.1" is a pin of "pnpm" -> "pnpm" at 1, "typecheck" at 2 -> match
+```
+
+A token is a pin only when it matches `^((?:@[\w.-]+/)?\w[\w.-]*)@[^@/:]+$`:
+
+| Token | Read as | Why |
+|-------|---------|-----|
+| `pnpm@12.8.1`, `eslint@^9`, `vitest@latest` | pin of `pnpm` / `eslint` / `vitest` | name, then a version, range or tag |
+| `@scope/pkg@1.2.3` | pin of `@scope/pkg` | a leading `@` opens a scope, not a spec |
+| `@scope/pkg` | not a pin | no spec |
+| `git@github.com:org/repo` | not a pin | spec contains `:` / `/` |
+| `--flag@1`, `./bin@1` | not a pin | a flag or path is not a package name |
+| `pkg@1@2`, `pkg@` | not a pin | more than one separator / empty spec |
+
+Rules that keep the matching tight:
+
+- The stripped name must equal the pattern token exactly — `eslint-plugin-foo@1`
+  does not match `eslint`.
+- A pattern token that itself carries a pin (`pnpm@9`) matches only the
+  identical command token; pins are stripped from the command side only.
+- Runner prefix detection stays exact — a pinned runner (`pnpm@9 dlx`) is not a
+  runner prefix.
+- `user@host` is syntactically indistinguishable from `pkg@tag` and is read as a
+  pin of `user`; it can only match a pattern token `user`.
+
 ## Configuration
 
 New `command_runners` section in `reminders.defaults.yaml` under `settings`,
@@ -214,6 +254,10 @@ Per-segment logic becomes:
    today with the first-token anchor removed.
 3. If no runner: existing **anchored** first-token match (unchanged behavior)
 
+In both modes a token comparison accepts an exact match or a version pin of the
+pattern token (see [Version-pinned tokens](#version-pinned-tokens)); `*` matches
+any single token except in the anchored first position.
+
 `findMatchingPattern()` also takes the optional `runners` parameter:
 
 ```typescript
@@ -255,6 +299,8 @@ New test cases:
 - No runner = existing anchored behavior (existing tests unchanged)
 - Chained commands with runners (`uv run mypy && uv run pytest`)
 - Empty/undefined runners parameter = anchored behavior
+- Version-pinned tokens across categories (`npx pnpm@12.8.1 typecheck`,
+  `npx eslint@9 .`, `pnpm dlx vitest@4 run`), scoped pins, and non-pin `@` tokens
 
 ### Handler tests (track-verification-tools.test.ts)
 
