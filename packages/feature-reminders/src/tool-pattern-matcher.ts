@@ -9,6 +9,10 @@
  * switches to unanchored subsequence matching — same algorithm without the
  * first-token anchor — so `uv run mypy` matches pattern `mypy`.
  *
+ * A version-pinned command token (`name@spec`, e.g. `pnpm@12.8.1`,
+ * `@scope/pkg@^1`) also matches the pattern token `name`, so
+ * `npx pnpm@12.8.1 typecheck` matches pattern `pnpm typecheck`.
+ *
  * @see docs/superpowers/specs/2026-03-29-command-runner-aware-pattern-matching-design.md
  */
 
@@ -16,6 +20,18 @@ import type { ToolPattern, CommandRunner } from './types.js'
 
 /** Split a command string into segments on shell operators */
 const SHELL_OPERATOR_RE = /\s*(?:&&|\|\||[;|])\s*/
+
+/**
+ * A version-pinned package token: optional `@scope/`, a package name, then
+ * `@spec`. The spec excludes `/`, `:` and `@` so scp-style remotes
+ * (`git@github.com:org/repo`) and multi-`@` tokens are not read as pins.
+ */
+const VERSION_PIN_RE = /^((?:@[\w.-]+\/)?\w[\w.-]*)@[^@/:]+$/
+
+/** Whether a command token equals a pattern token, exactly or as a pinned `name@spec` for `name`. */
+function tokenEquals(patternToken: string, cmdToken: string): boolean {
+  return patternToken === cmdToken || VERSION_PIN_RE.exec(cmdToken)?.[1] === patternToken
+}
 
 /**
  * Detect if a segment starts with a known command runner prefix.
@@ -54,7 +70,7 @@ function detectRunnerPrefix(segmentTokens: string[], runners: CommandRunner[]): 
  *
  * Without runners (or when no runner prefix matches): first token is anchored;
  * remaining tokens match as subsequence. `*` in the pattern matches any single
- * command token.
+ * command token; a pinned command token `name@spec` matches pattern token `name`.
  *
  * With runners: when a segment starts with a known runner prefix, switches to
  * unanchored subsequence matching (scans for first pattern token from any position).
@@ -78,20 +94,20 @@ export function matchesToolPattern(command: string, pattern: string, runners?: C
       // Unanchored subsequence match — scan for first pattern token from any position
       let pi = 0
       for (let ci = runnerTokenCount; ci < cmdTokens.length && pi < patternTokens.length; ci++) {
-        if (patternTokens[pi] === '*' || patternTokens[pi] === cmdTokens[ci]) {
+        if (patternTokens[pi] === '*' || tokenEquals(patternTokens[pi], cmdTokens[ci])) {
           pi++
         }
       }
       return pi === patternTokens.length
     }
 
-    // Anchored: first token must match exactly
-    if (cmdTokens[0] !== patternTokens[0]) return false
+    // Anchored: first token must match (no wildcard)
+    if (!tokenEquals(patternTokens[0], cmdTokens[0])) return false
 
     // Remaining pattern tokens: subsequence match
     let pi = 1
     for (let ci = 1; ci < cmdTokens.length && pi < patternTokens.length; ci++) {
-      if (patternTokens[pi] === '*' || patternTokens[pi] === cmdTokens[ci]) {
+      if (patternTokens[pi] === '*' || tokenEquals(patternTokens[pi], cmdTokens[ci])) {
         pi++
       }
     }

@@ -179,6 +179,80 @@ describe('matchesToolPattern', () => {
   it('does not match runner prefix as a substring of first token', () => {
     expect(matchesToolPattern('npxtra jest', 'jest', runners)).toBe(false)
   })
+
+  // Version-pinned command tokens (`name@spec` matches pattern token `name`)
+  describe('version-pinned tokens', () => {
+    it.each([
+      ['npx pnpm@12.8.1 typecheck', 'pnpm typecheck'],
+      ['npx pnpm@12.8.1 test', 'pnpm test'],
+      ['npx pnpm@12.8.1 build', 'pnpm build'],
+      ['npx pnpm@12.8.1 lint', 'pnpm lint'],
+      ['npx pnpm@12.8.1 --filter @scope/pkg build', 'pnpm --filter * build'],
+      ['npx eslint@9 .', 'eslint'],
+      ['npx tsc@5.9.3 --noEmit', 'tsc --noEmit'],
+      ['npx tsc@5.9 -p .', 'tsc'],
+      ['pnpm dlx vitest@4 run', 'vitest'],
+      ['pnpm exec jest@^29 src/', 'jest'],
+      ['npx eslint@latest .', 'eslint'],
+      ['npx pnpm@^9 test', 'pnpm test'],
+      ['npx yarn@1.22.22-rc.1+sha.abc test', 'yarn test'],
+      ['uv run ruff@0.5.0 check', 'ruff'],
+    ])('runner: %s matches %s', (command, pattern) => {
+      expect(matchesToolPattern(command, pattern, runners)).toBe(true)
+    })
+
+    it('anchored: bare pinned first token matches', () => {
+      expect(matchesToolPattern('pnpm@12.8.1 test', 'pnpm test')).toBe(true)
+    })
+
+    it('anchored: pinned non-first token matches', () => {
+      expect(matchesToolPattern('python -m pytest@8 tests/', 'python -m pytest')).toBe(true)
+    })
+
+    it('chained: pinned tool in a later segment matches', () => {
+      expect(matchesToolPattern('cd app && npx pnpm@12.8.1 typecheck', 'pnpm typecheck', runners)).toBe(true)
+    })
+
+    it('scoped package pin strips to the scoped name, not the scope', () => {
+      expect(matchesToolPattern('npx @biomejs/biome@1.9.4 check', '@biomejs/biome', runners)).toBe(true)
+      expect(matchesToolPattern('npx @biomejs/biome@1.9.4 check', '@biomejs', runners)).toBe(false)
+    })
+
+    it('unpinned scoped package is not treated as a pin', () => {
+      expect(matchesToolPattern('npx @biomejs/biome check', '@biomejs/biome', runners)).toBe(true)
+      expect(matchesToolPattern('npx @biomejs/biome check', '@biomejs', runners)).toBe(false)
+    })
+
+    it('pinned pattern token matches only the identical pinned command token', () => {
+      expect(matchesToolPattern('npx pnpm@9 test', 'pnpm@9 test', runners)).toBe(true)
+      expect(matchesToolPattern('npx pnpm test', 'pnpm@9 test', runners)).toBe(false)
+      expect(matchesToolPattern('npx pnpm@10 test', 'pnpm@9 test', runners)).toBe(false)
+    })
+
+    it('pinned name must equal the pattern token exactly', () => {
+      expect(matchesToolPattern('npx pnpmx@1 test', 'pnpm test', runners)).toBe(false)
+      expect(matchesToolPattern('npx eslint-plugin-foo@1 .', 'eslint', runners)).toBe(false)
+    })
+
+    it.each([
+      ['git@github.com:org/repo.git', 'git'], // scp-style remote: spec carries `:` and `/`
+      ['--flag@1', '--flag'], // a flag is not a package name
+      ['./bin@1', './bin'], // a path is not a package name
+      ['pnpm@', 'pnpm'], // empty spec
+      ['pkg@1@2', 'pkg'], // more than one separator
+    ])('non-pin @ token %s does not match %s', (token, patternToken) => {
+      expect(matchesToolPattern(`npx ${token} test`, `${patternToken} test`, runners)).toBe(false)
+      expect(matchesToolPattern(`${token} test`, `${patternToken} test`)).toBe(false)
+    })
+
+    it('anchored first pattern token is never a wildcard', () => {
+      expect(matchesToolPattern('pnpm test', '* test')).toBe(false)
+    })
+
+    it('wildcard still matches a pinned token as one whole token', () => {
+      expect(matchesToolPattern('npx pnpm --filter pkg@1.0.0 test', 'pnpm --filter * test', runners)).toBe(true)
+    })
+  })
 })
 
 describe('findMatchingPattern', () => {
