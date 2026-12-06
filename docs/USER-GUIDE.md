@@ -658,7 +658,7 @@ A two-tier system:
 
 ### Personas
 
-48 personas that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
+47 personas that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
 
 ### Caveman Mode
 
@@ -800,7 +800,7 @@ isn't.
 
 ### Available Personas
 
-Run `sidekick persona list --format=table` for the authoritative list. Current set (48 personas):
+Run `sidekick persona list --format=table` for the authoritative list. Current set (47 personas, plus `disabled` for none):
 
 | ID | Display Name | Theme |
 |----|-------------|-------|
