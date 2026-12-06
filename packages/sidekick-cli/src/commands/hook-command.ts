@@ -8,7 +8,7 @@
  * 4. Outputs Claude Code-compatible JSON to stdout
  *
  * Enables the plugin to invoke hooks directly via:
- *   npx @sidekick/cli hook session-start
+ *   npx --yes @scotthamilton77/sidekick hook session-start
  *
  * @see docs/plans/2026-01-19-installation-distribution-design.md
  */

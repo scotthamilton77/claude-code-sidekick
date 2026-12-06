@@ -7,7 +7,7 @@ Node/TypeScript pnpm workspace for the Sidekick runtime: CLI, daemon, feature pa
 ## Constraints
 
 - **Zero `node_modules` edits**: pnpm workspace—never edit lockfile manually
-- **File limits**: 500 lines/file, 20 lines/method (enforced by code review, not lint)
+- **File limits**: aim for under 500 lines/file and 20 lines/method (a guideline; several large files exceed it)
 - **Import order**: `@sidekick/types` → `@sidekick/core` → feature packages (prevents circular deps)
 - **CommonJS output**: Packages use `"type": "commonjs"` (Claude Code hook compat); `sidekick-daemon` and `sidekick-dist` set no `type` (Node's CommonJS default); `sidekick-ui` is `"type": "module"` (Vite)
 - **Dual verification**: Run `pnpm build && pnpm typecheck`—build excludes test files
