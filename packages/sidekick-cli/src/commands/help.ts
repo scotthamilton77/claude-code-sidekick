@@ -121,10 +121,13 @@ Hook Names (kebab-case or PascalCase):
   post-tool-use       After a tool is executed
   stop                Claude is about to stop
   pre-compact         Before transcript compaction
+  post-compact        After transcript compaction
+  subagent-start      A subagent started
+  subagent-stop       A subagent is about to stop
 
 Examples:
   echo '{"session_id":"abc"}' | sidekick hook session-start
-  npx @sidekick/cli hook user-prompt-submit
+  npx --yes @scotthamilton77/sidekick hook user-prompt-submit --project-dir=$CLAUDE_PROJECT_DIR
 `
 
 const UNINSTALL_HELP_TEXT = `Usage: sidekick uninstall [options]

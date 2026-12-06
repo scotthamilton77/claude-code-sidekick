@@ -1,7 +1,7 @@
 /**
  * Feature End-to-End Integration Tests
  *
- * Tests complete feature flows against recorded Claude Code transcripts from test-data/.
+ * Tests complete feature flows against recorded Claude Code transcripts in __tests__/fixtures/transcripts/.
  * Uses inline handlers that mimic feature behavior to test infrastructure with real data.
  *
  * Key differences from unit tests:

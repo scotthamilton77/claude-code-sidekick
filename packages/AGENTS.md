@@ -2,14 +2,14 @@
 
 ## Role
 
-Node/TypeScript monorepo workspace for Sidekick runtime migration.
+Node/TypeScript pnpm workspace for the Sidekick runtime: CLI, daemon, feature packages, monitoring UI, and npm distribution bundle.
 
 ## Constraints
 
 - **Zero `node_modules` edits**: pnpm workspace—never edit lockfile manually
-- **File limits**: 500 lines/file, 20 lines/method (enforced by code review, not lint)
+- **File limits**: aim for under 500 lines/file and 20 lines/method (a guideline; several large files exceed it)
 - **Import order**: `@sidekick/types` → `@sidekick/core` → feature packages (prevents circular deps)
-- **CommonJS output**: All packages use `"type": "commonjs"` (Claude Code hook compat)
+- **CommonJS output**: Packages use `"type": "commonjs"` (Claude Code hook compat); `sidekick-daemon` and `sidekick-dist` set no `type` (Node's CommonJS default); `sidekick-ui` is `"type": "module"` (Vite)
 - **Dual verification**: Run `pnpm build && pnpm typecheck`—build excludes test files
 
 ## Cross-Package Patterns
@@ -24,27 +24,28 @@ Node/TypeScript monorepo workspace for Sidekick runtime migration.
 
 ## New Package Checklist
 
-1. Add to `pnpm-workspace.yaml`
-2. Set `"type": "commonjs"` in `package.json`
-3. Use `tsc -b` (project references) for build
-4. Export from `src/index.ts` with explicit type exports
+1. Set `"type": "commonjs"` in `package.json` (`pnpm-workspace.yaml` already globs `packages/*`)
+2. Use `tsc -b` (project references) for build
+3. Export from `src/index.ts` with explicit type exports
 
 ## Package Dependency Graph
 
+Runtime `dependencies` (A → B means A depends on B):
+
 ```
-types (leaf)
-  ↑
-core ← testing-fixtures
-  ↑
-shared-providers
-  ↑
-feature-reminders, feature-session-summary, feature-statusline
-  ↑
-daemon (orchestration, context metrics)
-  ↑
-cli (hook dispatcher)
-  ↑
-sidekick-dist (esbuild bundle → @scotthamilton77/sidekick on npm)
+types                    (leaf)
+shared-providers         → types
+core                     → types, shared-providers
+testing-fixtures         → types                (core as devDependency)
+feature-session-summary  → types, core, shared-providers
+feature-reminders        → types, core, feature-session-summary
+feature-statusline       → types, core, feature-session-summary
+daemon                   → types, core, shared-providers, feature-reminders, feature-session-summary
+                           (orchestration, context metrics)
+cli                      → types, core, feature-reminders, feature-session-summary, feature-statusline
+                           (hook dispatcher; core's daemon client spawns daemon at runtime)
+ui                       → types, core
+sidekick-dist            no workspace deps; esbuild bundles cli + daemon dist → @scotthamilton77/sidekick on npm
 ```
 
 ## Feature Packages
