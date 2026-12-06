@@ -31,8 +31,8 @@ Sidekick is a **Claude Code hooks companion** that enhances Claude Code sessions
 |---------|-----------|------|
 | `types` | `@sidekick/types` | Shared TypeScript types and Zod schemas. Zero runtime dependencies beyond Zod. Leaf node in the dependency graph. |
 | `sidekick-core` | `@sidekick/core` | Core runtime library: config cascade, transcript service, structured logging (pino), scope resolution, asset resolver, IPC client. |
-| `shared-providers` | `@sidekick/shared-providers` | LLM provider abstractions (OpenRouter, OpenAI) with retry logic and fallback chains. |
-| `testing-fixtures` | `@sidekick/testing-fixtures` | Shared test infrastructure: mock factories (`MockLLMService`, `MockHandlerRegistry`, etc.), event builders, and test harnesses. |
+| `shared-providers` | `@sidekick/shared-providers` | LLM provider abstractions (Claude CLI, OpenAI, OpenRouter, plus emulators for zero-cost testing) with retry logic and fallback chains. |
+| `testing-fixtures` | `@sidekick/testing-fixtures` | Shared test infrastructure: service mocks (`MockLLMService`, `MockHandlerRegistry`, etc.) and context, config, feature and logger factories. |
 | `feature-reminders` | `@sidekick/feature-reminders` | Reminder staging, consumption, and cross-reminder coordination via `ReminderOrchestrator`. |
 | `feature-session-summary` | `@sidekick/feature-session-summary` | LLM-based conversation analysis, persona selection, snarky/resume message generation. |
 | `feature-statusline` | `@sidekick/feature-statusline` | Token tracking, context bar, git branch display, persona indicator. |
@@ -72,11 +72,10 @@ sidekick-cli  ----IPC (fire-and-forget)----> sidekick-daemon
 | pnpm | 9.12.2 | `corepack enable && corepack prepare pnpm@9.12.2 --activate` |
 | Git | >=2.x | `brew install git` |
 | Claude Code CLI | Latest | [Install guide](https://docs.claude.com/en/docs/claude-code) |
-| beads (`bd`) | Latest | `brew install beads` — issue tracking for multi-session work |
 
 ### Claude Code Plugins
 
-The development workflow requires several Claude Code plugins. Install them from the marketplace:
+The maintainer's workflow uses several Claude Code plugins. They are optional: nothing in the build or tests needs them. Install them from the marketplace:
 
 ```bash
 # Official plugins (code review, code simplifier, context7, etc.)
@@ -115,50 +114,35 @@ pnpm lint        # ESLint all packages
 A `.devcontainer/` configuration is provided for VS Code Remote Containers / GitHub Codespaces. It's the recommended path for new contributors — everything is installed automatically via `post-create.sh`:
 
 - **Homebrew** (package manager)
-- **agents-config** (optional — maintainer's Claude Code skills and personas)
-- **beads** (`bd` CLI for issue tracking)
+- **agents-config** — the maintainer's Claude Code skills and personas ([public repo](https://github.com/scotthamilton77/agents-config)); cloned next to the workspace when absent, and its install script always runs
+- **beads** (`bd`, the maintainer's issue tracker)
 - **Claude Code plugins**: code-review, code-simplifier, context7, frontend-design, playwright, superpowers, typescript-lsp (from `claude-plugins-official`), and beads (from `steveyegge/beads`)
 - **pnpm** and project dependencies
 
-API keys are forwarded from host environment variables.
+API keys come from the host's `~/.secrets/api-keys` file, which the container bind-mounts read-only and sources at shell startup. The file is optional: `initializeCommand` creates `~/.secrets` on the host if it is missing, and setup skips sourcing when there is no key file. See [.devcontainer/README.md](../.devcontainer/README.md).
 
 ---
 
 ## Package Dependency Graph
 
-Arrows point from **dependent** to **dependency** (i.e., "depends on"):
+Each package's workspace `dependencies` (runtime, from its `package.json`):
 
 ```
-@sidekick/types                         (leaf -- zero workspace deps)
-       ^
-       |
-@sidekick/shared-providers              (depends on: types)
-       ^
-       |
-@sidekick/core                          (depends on: types, shared-providers)
-       ^
-       |
-@sidekick/testing-fixtures              (depends on: types; devDep on core)
-       ^
-       |
-  +----+----+----------------------------+
-  |         |                            |
-feature-    feature-session-summary      feature-statusline
-reminders   (types, core,               (types, core,
-(types,      shared-providers)           feature-session-summary)
- core)       |
-             |
-  +----------+---+
-  |               |
-@sidekick/daemon                        (core, types, shared-providers,
-  ^                                      feature-reminders, feature-session-summary)
-  |
-@sidekick/cli                           (core, types, feature-reminders,
-  ^                                      feature-statusline)
-  |
-@scotthamilton77/sidekick (sidekick-dist)
-  (esbuild bundle of cli -- published to npm)
+@sidekick/types                     (leaf -- zero workspace deps)
+@sidekick/shared-providers          -> types
+@sidekick/core                      -> types, shared-providers
+@sidekick/feature-session-summary   -> types, core, shared-providers
+@sidekick/feature-reminders         -> types, core, feature-session-summary
+@sidekick/feature-statusline        -> types, core, feature-session-summary
+@sidekick/daemon                    -> types, core, shared-providers,
+                                       feature-reminders, feature-session-summary
+@sidekick/cli                       -> types, core, feature-reminders,
+                                       feature-session-summary, feature-statusline
+@sidekick/ui                        -> types, core
+@scotthamilton77/sidekick           (sidekick-dist: esbuild bundle of cli -- published to npm)
 ```
+
+`@sidekick/testing-fixtures` depends on `types` and is test-only: core, shared-providers, the feature packages, daemon and cli list it under `devDependencies`, and it lists `core` the same way.
 
 **Import order rule**: `@sidekick/types` -> `@sidekick/core` -> feature packages. This prevents circular dependencies.
 
@@ -199,6 +183,9 @@ The statusline is not part of the plugin. Claude Code accepts only `hooks` and `
 | `PostToolUse` | After a tool completes | Transcript metrics update |
 | `Stop` | Assistant finishes responding | "Verify completion" reminders after modifications |
 | `PreCompact` | Before context compaction | Snapshot transcript state for UI time-travel |
+| `PostCompact` | After context compaction | Daemon resets the session's context-token count; the statusline shows it as indeterminate until the next usage report |
+| `SubagentStart` | A subagent is launched | Dispatches a subagent-scoped event (`agentId`, `agentType`); handlers may inject `additionalContext` |
+| `SubagentStop` | A subagent finishes | Dispatches a subagent-scoped event; responses share `Stop`'s blocking semantics |
 | `SessionEnd` | Conversation ends | Cleanup, daemon shutdown |
 
 ### CLI/Daemon Split
@@ -297,49 +284,20 @@ Exit status is 0 for clean, 1 for drift, 2 when the catalogue cannot be read —
 
 The parsing half is covered offline by `test/tooling/model-catalogue-check.test.ts`, which pins the two behaviours that make the check trustworthy: a row is read whether its delimiters are box-drawing characters or ASCII pipes, and a provider routing slug (`deepinfra/fp8` and friends) is never mistaken for a model id. Only the Model column of a table that also prices its models is treated as a model reference, which is what keeps the routing-slug columns and the prose allowlist examples out.
 
-### Issue Tracking with Beads
+### Issue Tracking
 
-Development work is tracked with **beads** (`bd`), a git-backed issue tracker that lives in `.beads/` and syncs via git. GitHub Issues are for user-facing bug reports; beads is for developer task tracking.
-
-**Finding work:**
+Contributors work from [GitHub Issues](https://github.com/scotthamilton77/claude-code-sidekick/issues) and pull requests. All work happens on **branches** — never commit directly to `main`:
 
 ```bash
-bd ready                        # Show issues with no blockers
-bd list --status=open           # All open issues
-bd show <id>                    # Full details, dependencies, acceptance criteria
-```
-
-**Working on an issue:**
-
-All work happens on **branches** — never commit directly to `main`.
-
-```bash
-bd update <id> --status=in_progress   # Claim the issue
 git checkout -b feat/short-description # Branch from main
 
 # ... do the work ...
 
 git push -u origin feat/short-description
-gh pr create                          # Open a PR against main
-bd close <id>                         # After PR is merged
+gh pr create                          # Open a PR against main, referencing the issue
 ```
 
-**Discovered work while developing:**
-
-```bash
-# Found a bug? Create a bead — don't fix it inline
-bd create --title="Fix edge case in config cascade" --type=bug --priority=2
-```
-
-### Session Completion
-
-When ending a work session, sync beads and push to remote:
-
-```bash
-bd sync          # Commit and sync issue tracking state
-git push         # Push code and beads changes to remote
-git status       # Verify working tree is clean and up to date
-```
+**Maintainer note**: the maintainer tracks internal work with [beads](https://github.com/steveyegge/beads) (`bd`). Its Dolt database is not part of the git checkout; it syncs with `bd dolt pull` / `bd dolt push`. Day-to-day: `bd ready`, `bd show <id>`, `bd update <id> --claim`, `bd close <id>`.
 
 ### Useful CLI Commands
 
@@ -410,7 +368,7 @@ SIDEKICK_LOG_LEVEL=debug pnpm sidekick daemon start
 
 ### Test Framework
 
-All packages use **Vitest** with coverage enabled by default (v8 provider). The workspace is defined in `vitest.workspace.ts` at the repo root. Each package writes text, HTML, and LCOV coverage reports to its own `packages/<name>/coverage/` directory (gitignored).
+All packages use **Vitest**. Each package runs its own `vitest.config.ts` through its `test` script, and `pnpm test` runs them all via `pnpm -r test` (plus the root tooling tests in `test/tooling/`). Most packages enable coverage by default (v8 provider). Each package writes text, HTML, and LCOV coverage reports to its own `packages/<name>/coverage/` directory (gitignored).
 
 ### Running Tests
 
@@ -422,7 +380,7 @@ pnpm test
 pnpm --filter @sidekick/core test
 
 # Single test file
-pnpm --filter @sidekick/core test -- src/config/config-service.test.ts
+pnpm --filter @sidekick/core test -- src/__tests__/config-service.test.ts
 
 # With coverage report
 pnpm test:coverage
@@ -437,38 +395,28 @@ IPC tests use Unix domain sockets, which fail inside the Claude Code sandbox (`E
 pnpm --filter @sidekick/core test -- --exclude '**/{ipc,ipc-service,daemon-client}.test.ts'
 ```
 
-Outside the sandbox (normal terminal), all tests pass without exclusions.
+IPC tests are not gated by any flag: they run in every default `pnpm test`. Outside the sandbox (normal terminal), all tests pass without exclusions.
 
 ### Integration Tests
 
-LLM provider tests make real API calls and are **excluded from default runs** to prevent charges. Enable them explicitly:
+Tests that spawn the real Claude CLI and make paid API calls (`packages/shared-providers/src/__tests__/claude-cli-integration.test.ts`) are **skipped in default runs** to prevent charges. Enable them explicitly:
 
 ```bash
 INTEGRATION_TESTS=1 pnpm test
 ```
-
-Full integration coverage including IPC:
-
-```bash
-INTEGRATION_TESTS=1 pnpm test
-```
-
-### Known Warning: Zod Peer Dependency
-
-`pnpm install` emits `openai@4.x` → `zod@^3.23.8` peer complaints because we intentionally run `zod@^4.1.13` across the workspace for improved schema tooling. The OpenAI SDK still functions with zod 4, so the warning is ignored until we adopt OpenAI 6.x (which officially supports newer zod) or migrate to the Responses API.
 
 ### Test Infrastructure
 
 The `@sidekick/testing-fixtures` package provides shared test utilities:
 
-- **Mock services**: `MockLLMService`, `MockHandlerRegistry`, `MockTranscriptService`, `MockStagingService`
-- **Factories**: Event builders, reminder builders, metrics builders
-- **Harnesses**: CLI and daemon test harnesses for end-to-end hook testing
+- **Mock services**: `MockLLMService`, `MockLogger`, `MockTelemetry`, `MockConfigService`, `MockAssetResolver`, `MockHandlerRegistry`, `MockStagingService`, `MockTranscriptService`, `MockStateService`, `MockDaemonClient`, `MockProfileProviderFactory`
+- **Context factories**: `createMockDaemonContext`, `createMockCLIContext`
+- **Other factories**: `createTestConfig`, `createTestFeature` / `createRecordingFeature`, `createFakeLogger`, `createDefaultMetrics`, `createDefaultTokenUsage`
 
 Import test utilities from the fixtures package:
 
 ```typescript
-import { createMockRuntimeContext, buildHookEvent } from '@sidekick/testing-fixtures';
+import { createMockDaemonContext, MockLLMService } from '@sidekick/testing-fixtures';
 ```
 
 ---
@@ -491,7 +439,7 @@ Sidekick uses **YAML-based configuration** with a cascade that merges settings f
 | File | Contents |
 |------|----------|
 | `core.yaml` | Logging level, paths, daemon settings |
-| `llm.yaml` | LLM provider (openrouter, openai), model name, API key reference |
+| `llm.yaml` | LLM profiles: provider (`openrouter`, `openai`, `claude-cli`, `emulator`), model name, API key reference |
 | `transcript.yaml` | Transcript processing thresholds |
 | `features.yaml` | Feature flags and tuning parameters |
 
@@ -520,8 +468,8 @@ These patterns are enforced by code review and documented in `packages/AGENTS.md
 | **Types** | Shared interfaces live in `@sidekick/types`. |
 | **Testing** | Use mocks/factories from `@sidekick/testing-fixtures`. |
 | **LLM calls** | Always via `@sidekick/shared-providers`. Never call LLM SDKs directly. |
-| **File limits** | 500 lines per file, 20 lines per method (enforced by code review). |
-| **Module format** | CommonJS (`"type": "commonjs"`) for all runtime packages. |
+| **File size** | Guideline: under 500 lines per file and 20 lines per method; some existing files exceed it. |
+| **Module format** | CommonJS (`"type": "commonjs"`) for runtime packages; `sidekick-ui` is ESM (`"type": "module"`). |
 | **Build** | `tsc -b` (project references) for each package. |
 | **Exports** | From `src/index.ts` with explicit type exports. |
 
@@ -549,15 +497,15 @@ These patterns are enforced by code review and documented in `packages/AGENTS.md
      },
      "devDependencies": {
        "@sidekick/testing-fixtures": "workspace:*",
-       "typescript": "^5.6.3",
-       "vitest": "^4.0.18"
+       "typescript": "^5.9.3",
+       "vitest": "^4.1.5"
      }
    }
    ```
 
 3. The package is auto-discovered by `pnpm-workspace.yaml` (which includes `packages/*`).
 
-4. Add the package to `vitest.workspace.ts` if it has tests.
+4. If it has tests, add a `vitest.config.ts` (copy a sibling package's, which resolves `@sidekick/*` to source via `vitest.workspace-aliases.ts`). The `test` script picks it up and `pnpm test` reaches it through `pnpm -r test`.
 
 5. Create `tsconfig.json` with project references to dependencies.
 
@@ -568,6 +516,8 @@ These patterns are enforced by code review and documented in `packages/AGENTS.md
 ---
 
 ## Distribution and Publishing
+
+> **Maintainer only**: publishing needs npm publish rights to `@scotthamilton77/sidekick`. Contributors do not need this section; use [dev-mode](#getting-started-with-dev-mode) to test changes.
 
 ### Publishing with publish-dist (Preferred)
 
