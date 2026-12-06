@@ -265,6 +265,23 @@ describe('--help contract', () => {
     }
   })
 
+  test('setup help documents the reminders-only and scripting flags it parses', async () => {
+    const { out } = await runHelp(['setup', '--help'])
+
+    for (const flag of [
+      '--no-statusline',
+      '--session-summary',
+      '--no-session-summary',
+      '--user-profile-name=',
+      '--user-profile-role=',
+      '--user-profile-interests=',
+      '--write-status',
+    ]) {
+      expect(out, `setup --help should document ${flag}`).toContain(flag)
+    }
+    expect(out).toContain('session-summary, hidden')
+  })
+
   test('a subcommand does not run when help is requested alongside it', async () => {
     // `--help` after a real subcommand must document the command, not execute
     // the subcommand. These are the destructive ones, so getting this wrong is

@@ -18,7 +18,7 @@ Sidekick is a TypeScript monorepo that extends [Claude Code](https://claude.com/
 - **Caveman Mode**: Token-efficient terse communication at three intensity levels (`lite`, `full`, `ultra`)
 - **Reminders-Only Mode**: Run without the Sidekick statusline or LLM session insights — reminders and persona injection still active
 - **Dual-Scope Parity**: Identical behavior in project (`.claude/`) and user (`~/.claude/`) scopes
-- **Monitoring UI**: React-based time-travel debugging interface
+- **Monitoring UI**: React-based time-travel debugging interface (runs from a clone of this repo, not the npm package; see the [User Guide](docs/USER-GUIDE.md#ui----launch-monitoring-ui))
 
 ## Quick Start
 
@@ -59,7 +59,7 @@ Sidekick is a **TypeScript-based hook system** that enhances Claude Code with se
 
 **How It Works**:
 
-- Claude Code invokes `npx @scotthamilton77/sidekick hook <event>` at conversation events
+- Claude Code invokes `npx --yes @scotthamilton77/sidekick hook <event> --project-dir=$CLAUDE_PROJECT_DIR` at conversation events
 - The CLI dispatches events to a background daemon for processing
 - Features run asynchronously without blocking the conversation
 
@@ -101,4 +101,4 @@ Built for [Claude Code](https://docs.claude.com/en/docs/claude-code) by Anthropi
 
 - [Claude Code Documentation](https://docs.claude.com/en/docs/claude-code)
 - [Issue Tracker](https://github.com/scotthamilton77/claude-code-sidekick/issues)
-- [Changelog](https://github.com/scotthamilton77/claude-code-sidekick/commits/main)
+- [Changelog](CHANGELOG.md)

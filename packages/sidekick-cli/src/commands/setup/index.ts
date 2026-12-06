@@ -55,7 +55,7 @@ Options:
   --only=<checks>               Run only specific doctor checks (comma-separated)
                                 Valid checks: api-keys, statusline, gitignore, plugin, liveness, zombies,
                                              auto-config, shell-alias, build-identity, llm-config,
-                                             legacy-config, legacy-state, session-summary
+                                             legacy-config, legacy-state, session-summary, hidden
   --force                       Apply all defaults non-interactively
   --help                        Show this help message
 
@@ -63,7 +63,11 @@ Scripting Flags (for non-interactive/partial setup):
   --marketplace-scope=<scope>   Install marketplace: user | project | local
   --plugin-scope=<scope>        Install plugin: user | project | local
   --statusline-scope=<scope>    Configure statusline: user | project | local
-  --gitignore                   Update .gitignore to exclude sidekick files
+  --no-statusline               Remove sidekick's statusline and disable session insights
+                                (scope from --statusline-scope, default user)
+  --session-summary             Enable session insights (LLM titles, snarky/resume messages)
+  --no-session-summary          Disable session insights; reminders and personas stay active
+  --gitignore                   Write the managed .sidekick/.gitignore
   --no-gitignore                Skip .gitignore configuration
   --personas                    Enable persona features
   --no-personas                 Disable persona features
