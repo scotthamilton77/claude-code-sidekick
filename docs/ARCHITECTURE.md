@@ -1,6 +1,6 @@
-# Sidekick Target Architecture
+# Sidekick Architecture
 
-This document defines the target state for the Sidekick Node.js rewrite. It establishes a clean, modular, and observable runtime that resolves existing limitations while maintaining strict backward compatibility with user workflows.
+This document describes the architecture of the Sidekick Node.js runtime: a clean, modular, and observable system of CLI, daemon, and feature packages.
 
 **This is an executive summary**. Each section references detailed Low-Level Design (LLD) documents for implementation specifics.
 
@@ -10,11 +10,11 @@ This document defines the target state for the Sidekick Node.js rewrite. It esta
   - **Stack**: Node 20+, pnpm workspaces, strict TypeScript, Vitest, eslint/prettier.
   - **No Unnecessary Code**: Do not wrap open-source implementations unless strictly necessary.
   - **SOLID/DRY**: Enforce file size limits (500 lines) and method size limits (20 lines) to prevent complexity creep.
-- **Node-First Runtime**: The primary runtime for CLI, orchestration, and hooks is TypeScript/Node.js. Python is reserved strictly for developer tooling (one-off analyzers, data prep) and never as a deployed dependency.
+- **Node-First Runtime**: The runtime for CLI, orchestration, and hooks is TypeScript/Node.js.
 - **Observability-First**: Use `pino` + telemetry wrapper from day one. Separate log files for CLI and Daemon enable unified debugging via the Monitoring UI.
 - **Dual-Scope Parity**: Behavior must be identical in User (`~/.claude`) and Project (`.claude`) scopes. Preserve the existing cascade (user/project installed vs. persistent) through the asset resolver.
 - **Feature Modularity**: Preserve plugin-style independence. Features must explicitly register dependencies and config-driven toggles.
-- **Shared Assets Policy**: Defaults (prompts, schemas, templates) live in `assets/sidekick/` so both Node runtime and Python tools share canonical sources.
+- **Shared Assets Policy**: Defaults (prompts, schemas, templates) live in `assets/sidekick/` as the single canonical source.
 
 ## 2. Workspace Layout
 
@@ -41,11 +41,11 @@ packages/
 ### 2.2 Interface Contracts
 
 - **Feature Packages**: Must expose a standard interface `register(context)` and ship compiled JS ready for dynamic loading. Exception: `feature-statusline` is CLI-only (invoked via `sidekick statusline` command) and does not expose `register()`.
-- **Schema Contracts**: Publishes generated TypeScript types plus JSON Schema artifacts. Python tools import JSON Schema directly from `assets/sidekick/schemas`.
+- **Schema Contracts**: Publishes generated TypeScript types plus JSON Schema artifacts in `assets/sidekick/schemas`.
 
 ### 2.3 Static Assets (`assets/sidekick/`)
 
-- **Authoritative Location**: Contains all shipped defaults—prompts (`prompts/*.prompt.txt`), schemas (`schemas/*.json`), reminders (`reminders/*.yaml`), personas (`personas/*.yaml`, 20 character profiles for prompt interpolation), and feature defaults (`defaults/features/`).
+- **Authoritative Location**: Contains all shipped defaults—prompts (`prompts/*.prompt.txt`), schemas (`schemas/*.json`), reminders (`reminders/*.yaml`), personas (`personas/*.yaml`, 47 character profiles for prompt interpolation plus the `disabled` pseudo-persona), and feature defaults (`defaults/features/`).
 - **Monorepo Lockstep**: `assets/sidekick` represents the current development state (HEAD). Compatibility is enforced by `packages/types` (Zod/TS types) during the build.
 - **Runtime Access**: `sidekick-core` exposes an `assetResolver` with a **6-layer cascade**: (1) bundled defaults, (2) user-installed (`~/.claude/hooks/sidekick/assets/`), (3) user-persistent (`~/.sidekick/assets/`), (4) project-installed (`.claude/hooks/sidekick/assets/`), (5) project-persistent (`.sidekick/assets/`), (6) project-local (`.sidekick/assets.local/`). See **docs/design/CORE-RUNTIME.md §3.3**.
 
@@ -87,7 +87,7 @@ See **docs/design/flow.md §2.1** for the complete interaction model.
 
 The system uses a **unified event model** with discriminated unions:
 
-- **Hook Events**: External events from Claude Code (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `PreCompact`, `SessionEnd`)
+- **Hook Events**: External events from Claude Code (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd`)
 - **Transcript Events**: Internal events from TranscriptService (`UserPrompt`, `AssistantMessage`, `ToolCall`, `ToolResult`, `Compact`, `BulkProcessingComplete`)
 
 Both event types flow through a unified **HandlerRegistry** with filter-based registration. Handlers specify which events they process via `{ kind: 'hook', hooks: [...] }` or `{ kind: 'transcript', eventTypes: [...] }`.
@@ -169,9 +169,9 @@ See **docs/design/LLM-PROVIDERS.md** for provider architecture and **docs/design
 
 ## 5. Testing & Validation Strategy
 
-- **Unit Tests**: Each package includes Vitest suites. `sidekick-core` covers config, cascade, and providers.
-- **Integration Tests**: Run the Node CLI against recorded transcripts from `test-data/` and diff outputs with expected results.
-- **Test Fixtures**: Shared mocks (`MockLLMService`, `MockHandlerRegistry`, `MockTranscriptService`, `MockStagingService`, `MockStateService`, `MockLogger`, `MockConfigService`, `MockAssetResolver`, `MockTelemetry`), factories for events/reminders/metrics, and harnesses for CLI and Daemon testing.
+- **Unit Tests**: Each package includes Vitest suites. `sidekick-core` covers config and cascade; `shared-providers` covers LLM providers.
+- **Integration Tests**: Run real `sidekick-core` services (TranscriptService, staging, HandlerRegistry) against recorded transcripts in `packages/sidekick-core/src/__tests__/fixtures/transcripts/`.
+- **Test Fixtures**: Shared mocks (`MockLLMService`, `MockHandlerRegistry`, `MockTranscriptService`, `MockStagingService`, `MockStateService`, `MockLogger`, `MockConfigService`, `MockAssetResolver`, `MockTelemetry`), `MockDaemonClient`, and factories for CLI/Daemon contexts, config, features, and loggers.
 
 See **docs/design/TEST-FIXTURES.md** for complete testing infrastructure.
 

@@ -23,7 +23,7 @@ All work MUST follow this workflow:
 <constraints>
 <!-- PRESERVE: project-specific constraints -->
 
-- **No backward compat**: Single-user project, breaking changes allowed
+- **No backward compat**: pre-1.0, breaking changes allowed; no compatibility shims
 - **Dual-scope**: Must work identically in `.claude/` and `~/.claude/`
 - **LLM tests**: Provider tests excluded from default runs (expensive API calls)
 - **Cleanup**: Remove any temp files/scripts created during iteration
@@ -41,7 +41,7 @@ All work MUST follow this workflow:
 ```
 packages/                  # See packages/AGENTS.md for monorepo details
 assets/sidekick/defaults/  # YAML config defaults
-assets/sidekick/personas/  # Character personality profiles (48 personas)
+assets/sidekick/personas/  # Character personality profiles (47 personas + `disabled` pseudo-persona)
 assets/sidekick/prompts/   # LLM prompt templates with persona interpolation
 scripts/dev-sidekick/      # Development hook scripts (for dev-mode)
 scripts/dev-mode.sh        # Wrapper for pnpm sidekick dev-mode
@@ -61,9 +61,17 @@ To invoke sidekick's CLI: `pnpm sidekick <command> [args]`
 - `persona test {persona-id} --session-id={session-id} [--type=snarky|resume]` - test the "voice" of that session's selected persona
 - `persona caveman <off|lite|full|ultra> --session-id={session-id}` - set caveman mode for this session
 - `sessions` - list all tracked sessions (table format unless --format=json specified)
-- `daemon start|stop|status|kill` - manage the background daemon
-- `dev-mode enable|disable|status|clean|clean-all` - manage development hooks
+- `daemon start|stop|status|kill|kill-all|kill-zombies` - manage the background daemon
+- `dev-mode enable|disable|status|clean|clean-all|clean-all-projects` - manage development hooks
 - `ui` - launch the web monitoring UI
+- `doctor [--fix] [--only=<checks>]` - check Sidekick health and repair what is safely fixable
+- `setup` (alias `install`) - run the setup wizard; scripting flags run it non-interactively
+- `uninstall [--scope=user|project] [--dry-run]` - remove sidekick from user and/or project scope
+- `config get|set|unset|list` - read and write config values (`--scope=user|project|local`)
+- `project hide|unhide|list|status [path]` - disable or re-enable Sidekick in a project
+- `paths [--field=<key>]` - show resolved Sidekick paths for this project
+- `statusline` - render the status line (invoked by Claude Code)
+- `hook <hook-name>` - execute a Claude Code hook (invoked by Claude Code)
 </sidekick_invocation>
 
 <sandbox_testing>
@@ -133,10 +141,10 @@ See docs/DEVELOPER-GUIDE.md "Distribution and Publishing" section for full instr
 <typescript_tooling>
 <!-- PRESERVE: post-training-cutoff knowledge -->
 
-**Versions**: eslint 9.39.1, typescript-eslint 8.48.0, typescript 5.9.3
+**Versions**: eslint ^10.3.0, typescript-eslint ^8.59.1, typescript ^5.9.3
 
-**ESLint v9 Flat Config** (Claude trained on legacy `.eslintrc.*`):
-- Config: `eslint.config.js` with `export default []`
+**ESLint Flat Config** (Claude trained on legacy `.eslintrc.*`):
+- Config: `eslint.config.js` with `export default tseslint.config(...)`
 - `extends` → `...tseslint.configs.recommended`
 - `plugins` → object: `plugins: { '@typescript-eslint': tseslint }`
 - `parser` → `languageOptions: { parser }`
@@ -168,11 +176,11 @@ See docs/DEVELOPER-GUIDE.md "Distribution and Publishing" section for full instr
 <vitest_upgrade>
 <!-- PRESERVE: vitest 4.x upgrade context and migration notes -->
 
-**Versions**: vitest 4.0.18, vite 6.x, esbuild 0.27.3
+**Versions**: vitest ^4.1.5, vite ^7.3.2 (`packages/sidekick-ui`, plus a root `pnpm.overrides` pin `vite@^7.0.0` → `^7.3.2`), esbuild ^0.27.7 (`packages/sidekick-dist`)
 
-**Why we upgraded**: Security vulnerability GHSA-67mh-4wv8-2f99 in esbuild <0.27.3 (bundled with vite 5.x). Required upgrading:
-- vite 5.x → 6.x (to get patched esbuild)
-- vitest 2.x → 4.x (hard dependency on vite 6.x)
+**Why vitest 4.x**: Security vulnerability GHSA-67mh-4wv8-2f99 in esbuild <0.27.3 (bundled with vite 5.x). vitest 2.x depends on vite 5.x, so the patched esbuild requires:
+- vite 6+ (bundles patched esbuild)
+- vitest 4.x (works with vite 6+)
 
 **Vitest 2.x → 4.x Breaking Changes**:
 
