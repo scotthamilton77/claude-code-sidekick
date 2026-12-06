@@ -4,9 +4,9 @@ Opinionated AI coding companion with personas, session tracking, and contextual 
 
 ## Features
 
-- **Personas**: 17+ unique AI personalities to customize your coding experience
+- **Personas**: 47 AI personalities (plus `disabled` for none) to customize your coding experience
 - **Session Tracking**: Track session context, costs, and progress
-- **Smart Prompts**: Context-aware reminders and suggestions
+- **Reminders**: Context-aware nudges such as pause-and-reflect checkpoints and verify-before-done checks
 - **Statusline**: Real-time session metrics in your terminal
 
 ## Installation
@@ -74,9 +74,9 @@ npx @scotthamilton77/sidekick persona set marvin --session-id=<session-id>
 
 - **Marvin** - The paranoid android from Hitchhiker's Guide
 - **Skippy** - The irreverent AI from Expeditionary Force
-- **Jarvis** - The sophisticated AI assistant
-- **Data** - The logical android from Star Trek
-- And 12+ more...
+- **J.A.R.V.I.S.** - Tony Stark's AI from Iron Man / MCU
+- **Mr. Spock** - The Vulcan first officer from Star Trek
+- And 43 more; run `npx @scotthamilton77/sidekick persona list` for all of them
 
 ## Documentation
 

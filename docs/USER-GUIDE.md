@@ -104,11 +104,17 @@ Available scripting flags:
 | `--marketplace-scope=user\|project\|local` | Install marketplace at scope |
 | `--plugin-scope=user\|project\|local` | Install plugin at scope |
 | `--statusline-scope=user\|project\|local` | Configure statusline scope |
+| `--no-statusline` | Remove Sidekick's statusline and disable session insights (scope from `--statusline-scope`, default user) |
+| `--session-summary` / `--no-session-summary` | Enable or disable session insights (LLM titles, snarky and resume messages) |
 | `--gitignore` / `--no-gitignore` | Update or skip .gitignore |
 | `--personas` / `--no-personas` | Enable or disable personas |
 | `--api-key-scope=user\|project` | Save API key from `OPENROUTER_API_KEY` env var |
 | `--auto-config=auto\|manual` | Auto-configure preference (requires `--plugin-scope=user`) |
 | `--alias` / `--no-alias` | Add or remove `sidekick` shell alias (zsh/bash) |
+| `--user-profile-name=<name>` | Set your name in the user profile (`~/.sidekick/user.yaml`) |
+| `--user-profile-role=<role>` | Set your role in the user profile |
+| `--user-profile-interests=<list>` | Set your interests in the user profile (comma-separated) |
+| `--write-status` | Detect the current state and write status files only (no config changes) |
 | `--check` | Check configuration status (equivalent to `sidekick doctor`) |
 | `--force` | Apply all defaults without prompting |
 
@@ -145,7 +151,7 @@ Place overrides in `~/.sidekick/` (user-level) or `.sidekick/` (project-level).
 ```yaml
 logging:
   level: info              # trace, debug, info, warn, error, fatal
-  format: pretty           # pretty (human-readable) or json (structured)
+  format: json             # json (structured) or pretty (human-readable)
   consoleEnabled: false    # Also log to console (in addition to file)
   # Per-component overrides:
   # components:
@@ -191,7 +197,7 @@ profiles:
     provider: openrouter
     model: google/gemini-2.5-flash-lite
     temperature: 1.2
-    maxTokens: 25
+    maxTokens: 100
     timeout: 10
     timeoutMaxRetries: 2
 
@@ -208,7 +214,7 @@ defaultFallbackProfileId: cheap-fallback
 fallbackProfiles:
   cheap-fallback:
     provider: openrouter
-    model: google/gemini-2.5-flash-lite
+    model: mistralai/mistral-small-2603
     temperature: 0
     maxTokens: 1000
     timeout: 30
@@ -244,11 +250,12 @@ profiles:
 
 ### API Key Storage
 
-API keys can be stored in three locations (checked in this order):
+API keys can be stored in four locations (checked in this order):
 
-1. **Project** -- `.sidekick/.env` (`OPENROUTER_API_KEY=sk-or-v1-...`)
-2. **User** -- `~/.sidekick/.env` (`OPENROUTER_API_KEY=sk-or-v1-...`)
-3. **Environment** -- `OPENROUTER_API_KEY` shell variable
+1. **Project-local** -- `.sidekick/.env.local` (`OPENROUTER_API_KEY=sk-or-v1-...`, untracked)
+2. **Project** -- `.sidekick/.env` (`OPENROUTER_API_KEY=sk-or-v1-...`)
+3. **User** -- `~/.sidekick/.env` (`OPENROUTER_API_KEY=sk-or-v1-...`)
+4. **Environment** -- `OPENROUTER_API_KEY` shell variable
 
 The setup wizard handles API key configuration. You can also set it manually:
 
@@ -264,6 +271,11 @@ Each feature has an `enabled` flag and a `settings` block. Override in `~/.sidek
 
 #### Statusline
 
+An example override. The shipped default `format` is longer (it adds `{hidden}`, `{devMode}`, `{effort}`,
+`{cost}`, rate limits, and project/worktree tokens); see
+[`statusline.defaults.yaml`](../assets/sidekick/defaults/features/statusline.defaults.yaml) for it and
+for every theme and threshold key.
+
 ```yaml
 statusline:
   enabled: true
@@ -277,11 +289,11 @@ statusline:
         warning: 0.5
         critical: 1.0
     theme:
-      useNerdFonts: safe    # "full", "safe" (BMP-only), or "ascii"
+      useNerdFonts: full    # "full" (default), "safe" (BMP-only), or "ascii"
       colors:
         model: blue
         tokens: green
-        title: blue
+        title: cyan
         summary: magenta
 ```
 
@@ -290,6 +302,7 @@ Available statusline placeholders:
 | Placeholder | Description | Example |
 |-------------|-------------|---------|
 | `{model}` | Current model name | `Opus` |
+| `{effort}` | Model reasoning effort level; empty when unsupported | `high` |
 | `{contextBar}` | Visual context usage graph | `[##.\|...]` |
 | `{contextWindow}` | Total context window | `200k` |
 | `{tokenUsageActual}` | Current token count | `45k` |
@@ -301,9 +314,19 @@ Available statusline placeholders:
 | `{duration}` | Session duration | `12m` |
 | `{cwd}` | Working directory | |
 | `{branch}` | Git branch | `main` |
+| `{branchWT}` | Git branch plus a `[wt]` marker inside a worktree | `feat/auth [wt]` |
+| `{projectDirShort}` | Project directory basename | `my-app` |
+| `{projectDirFull}` | Project directory full path (home-shortened) | `~/src/my-app` |
+| `{worktreeName}` | Worktree name; empty outside a worktree | |
 | `{title}` | Session title | |
 | `{summary}` | Session intent summary | |
 | `{personaName}` | Active persona name | `Marvin` |
+| `{devMode}` | Dev-build indicator label; empty when running the published package | `🛠 dev` |
+| `{hidden}` | Reads `hidden` when Sidekick is hidden in this project | `hidden` |
+| `{rateLimitFiveHourPercentage}` | 5-hour rate-limit usage; empty below the show threshold (Pro/Max only) | `62%` |
+| `{rateLimitFiveHourResetsAt}` | 5-hour window reset time, local timezone | `09 Aug 1:30p` |
+| `{rateLimitWeekPercentage}` | 7-day rate-limit usage; empty below the show threshold (Pro/Max only) | `82%` |
+| `{rateLimitWeekResetsAt}` | 7-day window reset time, local timezone | `12 Aug 9:00a` |
 
 Conditional prefix/suffix: `{token,prefix='[',suffix='] '}` renders prefix and suffix only when the token value is non-empty.
 
@@ -341,18 +364,34 @@ session-summary:
     includeToolMessages: true
     includeToolOutputs: false
     includeAssistantThinking: false
+    keepHistory: false                 # Keep summary history across compactions
     maxTitleWords: 8
     maxIntentWords: 15
     snarkyMessages: true
+    resumeMessages: false              # Generate "welcome back" messages
+    gateMessagesOnStatusline: true     # Skip snarky/resume LLM calls when no Sidekick statusline renders them
     maxSnarkyWords: 20
     maxResumeWords: 20
     countdown:
       lowConfidence: 5
       mediumConfidence: 10
       highConfidence: 10000
+    bookmark:
+      confidenceThreshold: 0.8         # Minimum confidence to create a progress bookmark
+      resetThreshold: 0.7              # Confidence below which the bookmark resets
     personas:
+      pinnedPersona: ""                # Persona ID for every new session; empty = random
       allowList: ""                    # Empty = all personas available
+      blockList: "disabled"            # Never picked at random (can still be set manually)
       resumeFreshnessHours: 4
+      injectPersonaIntoClaude: true    # Inject the persona voice into Claude's system prompt
+      defaultLlmProfile: ""            # LLM profile for persona outputs; empty = feature's own profile
+      llmProfiles: {}                  # Per-persona LLM profile overrides: personaId -> profileId
+      weights: {}                      # Per-persona selection weights (see below)
+      persistThroughClear: true        # Keep the persona across /clear
+      cavemanMode: "off"               # off | lite | full | ultra
+      injectPersonaIntoNonInteractiveSessions: false  # Persona voice in `claude -p` sessions
+      injectCavemanIntoNonInteractiveSessions: false  # Caveman directive in `claude -p` sessions
     llm:
       sessionSummary:
         profile: fast-lite
@@ -382,8 +421,16 @@ Available reminders:
 |----------|---------------|-----------|
 | `user-prompt-submit.yaml` | Every user prompt | No |
 | `pause-and-reflect.yaml` | Tool usage hits threshold (default: 60) | Yes |
-| `verify-completion.yaml` | Agent stops after modifying source files | Yes |
+| `verify-completion.yaml` | Agent stops after modifying source files; wraps the `vc-*` reminders below | Yes |
+| `vc-build.yaml` | Source changed with no build run since | Yes |
+| `vc-typecheck.yaml` | Source changed with no type check run since | Yes |
+| `vc-test.yaml` | Source changed with no test run since | Yes |
+| `vc-lint.yaml` | Source changed with no lint run since | Yes |
 | `safe-word-liveness.yaml` | Session start (one-shot liveness probe) | No |
+| `remember-your-persona.yaml` | Session start, then periodically on prompts, to keep Claude in the persona's voice | No |
+| `persona-changed.yaml` | Persona changes mid-session (one-shot) | No |
+| `caveman-mode.yaml` | Replaces `remember-your-persona` while caveman mode is on | No |
+| `user-profile.yaml` | Session start, when `~/.sidekick/user.yaml` exists | No |
 
 ---
 
@@ -469,17 +516,25 @@ sidekick doctor --only=plugin,liveness   # Check specific areas only
 
 | Check | What It Verifies |
 |-------|-----------------|
-| `api-keys` | OpenRouter API key across project `.env`, user `.env`, and environment |
+| `api-keys` | OpenRouter API key across project `.env.local`/`.env`, user `.env`, and environment |
 | `statusline` | Statusline configured in Claude Code settings |
-| `gitignore` | `.gitignore` has sidekick entries |
+| `gitignore` | Managed `.sidekick/.gitignore` is present and complete; a legacy `# >>> sidekick` section in the root `.gitignore` is reported for migration |
 | `plugin` | Claude Code plugin is installed |
 | `liveness` | Hooks are actually responding (requires plugin) |
+| `zombies` | No untracked Sidekick daemon processes are running |
+| `auto-config` | Auto-configure is enabled only with the plugin installed at user scope |
 | `shell-alias` | Shell alias in `.zshrc` / `.bashrc` (informational, does not affect health) |
+| `llm-config` | Your `llm.yaml` overrides do not pin deprecated models (warning only) |
+| `legacy-config` | No config files under names Sidekick ignores (`sidekick.config`, `config.yaml`, `config.local.yaml`) |
+| `legacy-state` | No pre-split runtime state left under the project's `.sidekick/` |
+| `build-identity` | Dev-mode hooks and the dev-mode flag agree with the running build |
+| `session-summary` | Whether session insights (analysis, snarky, resume) are enabled |
+| `hidden` | Whether this project is hidden, and by which entry |
 
 **Auto-fixable issues** (`--fix`):
 
 - Missing statusline configuration (installs at user scope)
-- Missing or incomplete `.gitignore` entries
+- Missing or incomplete `.sidekick/.gitignore`, and migration of a legacy root `.gitignore` section
 - Missing plugin (installs marketplace at user scope)
 - Missing user setup-status file
 
@@ -513,10 +568,15 @@ sidekick uninstall --scope=user       # Only user scope
 
 ### `ui` -- Launch Monitoring UI
 
+The monitoring UI runs from a clone of the repository, not from the npm package, which does not ship
+the UI. Clone [the repository](https://github.com/scotthamilton77/claude-code-sidekick), then from its
+root:
+
 ```bash
-sidekick ui                          # Launch at http://localhost:3000
-sidekick ui --port 8080              # Custom port
-sidekick ui --no-open                # Don't auto-open browser
+pnpm install && pnpm build
+pnpm sidekick ui                     # Launch at http://localhost:3000
+pnpm sidekick ui --port=8080         # Custom port
+pnpm sidekick ui --no-open           # Don't auto-open browser
 ```
 
 The UI is a React SPA showing session state, metrics, and daemon status. Press Ctrl+C to stop.
@@ -598,7 +658,7 @@ A two-tier system:
 
 ### Personas
 
-48 personas that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
+47 personas that add flavor to snarky messages and resume greetings. Each persona has its own personality traits, tone, and curated message sets.
 
 ### Caveman Mode
 
@@ -740,7 +800,7 @@ isn't.
 
 ### Available Personas
 
-Run `sidekick persona list --format=table` for the authoritative list. Current set (48 personas):
+Run `sidekick persona list --format=table` for the authoritative list. Current set (47 personas, plus `disabled` for none):
 
 | ID | Display Name | Theme |
 |----|-------------|-------|

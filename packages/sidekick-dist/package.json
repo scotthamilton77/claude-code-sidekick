@@ -28,7 +28,7 @@
     "url": "git+https://github.com/scotthamilton77/claude-code-sidekick.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "devDependencies": {
     "esbuild": "^0.27.7"
