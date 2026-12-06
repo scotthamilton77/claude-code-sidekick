@@ -4,7 +4,7 @@ Development container for the Claude Code Sidekick project.
 
 ## Quick Start
 
-1. **Set up secrets on host** (see [API Keys](#api-keys) below)
+1. **Optional: set up secrets on host** (see [API Keys](#api-keys) below). The container builds without them.
 
 2. **Open in VS Code:**
    - Command Palette → "Dev Containers: Reopen in Container"
@@ -23,7 +23,7 @@ Development container for the Claude Code Sidekick project.
 - **VS Code Extensions**: Prettier, ESLint, TypeScript, YAML
 - **Sudo Access**: Passwordless sudo for node user
 - **Homebrew**: Linux package manager (for beads and other tools)
-- **[agents-config](https://github.com/scotthamilton77/agents-config)**: Claude configuration and scripts, cloned to `/workspaces/agents-config`
+- **[agents-config](https://github.com/scotthamilton77/agents-config)**: the maintainer's Claude configuration and scripts. Post-create clones it to `/workspaces/agents-config` when absent and always runs its `scripts/install.sh --yes`
 - **[beads](https://github.com/steveyegge/beads)**: AI-native issue tracking (`bd` CLI), installed via Homebrew with Claude plugin
 
 ## Optional Tools
@@ -42,20 +42,20 @@ Set any flag to `"false"` in `devcontainer.json` to skip that tool.
 
 ## API Keys
 
-API keys are provided via a `~/.secrets` bind mount (read-only) rather than individual environment variables.
+API keys are provided via a read-only bind mount of the host's `~/.secrets` directory rather than individual environment variables. `initializeCommand` creates that directory on the host if it is missing, so the mount never fails; with no key file the container simply has no API keys.
 
 ### Setup
 
-1. **Create a secrets file on your host:**
+1. **Create a key file on your host at `~/.secrets/api-keys`:**
 
    ```bash
-   # ~/.secrets
+   # ~/.secrets/api-keys
    export ANTHROPIC_API_KEY=sk-ant-...
    export OPENAI_API_KEY=sk-...
    export GOOGLE_API_KEY=...
    ```
 
-2. **The container sources `~/.secrets` automatically** at shell startup and during post-create setup.
+2. **The container sources `~/.secrets/api-keys` automatically** at shell startup and during post-create setup, and skips it when the file is absent.
 
 ### Why not `remoteEnv`?
 
@@ -97,7 +97,7 @@ Claude Code is installed via its official installer (`curl -fsSL https://claude.
 
 ### Secrets Not Available
 
-1. Verify `~/.secrets` exists on your host
+1. Verify `~/.secrets/api-keys` exists on your host
 2. Ensure it uses `export VAR=value` syntax
 3. Rebuild container after adding the mount
 

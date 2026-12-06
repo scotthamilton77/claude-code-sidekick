@@ -27,43 +27,27 @@ Enhancement suggestions from users are also tracked as [GitHub Issues](https://g
 
 ### Finding Work (Developers)
 
-Development work is tracked with **beads** (`bd`), a git-backed issue tracker. GitHub Issues are for user-facing bug reports and feature requests; beads is for developer-facing task tracking.
+Contributors work from [GitHub Issues](https://github.com/scotthamilton77/claude-code-sidekick/issues) and pull requests. Comment on an issue before starting on it; if you find a bug while developing, open a new issue rather than fixing it inline in an unrelated PR.
 
-```bash
-# See what's available to work on
-bd ready
-
-# View details of a specific issue
-bd show <id>
-
-# Found a bug while developing? Create a bead, not a GitHub Issue
-bd create --title="Fix race condition in daemon startup" --type=bug --priority=2
-```
+> **Maintainer note**: the maintainer tracks internal work with [beads](https://github.com/steveyegge/beads) (`bd`), backed by a Dolt database synced with `bd dolt push` / `bd dolt pull`. You do not need `bd` to contribute.
 
 ### Working on an Issue
 
-All work happens on **branches** — never commit directly to `main`.
+All work happens on **branches** (fork the repo if you lack push access) — never commit directly to `main`.
 
 ```bash
-# 1. Claim the issue
-bd update <id> --status=in_progress
-
-# 2. Create a branch
+# 1. Create a branch
 git checkout -b feat/short-description
 
-# 3. Do the work, commit with semantic prefixes
+# 2. Do the work, commit with semantic prefixes
 git commit -m "feat(daemon): add graceful shutdown"
 
-# 4. Verify before pushing
+# 3. Verify before pushing
 pnpm build && pnpm typecheck && pnpm lint && pnpm test
 
-# 5. Push and open a PR against main
+# 4. Push and open a PR against main, referencing the issue
 git push -u origin feat/short-description
 gh pr create
-
-# 6. Close the issue when the PR is merged
-bd close <id>
-bd sync
 ```
 
 ### Pull Requests
@@ -117,13 +101,13 @@ See the [Developer Guide](docs/DEVELOPER-GUIDE.md#development-workflow) for the 
 
 ## Development Toolchain
 
-Beyond Node.js and pnpm, the development workflow uses several additional tools:
+Building, testing and contributing need only Node.js, pnpm and Git, plus Claude Code to exercise the hooks (see the [Developer Guide prerequisites](docs/DEVELOPER-GUIDE.md#prerequisites)). The rest is optional maintainer tooling:
 
-- **beads** (`bd`): Issue tracking for multi-session work — `brew install beads`
-- **Claude Code plugins**: code-review, code-simplifier, context7, superpowers (from `claude-plugins-official`), and beads (from `steveyegge/beads`). See the [Developer Guide prerequisites](docs/DEVELOPER-GUIDE.md#claude-code-plugins) for install commands.
-- **agents-config** (optional): The maintainer's Claude Code skills and personas. Not required for building or contributing — the devcontainer installs it automatically if present.
+- **beads** (`bd`): the maintainer's internal issue tracker — `brew install beads`
+- **Claude Code plugins**: code-review, code-simplifier, context7, superpowers (from `claude-plugins-official`), and beads (from `steveyegge/beads`). See the [Developer Guide](docs/DEVELOPER-GUIDE.md#claude-code-plugins) for install commands.
+- **agents-config**: the maintainer's Claude Code skills and personas ([public repo](https://github.com/scotthamilton77/agents-config)). Not required for building or contributing; the devcontainer clones and installs it automatically.
 
-> **Fastest path**: Use the [devcontainer](docs/DEVELOPER-GUIDE.md#dev-container-recommended) — it installs everything automatically.
+> **Fastest path**: Use the [devcontainer](docs/DEVELOPER-GUIDE.md#dev-container-recommended) — it installs the toolchain and the optional tooling above automatically.
 
 ## Project Structure
 
@@ -183,8 +167,8 @@ See the [Testing Strategy](docs/DEVELOPER-GUIDE.md#testing-strategy) section for
 - **Explicit return types** for public functions
 - **No `any`** except in test files
 - **Prefer `const`** over `let`
-- **500 lines per file**, **20 lines per method** (enforced by code review)
-- **CommonJS output** for all runtime packages (`"type": "commonjs"`)
+- **Keep files and methods small**: aim for under 500 lines per file and 20 lines per method (a guideline; some existing files exceed it)
+- **CommonJS output** for runtime packages (`"type": "commonjs"`); the exception is `sidekick-ui`, an ESM Vite SPA (`"type": "module"`)
 - Follow ESLint rules (auto-fixed with `pnpm lint:fix`)
 
 ### Cross-Package Rules
@@ -211,7 +195,7 @@ Summary:
 
 1. Create directory under `packages/`
 2. Add `package.json` with `@sidekick/` scope and `"type": "commonjs"`
-3. Add to `vitest.workspace.ts` if it has tests
+3. If it has tests, add a `test` script (`vitest run`) and a `vitest.config.ts` — `pnpm test` runs each package's own config via `pnpm -r test`
 4. Export from `src/index.ts` with explicit type exports
 5. Run `pnpm install && pnpm build` to verify
 

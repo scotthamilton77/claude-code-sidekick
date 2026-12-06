@@ -6,6 +6,9 @@
     "context": "."
   },
 
+  // Create the host secrets directory so the bind mount below works on hosts without one
+  "initializeCommand": "mkdir -p \"${localEnv:HOME}/.secrets\"",
+
   "mounts": [
     // Mount host secrets directory (read-only) for API keys
     "source=${localEnv:HOME}/.secrets,target=/home/node/.secrets,type=bind,readonly"
